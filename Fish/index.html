@@ -1,18 +1,75 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-Hant">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Fish City Swarm Simulation</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <div class="hud">
-      <div class="title">Fish City Swarm</div>
-      <div>小魚：聚集、對齊、分離；大魚靠近時逃離散開</div>
-      <div>大魚：追逐小魚最密集的群體中心</div>
-      <div class="hint">滑鼠拖曳旋轉｜滾輪縮放｜左側可調參數</div>
-    </div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>魚群 · 大魚追小魚</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%236fe8ff' d='M4 16c5-5 13-7 21-2l4-4v12l-4-4C17 23 9 21 4 16z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  html,body{
+    margin:0;width:100%;height:100%;overflow:hidden;
+    background:#05070d;
+    color:#cfe8ff;
+    font-family:"Noto Sans TC","Space Grotesk",system-ui,sans-serif;
+  }
+  #scene{position:fixed;inset:0}
+  canvas{display:block;width:100%;height:100%;cursor:grab}
+  canvas:active{cursor:grabbing}
+
+  /* minimal title plate */
+  .plate{
+    position:fixed;top:28px;left:30px;z-index:5;pointer-events:none;
+    opacity:0;animation:fadeIn 1.4s ease 0.5s forwards;
+  }
+  .plate .zh{font-size:22px;font-weight:700;letter-spacing:0.16em;color:#eaf6ff;
+    text-shadow:0 2px 18px rgba(0,0,0,0.7)}
+  .plate .en{font-family:"Space Grotesk",sans-serif;font-size:11px;letter-spacing:0.34em;
+    text-transform:uppercase;color:rgba(120,200,255,0.65);margin-top:6px}
+  .plate .desc{font-size:11px;color:rgba(190,215,235,0.5);margin-top:12px;max-width:240px;line-height:1.7;letter-spacing:0.02em}
+
+  @keyframes fadeIn{to{opacity:1}}
+
+  .hint{
+    position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:5;
+    font-size:11px;letter-spacing:0.2em;color:rgba(170,205,235,0.45);
+    pointer-events:none;opacity:0;animation:fadeIn 1.4s ease 1.2s forwards;
+  }
+
+  .loading{
+    position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    background:#05070d;transition:opacity 0.8s ease;
+    font-size:13px;letter-spacing:0.3em;color:rgba(150,200,255,0.7)
+  }
+  .loading.hide{opacity:0;pointer-events:none}
+
+  /* compass / scale tick, very subtle */
+  .compass{position:fixed;bottom:24px;right:28px;z-index:5;opacity:0.4;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="scene" aria-label="Xinyi District 3D traffic flow"></div>
+
+<div class="plate">
+  <div class="zh">魚群</div>
+  <div class="en">XINYI DISTRICT · TAIPEI 101</div>
+  <div class="desc">航照般的街廓是河道，小魚沿著道路成群流動；大魚鎖定最密的魚群後逼近、短衝刺，魚群分流後再回到街道。</div>
+</div>
+
+<div class="hint">拖曳環視 · 滾輪縮放 · 點擊驚擾魚群</div>
+
+<svg class="compass" width="46" height="46" viewBox="0 0 46 46" fill="none">
+  <circle cx="23" cy="23" r="21" stroke="rgba(150,200,255,0.5)" stroke-width="1"/>
+  <path d="M23 5 L26 23 L23 27 L20 23 Z" fill="rgba(150,200,255,0.8)"/>
+  <path d="M23 41 L20 23 L23 19 L26 23 Z" fill="rgba(150,200,255,0.3)"/>
+  <text x="23" y="15" fill="rgba(190,220,255,0.8)" font-size="7" text-anchor="middle" font-family="sans-serif">N</text>
+</svg>
+
+<div class="loading" id="loading">建構信義區中…</div>
+
+<script type="module" src="sketch.js"></script>
+</body>
 </html>

@@ -1,0 +1,879 @@
+// city.js — procedural Xinyi District (信義計畫區) around Taipei 101.
+// Returns extruded buildings (instanced), a ground "satellite" texture,
+// and the road graph used by the fish-school flow.
+
+export function buildCity(THREE) {
+  const group = new THREE.Group();
+
+  // Xinyi's grid is rotated roughly NE; tilt the whole grid for character.
+  const theta = -0.42; // radians
+  const cu = Math.cos(theta), su = Math.sin(theta);
+  const U = new THREE.Vector2(cu, su);   // along avenues
+  const V = new THREE.Vector2(-su, cu);  // along cross-streets
+
+  const nA = 12;            // avenue count
+  const nB = 12;            // cross-street count
+  const spacing = 120;      // block pitch
+  const roadHalf = 22;      // half road width (Xinyi's wide planned boulevards)
+  const span = (nA - 1) * spacing;
+  const worldSize = span + spacing * 1.4;
+
+  // ---- node grid -----------------------------------------------------------
+  const nodes = [];         // nodes[i][j] = {x, z, i, j}
+  const cx0 = -span / 2, cz0 = -span / 2;
+  for (let i = 0; i < nA; i++) {
+    nodes[i] = [];
+    for (let j = 0; j < nB; j++) {
+      const a = i * spacing + cx0;
+      const b = j * spacing + cz0;
+      const x = a * U.x + b * V.x;
+      const z = a * U.y + b * V.y;
+      nodes[i][j] = { x, z, i, j };
+    }
+  }
+
+  // ---- road graph edges ----------------------------------------------------
+  const edges = [];
+  for (let i = 0; i < nA; i++) {
+    for (let j = 0; j < nB; j++) {
+      if (i < nA - 1) edges.push([nodes[i][j], nodes[i + 1][j]]);
+      if (j < nB - 1) edges.push([nodes[i][j], nodes[i][j + 1]]);
+    }
+  }
+
+  // main boulevards — Xinyi's wide signature avenues (信義路 / 松智路 / 松高路)
+  const boulevards = [
+    [nodes[6][0], nodes[6][nB - 1]],
+    [nodes[3][0], nodes[3][nB - 1]],
+    [nodes[0][3], nodes[nA - 1][3]],
+    [nodes[0][7], nodes[nA - 1][7]],
+  ];
+
+  // ---- a park (Sun Yat-sen Memorial area, NW) and 101 cell ------------------
+  const parkCells = new Set(["2,9", "3,9", "2,10", "3,10"]);
+  // Taipei 101 sits toward the south-central part of the district.
+  const tower101 = nodes[6][3];
+
+  // ---- ground "satellite" texture -----------------------------------------
+  const TS = 2048;
+  const tex = document.createElement("canvas");
+  tex.width = tex.height = TS;
+  const g = tex.getContext("2d");
+
+  // base: dark asphalt / night ground
+  g.fillStyle = "#0a0d14";
+  g.fillRect(0, 0, TS, TS);
+
+  const worldToTex = (x, z) => [
+    ((x + worldSize / 2) / worldSize) * TS,
+    ((z + worldSize / 2) / worldSize) * TS,
+  ];
+
+  paintSatelliteNoise(g, TS);
+  drawRoadBeds(g, edges, boulevards, roadHalf, worldSize, TS, worldToTex);
+
+  // rooftop palette — muted night satellite tones
+  const roofPalette = [
+    "#54595f", "#5f656e", "#474d57", "#665f56", "#586670",
+    "#6c6258", "#5a606a", "#4d5763", "#675c4e", "#5c645c",
+  ];
+
+  // collect building placements while drawing parcels
+  const buildings = []; // {x, z, w, d, h, color, rot}
+
+  function rand(seed) { // deterministic-ish
+    const s = Math.sin(seed * 12.9898) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  let cellSeed = 1;
+  for (let i = 0; i < nA - 1; i++) {
+    for (let j = 0; j < nB - 1; j++) {
+      const key = `${i},${j}`;
+      const c0 = nodes[i][j], c1 = nodes[i + 1][j], c2 = nodes[i + 1][j + 1], c3 = nodes[i][j + 1];
+      const cxm = (c0.x + c2.x) / 2, czm = (c0.z + c2.z) / 2;
+
+      if (parkCells.has(key)) {
+        // green park parcel
+        g.fillStyle = "#1a2b1a";
+        fillQuad(g, c0, c1, c2, c3, roadHalf, worldToTex);
+        drawParkDetails(g, cxm, czm, spacing, theta, worldToTex, () => rand(cellSeed++));
+        // tree dots
+        for (let t = 0; t < 26; t++) {
+          const rx = cxm + (rand(cellSeed++) - 0.5) * spacing * 0.7;
+          const rz = czm + (rand(cellSeed++) - 0.5) * spacing * 0.7;
+          const [tx, tz] = worldToTex(rx, rz);
+          g.fillStyle = rand(cellSeed++) > 0.5 ? "#243a22" : "#2c4628";
+          g.beginPath();
+          g.arc(tx, tz, 6 + rand(cellSeed++) * 8, 0, Math.PI * 2);
+          g.fill();
+        }
+        continue;
+      }
+
+      // parcel rooftop fill
+      const roof = roofPalette[Math.floor(rand(cellSeed++) * roofPalette.length)];
+      g.fillStyle = roof;
+      fillQuad(g, c0, c1, c2, c3, roadHalf, worldToTex);
+      drawParcelRoofDetails(g, cxm, czm, spacing, theta, worldToTex, roof, () => rand(cellSeed++));
+
+      // distance-to-center → taller toward middle / toward 101
+      const dCenter = Math.hypot(cxm, czm);
+      const d101 = Math.hypot(cxm - tower101.x, czm - tower101.z);
+      const centrality = Math.max(0, 1 - dCenter / (span * 0.62));
+      const near101 = Math.max(0, 1 - d101 / (spacing * 3.4));
+
+      // leave an open plaza around 101 for the signature landmark cluster
+      if (d101 < spacing * 1.7) continue;
+
+      // split parcel into 1-3 buildings
+      const subN = 1 + Math.floor(rand(cellSeed++) * 3);
+      for (let s = 0; s < subN; s++) {
+        const ox = (rand(cellSeed++) - 0.5) * spacing * 0.42;
+        const oz = (rand(cellSeed++) - 0.5) * spacing * 0.42;
+        const w = spacing * (0.22 + rand(cellSeed++) * 0.26);
+        const d = spacing * (0.22 + rand(cellSeed++) * 0.26);
+        const baseH = 14 + rand(cellSeed++) * 34;
+        // rise steeply toward the 101 cluster, mid-rise carpet elsewhere
+        const h = baseH + centrality * 90 + Math.pow(near101, 1.4) * 300 * (0.5 + rand(cellSeed++) * 0.5);
+        const shade = 1.05 + rand(cellSeed++) * 0.6;
+        const col = new THREE.Color(roof).multiplyScalar(shade);
+        buildings.push({ x: cxm + ox, z: czm + oz, w, d, h, color: col, rot: theta });
+      }
+    }
+  }
+
+  drawRoadMarkings(g, edges, boulevards, nodes, roadHalf, worldSize, TS, worldToTex, theta);
+
+  // 信義商圈 night-glow pooled on the ground around 101
+  {
+    const [tx, tz] = worldToTex(tower101.x, tower101.z);
+    const rad = (spacing * 2.8 / worldSize) * TS;
+    const rg = g.createRadialGradient(tx, tz, 0, tx, tz, rad);
+    rg.addColorStop(0, "rgba(126,158,190,0.20)");
+    rg.addColorStop(0.5, "rgba(120,150,180,0.08)");
+    rg.addColorStop(1, "rgba(120,150,180,0)");
+    g.fillStyle = rg;
+    g.beginPath(); g.arc(tx, tz, rad, 0, Math.PI * 2); g.fill();
+  }
+
+  const groundTex = new THREE.CanvasTexture(tex);
+  groundTex.colorSpace = THREE.SRGBColorSpace;
+  groundTex.anisotropy = 8;
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(worldSize, worldSize),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95, metalness: 0.0 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // ---- instanced buildings -------------------------------------------------
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  box.translate(0, 0.5, 0); // base at y=0
+  const mat = new THREE.MeshStandardMaterial({
+    roughness: 0.72, metalness: 0.14,
+    emissive: 0x141b28, emissiveIntensity: 0.85,
+  });
+  const inst = new THREE.InstancedMesh(box, mat, buildings.length);
+  inst.castShadow = true;
+  inst.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  buildings.forEach((b, idx) => {
+    dummy.position.set(b.x, 0, b.z);
+    dummy.rotation.set(0, b.rot, 0);
+    dummy.scale.set(b.w, b.h, b.d);
+    dummy.updateMatrix();
+    inst.setMatrixAt(idx, dummy.matrix);
+    inst.setColorAt(idx, b.color);
+  });
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  group.add(inst);
+
+  // window-light specks: a second instanced set of small emissive quads
+  addWindowLights(THREE, group, buildings, theta);
+  addRoofSkinPatches(THREE, group, buildings, theta);
+  addRooftopEquipment(THREE, group, buildings, theta);
+  addTrafficLightThreads(THREE, group, edges, theta);
+
+  // ---- Taipei 101 ----------------------------------------------------------
+  group.add(buildTower101(THREE, tower101, theta));
+
+  // ---- 信義 skyline cluster (Nan Shan Plaza, office towers, malls) ----------
+  group.add(buildLandmarks(THREE, tower101, U, V, theta));
+
+  // ---- 象山 Elephant Mountain rising behind 101 ----------------------------
+  group.add(buildElephantMountain(THREE, tower101, U, V));
+
+  // City Hall — long low slab NE of 101
+  const hall = nodes[8][7];
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(spacing * 1.5, 46, spacing * 0.7),
+    new THREE.MeshStandardMaterial({ color: 0x4a4d55, roughness: 0.7, metalness: 0.1 })
+  );
+  slab.position.set(hall.x, 23, hall.z);
+  slab.rotation.y = theta;
+  slab.castShadow = true;
+  group.add(slab);
+
+  return { group, nodes, edges, worldSize, theta, tower101, groundTex };
+}
+
+function paintSatelliteNoise(g, size) {
+  // Layer small tonal flecks over the dark base so the map reads like a night
+  // satellite crop instead of a flat procedural plane.
+  for (let i = 0; i < 18000; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const s = 1 + Math.random() * 3;
+    const v = 16 + Math.random() * 38;
+    const a = 0.03 + Math.random() * 0.08;
+    g.fillStyle = `rgba(${v},${v + 6},${v + 12},${a})`;
+    g.fillRect(x, y, s, s);
+  }
+  for (let i = 0; i < 360; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const w = 14 + Math.random() * 70;
+    const h = 8 + Math.random() * 42;
+    g.fillStyle = Math.random() > 0.45
+      ? "rgba(80,88,98,0.035)"
+      : "rgba(40,58,46,0.045)";
+    g.fillRect(x, y, w, h);
+  }
+}
+
+function drawRoadBeds(g, edges, boulevards, roadHalf, worldSize, texSize, w2t) {
+  const tw = (wu) => (wu / worldSize) * texSize;
+  const stroke = (segments, width, color, cap = "round") => {
+    g.save();
+    g.lineCap = cap;
+    g.lineJoin = "round";
+    g.strokeStyle = color;
+    g.lineWidth = tw(width);
+    for (const [a, b] of segments) {
+      const [ax, az] = w2t(a.x, a.z);
+      const [bx, bz] = w2t(b.x, b.z);
+      g.beginPath();
+      g.moveTo(ax, az);
+      g.lineTo(bx, bz);
+      g.stroke();
+    }
+    g.restore();
+  };
+
+  stroke(edges, roadHalf * 2.95, "rgba(3,7,12,0.95)");
+  stroke(edges, roadHalf * 2.25, "rgba(17,23,32,0.98)");
+  stroke(edges, roadHalf * 1.45, "rgba(31,39,49,0.82)");
+  stroke(boulevards, roadHalf * 3.9, "rgba(6,12,18,0.95)");
+  stroke(boulevards, roadHalf * 3.1, "rgba(28,36,47,0.98)");
+  stroke(boulevards, roadHalf * 1.65, "rgba(45,55,68,0.66)");
+}
+
+function drawRoadMarkings(g, edges, boulevards, nodes, roadHalf, worldSize, texSize, w2t, theta) {
+  const tw = (wu) => (wu / worldSize) * texSize;
+
+  // lane guides and cool road reflections
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.strokeStyle = "rgba(155,183,214,0.13)";
+  g.lineWidth = tw(2.3);
+  g.setLineDash([tw(13), tw(12)]);
+  for (const [a, b] of edges) {
+    const [ax, az] = w2t(a.x, a.z);
+    const [bx, bz] = w2t(b.x, b.z);
+    g.beginPath();
+    g.moveTo(ax, az);
+    g.lineTo(bx, bz);
+    g.stroke();
+  }
+  g.setLineDash([]);
+
+  g.strokeStyle = "rgba(170,210,255,0.17)";
+  g.lineWidth = tw(4);
+  for (const [a, b] of boulevards) {
+    const [ax, az] = w2t(a.x, a.z);
+    const [bx, bz] = w2t(b.x, b.z);
+    g.beginPath();
+    g.moveTo(ax, az);
+    g.lineTo(bx, bz);
+    g.stroke();
+  }
+  g.restore();
+
+  // intersections: brighter asphalt plus crosswalk ticks on major nodes
+  g.save();
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = 0; j < nodes[i].length; j++) {
+      const n = nodes[i][j];
+      const [x, y] = w2t(n.x, n.z);
+      const major = i === 3 || i === 6 || j === 3 || j === 7;
+      const r = tw(major ? roadHalf * 1.25 : roadHalf * 0.8);
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, major ? "rgba(135,162,190,0.18)" : "rgba(80,104,128,0.10)");
+      grd.addColorStop(1, "rgba(80,104,128,0)");
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+
+      if (major && i > 0 && j > 0 && i < nodes.length - 1 && j < nodes[i].length - 1) {
+        drawCrosswalkPair(g, n.x, n.z, roadHalf, theta, w2t);
+      }
+    }
+  }
+  g.restore();
+}
+
+function drawCrosswalkPair(g, x, z, roadHalf, theta, w2t) {
+  const stride = 7;
+  const count = 6;
+  g.fillStyle = "rgba(210,225,235,0.18)";
+  for (let k = -count / 2; k < count / 2; k++) {
+    const off = k * stride;
+    fillOrientedRect(g, x + Math.cos(theta) * off, z + Math.sin(theta) * off, 2.2, roadHalf * 1.1, theta, w2t);
+    fillOrientedRect(g, x - Math.sin(theta) * off, z + Math.cos(theta) * off, roadHalf * 1.1, 2.2, theta, w2t);
+  }
+}
+
+function drawParkDetails(g, cx, cz, spacing, theta, w2t, rnd) {
+  const lawn = ["rgba(34,61,34,0.55)", "rgba(42,75,42,0.45)", "rgba(25,48,26,0.55)"];
+  for (let i = 0; i < 12; i++) {
+    const ox = (rnd() - 0.5) * spacing * 0.62;
+    const oz = (rnd() - 0.5) * spacing * 0.62;
+    g.fillStyle = lawn[Math.floor(rnd() * lawn.length)];
+    fillOrientedRect(g, cx + ox, cz + oz, spacing * (0.08 + rnd() * 0.18), spacing * (0.08 + rnd() * 0.18), theta + rnd() * 0.25, w2t);
+  }
+
+  g.save();
+  g.strokeStyle = "rgba(155,132,98,0.20)";
+  g.lineWidth = 3;
+  g.setLineDash([10, 8]);
+  for (let i = 0; i < 4; i++) {
+    const a = theta + (i % 2 ? Math.PI / 2 : 0);
+    const len = spacing * (0.58 + rnd() * 0.2);
+    const ox = (rnd() - 0.5) * spacing * 0.25;
+    const oz = (rnd() - 0.5) * spacing * 0.25;
+    const [x1, y1] = w2t(cx + ox - Math.cos(a) * len * 0.5, cz + oz - Math.sin(a) * len * 0.5);
+    const [x2, y2] = w2t(cx + ox + Math.cos(a) * len * 0.5, cz + oz + Math.sin(a) * len * 0.5);
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.stroke();
+  }
+  g.restore();
+}
+
+function drawParcelRoofDetails(g, cx, cz, spacing, theta, w2t, roof, rnd) {
+  const base = parseHex(roof);
+  const detailN = 8 + Math.floor(rnd() * 8);
+  for (let i = 0; i < detailN; i++) {
+    const ox = (rnd() - 0.5) * spacing * 0.58;
+    const oz = (rnd() - 0.5) * spacing * 0.58;
+    const w = spacing * (0.04 + rnd() * 0.16);
+    const d = spacing * (0.025 + rnd() * 0.1);
+    const lift = 0.72 + rnd() * 0.58;
+    const c = clampRgb(base.r * lift, base.g * lift, base.b * lift);
+    g.fillStyle = `rgba(${c.r},${c.g},${c.b},${0.28 + rnd() * 0.28})`;
+    fillOrientedRect(g, cx + ox, cz + oz, w, d, theta + (rnd() - 0.5) * 0.16, w2t);
+  }
+
+  // tiny rooftop equipment / skylight clusters
+  for (let i = 0; i < 12; i++) {
+    const ox = (rnd() - 0.5) * spacing * 0.62;
+    const oz = (rnd() - 0.5) * spacing * 0.62;
+    g.fillStyle = rnd() > 0.45 ? "rgba(205,220,225,0.18)" : "rgba(35,42,50,0.34)";
+    fillOrientedRect(g, cx + ox, cz + oz, 5 + rnd() * 10, 3 + rnd() * 8, theta, w2t);
+  }
+
+  // parking-lot stripe hints on lower parcels
+  if (rnd() > 0.62) {
+    g.save();
+    g.strokeStyle = "rgba(215,220,205,0.11)";
+    g.lineWidth = 1.2;
+    const a = theta + Math.PI / 2;
+    const ox = (rnd() - 0.5) * spacing * 0.42;
+    const oz = (rnd() - 0.5) * spacing * 0.42;
+    for (let k = -3; k <= 3; k++) {
+      const px = cx + ox + Math.cos(theta) * k * 8;
+      const pz = cz + oz + Math.sin(theta) * k * 8;
+      const [x1, y1] = w2t(px - Math.cos(a) * 18, pz - Math.sin(a) * 18);
+      const [x2, y2] = w2t(px + Math.cos(a) * 18, pz + Math.sin(a) * 18);
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+      g.stroke();
+    }
+    g.restore();
+  }
+}
+
+function fillQuad(g, c0, c1, c2, c3, inset, w2t) {
+  // inset toward centroid to leave road gaps
+  const cx = (c0.x + c1.x + c2.x + c3.x) / 4;
+  const cz = (c0.z + c1.z + c2.z + c3.z) / 4;
+  const pts = [c0, c1, c2, c3].map((c) => {
+    const dx = c.x - cx, dz = c.z - cz;
+    const len = Math.hypot(dx, dz) || 1;
+    return w2t(c.x - (dx / len) * inset, c.z - (dz / len) * inset);
+  });
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
+  g.closePath();
+  g.fill();
+}
+
+function fillOrientedRect(g, cx, cz, w, d, rot, w2t) {
+  const ux = Math.cos(rot), uz = Math.sin(rot);
+  const vx = -Math.sin(rot), vz = Math.cos(rot);
+  const hw = w / 2, hd = d / 2;
+  const pts = [
+    w2t(cx - ux * hw - vx * hd, cz - uz * hw - vz * hd),
+    w2t(cx + ux * hw - vx * hd, cz + uz * hw - vz * hd),
+    w2t(cx + ux * hw + vx * hd, cz + uz * hw + vz * hd),
+    w2t(cx - ux * hw + vx * hd, cz - uz * hw + vz * hd),
+  ];
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.closePath();
+  g.fill();
+}
+
+function parseHex(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function clampRgb(r, g, b) {
+  return {
+    r: Math.max(0, Math.min(255, Math.round(r))),
+    g: Math.max(0, Math.min(255, Math.round(g))),
+    b: Math.max(0, Math.min(255, Math.round(b))),
+  };
+}
+
+function addWindowLights(THREE, group, buildings, theta) {
+  // scatter warm/cool window dots on building faces as a points cloud
+  const positions = [];
+  const colors = [];
+  const warm = new THREE.Color(0xffd9a0);
+  const cool = new THREE.Color(0xbfe3ff);
+  for (const b of buildings) {
+    const floors = Math.max(2, Math.floor(b.h / 12));
+    const perFloor = Math.max(2, Math.floor(b.w / 8));
+    for (let f = 1; f < floors; f++) {
+      for (let k = 0; k < perFloor; k++) {
+        if (Math.random() > 0.32) continue;
+        const fy = (f / floors) * b.h;
+        const along = (Math.random() - 0.5) * b.w * 0.92;
+        const side = Math.random() > 0.5 ? 1 : -1;
+        // local face point, then rotate by theta
+        const lx = along, lz = side * b.d * 0.5;
+        const wx = b.x + lx * Math.cos(theta) - lz * Math.sin(theta);
+        const wz = b.z + lx * Math.sin(theta) + lz * Math.cos(theta);
+        positions.push(wx, fy, wz);
+        const c = Math.random() > 0.5 ? warm : cool;
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: 2.4, vertexColors: true, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+  });
+  group.add(new THREE.Points(geo, mat));
+}
+
+function addRoofSkinPatches(THREE, group, buildings, theta) {
+  const patches = [];
+  for (const b of buildings) {
+    const n = 1 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      if (Math.random() > 0.74 && b.w < 34) continue;
+      const lx = (Math.random() - 0.5) * b.w * 0.5;
+      const lz = (Math.random() - 0.5) * b.d * 0.5;
+      const w = b.w * (0.18 + Math.random() * 0.42);
+      const d = b.d * (0.12 + Math.random() * 0.36);
+      const wx = b.x + lx * Math.cos(theta) - lz * Math.sin(theta);
+      const wz = b.z + lx * Math.sin(theta) + lz * Math.cos(theta);
+      const shade = 0.72 + Math.random() * 0.48;
+      patches.push({ x: wx, z: wz, y: b.h + 0.18 + i * 0.04, w, d, shade });
+    }
+  }
+  if (!patches.length) return;
+
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.82,
+    metalness: 0.05,
+    emissive: 0x151a20,
+    emissiveIntensity: 0.28,
+  });
+  const inst = new THREE.InstancedMesh(geo, mat, patches.length);
+  inst.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  const c = new THREE.Color();
+  for (let i = 0; i < patches.length; i++) {
+    const p = patches[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, theta, 0);
+    dummy.scale.set(p.w, 0.36, p.d);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+    c.setRGB(0.42 * p.shade, 0.48 * p.shade, 0.55 * p.shade);
+    inst.setColorAt(i, c);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  group.add(inst);
+}
+
+function addRooftopEquipment(THREE, group, buildings, theta) {
+  const pieces = [];
+  for (const b of buildings) {
+    if (b.h < 22 || Math.random() > 0.72) continue;
+    const n = 1 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const lx = (Math.random() - 0.5) * b.w * 0.62;
+      const lz = (Math.random() - 0.5) * b.d * 0.62;
+      const ew = Math.min(14, b.w * (0.08 + Math.random() * 0.08));
+      const ed = Math.min(12, b.d * (0.08 + Math.random() * 0.08));
+      const eh = 2.5 + Math.random() * 4.5;
+      const wx = b.x + lx * Math.cos(theta) - lz * Math.sin(theta);
+      const wz = b.z + lx * Math.sin(theta) + lz * Math.cos(theta);
+      pieces.push({ x: wx, z: wz, y: b.h + eh / 2 + 0.4, w: ew, d: ed, h: eh });
+    }
+  }
+  if (!pieces.length) return;
+
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x9aa5ad,
+    roughness: 0.68,
+    metalness: 0.18,
+    emissive: 0x141a20,
+    emissiveIntensity: 0.35,
+  });
+  const inst = new THREE.InstancedMesh(geo, mat, pieces.length);
+  inst.castShadow = true;
+  inst.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, theta, 0);
+    dummy.scale.set(p.w, p.h, p.d);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  group.add(inst);
+}
+
+function addTrafficLightThreads(THREE, group, edges, theta) {
+  const positions = [];
+  const colors = [];
+  const cyan = new THREE.Color(0x4fe8ff);
+  const red = new THREE.Color(0xff4b42);
+  const amber = new THREE.Color(0xffc36f);
+  const white = new THREE.Color(0xeaf6ff);
+
+  for (const [a, b] of edges) {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    const steps = Math.max(3, Math.floor(len / 24));
+    const nx = -dz / len;
+    const nz = dx / len;
+    for (let k = 1; k < steps; k++) {
+      if (Math.random() > 0.42) continue;
+      const t = (k + Math.random() * 0.45) / steps;
+      const side = Math.random() > 0.5 ? 1 : -1;
+      const lane = side * (7 + Math.random() * 8);
+      positions.push(a.x + dx * t + nx * lane, 3.0 + Math.random() * 1.6, a.z + dz * t + nz * lane);
+      const c = Math.random() > 0.72 ? red : Math.random() > 0.46 ? cyan : Math.random() > 0.25 ? amber : white;
+      const dim = 0.45 + Math.random() * 0.55;
+      colors.push(c.r * dim, c.g * dim, c.b * dim);
+    }
+  }
+
+  // a few longer streaks on the boulevard direction, echoing traffic trails
+  for (let i = 0; i < 90; i++) {
+    const x = (Math.random() - 0.5) * 920;
+    const z = (Math.random() - 0.5) * 920;
+    const a = theta + (Math.random() > 0.5 ? 0 : Math.PI / 2);
+    const c = Math.random() > 0.5 ? cyan : red;
+    for (let s = 0; s < 4; s++) {
+      const off = s * 5;
+      positions.push(x + Math.cos(a) * off, 3.4, z + Math.sin(a) * off);
+      const dim = 0.34 * (1 - s / 5);
+      colors.push(c.r * dim, c.g * dim, c.b * dim);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: 3.4,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  group.add(pts);
+}
+
+function buildTower101(THREE, node, theta) {
+  const t = new THREE.Group();
+  t.position.set(node.x, 0, node.z);
+  t.rotation.y = theta;
+
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x2f5a52, roughness: 0.32, metalness: 0.6,
+    emissive: 0x123a36, emissiveIntensity: 0.55,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x7fd8c8, roughness: 0.3, metalness: 0.4,
+    emissive: 0x2fae9a, emissiveIntensity: 0.7,
+  });
+
+  // base / podium
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(70, 40, 70), glassMat);
+  podium.position.y = 20; podium.castShadow = true; t.add(podium);
+
+  // 8 stacked trapezoid segments (the signature pagoda flare)
+  const segH = 42, segGap = 0;
+  let y = 40;
+  const segW = 38;
+  for (let s = 0; s < 8; s++) {
+    // trapezoid: slightly narrower at the bottom, flaring out to the top edge
+    const bottom = segW * 0.92;
+    const top = segW * 1.06;
+    const geo = trapezoidBox(THREE, bottom, segH, top);
+    const seg = new THREE.Mesh(geo, glassMat);
+    seg.position.y = y + segH / 2;
+    seg.castShadow = true;
+    t.add(seg);
+    // bright trim ring at each flare
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(top + 3, 3, top + 3), trimMat);
+    ring.position.y = y + segH;
+    t.add(ring);
+    y += segH + segGap;
+  }
+
+  // tapered top + spire
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(segW * 0.5, 34, 4), glassMat);
+  cap.position.y = y + 17; cap.rotation.y = Math.PI / 4; t.add(cap);
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 60, 8), trimMat);
+  spire.position.y = y + 34 + 30; t.add(spire);
+
+  // beacon
+  const beacon = new THREE.PointLight(0x9af0ff, 2.2, 300, 2);
+  beacon.position.y = y + 70; t.add(beacon);
+  const beaconBall = new THREE.Mesh(
+    new THREE.SphereGeometry(3, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xcdfbff })
+  );
+  beaconBall.position.y = y + 70; t.add(beaconBall);
+
+  t.userData.height = y + 70;
+  return t;
+}
+
+// a glassy banded high-rise: stacked floor slabs with a faint gap per floor,
+// optional taper and a lit crown. Reads as a real office/hotel tower.
+function makeOfficeTower(THREE, { w, d, h, color, emissive, taper = 0, crown = null }) {
+  const grp = new THREE.Group();
+  const pitch = 12;
+  const floors = Math.max(5, Math.round(h / pitch));
+  const mat = new THREE.MeshStandardMaterial({
+    color, roughness: 0.34, metalness: 0.55, emissive, emissiveIntensity: 0.5,
+  });
+  for (let f = 0; f < floors; f++) {
+    const t = f / floors;
+    const sw = w * (1 - taper * t), sd = d * (1 - taper * t);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, pitch * 0.84, sd), mat);
+    slab.position.y = f * pitch + pitch / 2;
+    slab.castShadow = true; slab.receiveShadow = true;
+    grp.add(slab);
+  }
+  if (crown) {
+    const cmat = new THREE.MeshStandardMaterial({
+      color: crown.color, emissive: crown.color, emissiveIntensity: 0.85,
+      roughness: 0.3, metalness: 0.4,
+    });
+    const c = new THREE.Mesh(new THREE.ConeGeometry(crown.r, crown.h, 4), cmat);
+    c.position.y = floors * pitch + crown.h / 2;
+    c.rotation.y = Math.PI / 4;
+    grp.add(c);
+  }
+  return grp;
+}
+
+// a wide low shopping-mall block with warm LED facade bands (信義商圈)
+function makeMall(THREE, { w, d, h }) {
+  const grp = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({
+      color: 0x2a2620, roughness: 0.5, metalness: 0.3,
+      emissive: 0x3a2410, emissiveIntensity: 0.7,
+    })
+  );
+  body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true;
+  grp.add(body);
+
+  const bandMat = new THREE.MeshBasicMaterial({
+    color: 0xffca73, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  for (let k = 1; k <= 3; k++) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 2.4, d + 0.8), bandMat);
+    band.position.y = (h / 4) * k; grp.add(band);
+  }
+
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.96, 1.6, d * 0.96),
+    new THREE.MeshStandardMaterial({
+      color: 0x6a7686, emissive: 0x222a33, emissiveIntensity: 0.6, roughness: 0.6,
+    })
+  );
+  roof.position.y = h + 0.8; grp.add(roof);
+  return grp;
+}
+
+// the signature cluster around 101: Nan Shan Plaza, a few office towers, and
+// the wide mall podiums of the Xinyi shopping district. Offsets are in the
+// rotated street frame relative to 101 (a = along avenues, b = along cross-streets).
+function buildLandmarks(THREE, n, U, V, theta) {
+  const g = new THREE.Group();
+  const place = (a, b) => ({ x: n.x + a * U.x + b * V.x, z: n.z + a * U.y + b * V.y });
+
+  const towers = [
+    // 南山廣場 Nan Shan Plaza — tapered glass tower beside 101, second tallest
+    { a: 12, b: 152, w: 42, d: 42, h: 286, color: 0x2c4f4a, emissive: 0x103a34, taper: 0.55, crown: { r: 6, h: 36, color: 0x8fe6d6 } },
+    // slim office spire just north of 101
+    { a: -28, b: 64, w: 30, d: 30, h: 204, color: 0x33414e, emissive: 0x10202c, taper: 0.32, crown: { r: 4, h: 24, color: 0x7fc8e6 } },
+    // 微風/遠百信義 office block
+    { a: -132, b: 126, w: 50, d: 50, h: 158, color: 0x39414f, emissive: 0x121821, taper: 0.16 },
+    // office slab west of 101
+    { a: 158, b: 78, w: 76, d: 36, h: 126, color: 0x434a56, emissive: 0x141a24, taper: 0.04 },
+    // 君悅 Grand Hyatt / 世貿 slab east of 101
+    { a: 216, b: -44, w: 98, d: 40, h: 76, color: 0x4a4137, emissive: 0x1c140c, taper: 0 },
+  ];
+  for (const t of towers) {
+    const tw = makeOfficeTower(THREE, t);
+    const p = place(t.a, t.b);
+    tw.position.set(p.x, 0, p.z);
+    tw.rotation.y = theta;
+    g.add(tw);
+  }
+
+  const malls = [
+    { a: -64, b: 250, w: 132, d: 92, h: 34 },   // 新光三越 A-series
+    { a: -206, b: 188, w: 112, d: 78, h: 40 },  // 威秀影城 / ATT 4 FUN
+    { a: 70, b: 248, w: 92, d: 70, h: 30 },      // 微風信義
+  ];
+  for (const m of malls) {
+    const ml = makeMall(THREE, m);
+    const p = place(m.a, m.b);
+    ml.position.set(p.x, 0, p.z);
+    ml.rotation.y = theta;
+    g.add(ml);
+  }
+  return g;
+}
+
+// 象山 — the green ridge that rises directly behind 101, the iconic backdrop
+// in every Xinyi skyline photo. A deformed dome with a scattered tree canopy.
+function buildElephantMountain(THREE, n, U, V) {
+  const g = new THREE.Group();
+  const place = (a, b) => ({ x: n.x + a * U.x + b * V.x, z: n.z + a * U.y + b * V.y });
+  const p = place(-70, -360);
+
+  const geo = new THREE.SphereGeometry(210, 44, 26);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    if (v.y < 0) v.y *= 0.04;                         // flatten the underside
+    const ridge = (Math.sin(v.x * 0.03) * Math.cos(v.z * 0.04) + Math.sin(v.z * 0.02 + 1.3)) * 16;
+    const k = Math.max(0, v.y) / 210;
+    v.y = v.y * 0.62 + ridge * k;
+    v.x += Math.sin(v.z * 0.05) * 10;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+
+  const hill = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: 0x18271a, roughness: 0.97, metalness: 0.0,
+    emissive: 0x0a150b, emissiveIntensity: 0.35,
+  }));
+  hill.scale.set(1.7, 1.05, 1.25);
+  hill.position.set(p.x, -8, p.z);
+  hill.castShadow = true; hill.receiveShadow = true;
+  g.add(hill);
+
+  // forest canopy speckle
+  const tp = [], tc = [];
+  const c1 = new THREE.Color(0x2c4a26), c2 = new THREE.Color(0x1c3318);
+  for (let i = 0; i < 1400; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const rr = Math.pow(Math.random(), 0.6);
+    const lx = Math.cos(ang) * rr * 210 * 1.7;
+    const lz = Math.sin(ang) * rr * 210 * 1.25;
+    const hy = Math.max(0, 1 - rr) * 120 + 4;
+    tp.push(p.x + lx, hy, p.z + lz);
+    const c = Math.random() > 0.5 ? c1 : c2;
+    tc.push(c.r, c.g, c.b);
+  }
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute("position", new THREE.Float32BufferAttribute(tp, 3));
+  tg.setAttribute("color", new THREE.Float32BufferAttribute(tc, 3));
+  g.add(new THREE.Points(tg, new THREE.PointsMaterial({
+    size: 6, vertexColors: true, transparent: true, opacity: 0.9,
+    sizeAttenuation: true, depthWrite: false,
+  })));
+  return g;
+}
+
+function trapezoidBox(THREE, bottom, height, top) {
+  // a box whose top face is wider than its bottom face
+  const hb = bottom / 2, ht = top / 2, hh = height / 2;
+  const v = [
+    // bottom (y=-hh)
+    -hb, -hh, -hb,  hb, -hh, -hb,  hb, -hh, hb,  -hb, -hh, hb,
+    // top (y=+hh)
+    -ht, hh, -ht,  ht, hh, -ht,  ht, hh, ht,  -ht, hh, ht,
+  ];
+  const idx = [
+    0,1,2, 0,2,3,       // bottom
+    4,6,5, 4,7,6,       // top
+    0,4,5, 0,5,1,       // -z
+    1,5,6, 1,6,2,       // +x
+    2,6,7, 2,7,3,       // +z
+    3,7,4, 3,4,0,       // -x
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}

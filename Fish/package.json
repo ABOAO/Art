@@ -1,7 +1,7 @@
 {
-  "name": "fish-city-sim",
-  "version": "1.0.0",
-  "description": "Three.js glowing fish swarm city simulation with predator behavior",
+  "name": "xinyi-fish-traffic",
+  "version": "2.0.0",
+  "description": "信義 · 魚群車流 — a slowly rotating 3D night-model of Taipei's Xinyi District where glowing fish-schools stream along the streets, a whale glides overhead, and a big white fish hunts the schools (Three.js, no build step).",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -9,10 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@vitejs/plugin-basic-ssl": "latest",
-    "vite": "latest",
-    "three": "latest",
-    "lil-gui": "latest"
+    "vite": "latest"
   },
   "devDependencies": {}
 }

@@ -10,6 +10,10 @@ const DEFAULTS = {
   fishCount: 260,
 
   simulationRadius: 560,
+  roadHalfWidth: 22,
+  fishRoadMargin: 3.5,
+  predatorRoadMargin: 8,
+  mapEdgePadding: 10,
 
   neighborRadius: 78,
   separationRadius: 24,
@@ -61,6 +65,7 @@ export class FlowSystem {
     this.scene = scene;
     this.config = Object.assign({}, DEFAULTS, opts);
     this.edges = Array.isArray(graph?.edges) ? graph.edges : [];
+    if (Number.isFinite(graph?.roadHalf)) this.config.roadHalfWidth = graph.roadHalf;
     this.roadCache = this.edges
       .map(([a, b]) => {
         const dx = b.x - a.x;
@@ -69,6 +74,7 @@ export class FlowSystem {
         return len > 1e-6 ? { a, b, dx, dz, len, invLen: 1 / len } : null;
       })
       .filter(Boolean);
+    this.roadBounds = this._buildRoadBounds();
 
     const cfg = this.config;
     this.fishes = [];
@@ -132,7 +138,8 @@ export class FlowSystem {
     const dir = Math.random() > 0.5 ? 1 : -1;
     const nx = -e.dz * e.invLen;
     const nz = e.dx * e.invLen;
-    const lane = (Math.random() > 0.5 ? 1 : -1) * (6 + Math.random() * 11);
+    const laneMax = Math.max(0, cfg.roadHalfWidth - cfg.fishRoadMargin);
+    const lane = (Math.random() > 0.5 ? 1 : -1) * Math.min(laneMax, 5 + Math.random() * 10);
     return {
       x: e.a.x + e.dx * t + nx * lane,
       z: e.a.z + e.dz * t + nz * lane,
@@ -141,7 +148,34 @@ export class FlowSystem {
     };
   }
 
+  _buildRoadBounds() {
+    if (!this.roadCache.length) {
+      const r = this.config.simulationRadius;
+      return { minX: -r, maxX: r, minZ: -r, maxZ: r };
+    }
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const e of this.roadCache) {
+      minX = Math.min(minX, e.a.x, e.b.x);
+      maxX = Math.max(maxX, e.a.x, e.b.x);
+      minZ = Math.min(minZ, e.a.z, e.b.z);
+      maxZ = Math.max(maxZ, e.a.z, e.b.z);
+    }
+    const pad = this.config.roadHalfWidth - this.config.mapEdgePadding;
+    return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+  }
+
+  _clampToMapBounds(x, z) {
+    const b = this.roadBounds;
+    return {
+      x: Math.max(b.minX, Math.min(b.maxX, x)),
+      z: Math.max(b.minZ, Math.min(b.maxZ, z)),
+    };
+  }
+
   _nearestRoadPoint(x, z) {
+    const bounded = this._clampToMapBounds(x, z);
+    x = bounded.x;
+    z = bounded.z;
     let best = null;
     let bestD2 = Infinity;
     for (const e of this.roadCache) {
@@ -155,10 +189,58 @@ export class FlowSystem {
       const d2 = dx * dx + dz * dz;
       if (d2 < bestD2) {
         bestD2 = d2;
-        best = { x: px, z: pz, dirX: e.dx * e.invLen, dirZ: e.dz * e.invLen, dist: Math.sqrt(d2) };
+        best = {
+          x: px,
+          z: pz,
+          dirX: e.dx * e.invLen,
+          dirZ: e.dz * e.invLen,
+          normalX: -e.dz * e.invLen,
+          normalZ: e.dx * e.invLen,
+          dist: Math.sqrt(d2),
+        };
       }
     }
     return best;
+  }
+
+  _constrainToRoad(mover, margin, snap = 0.92) {
+    const road = this._nearestRoadPoint(mover.x, mover.z);
+    if (!road) {
+      const bounded = this._clampToMapBounds(mover.x, mover.z);
+      mover.x = bounded.x;
+      mover.z = bounded.z;
+      return null;
+    }
+
+    const maxOffset = Math.max(0, this.config.roadHalfWidth - margin);
+    const off = (mover.x - road.x) * road.normalX + (mover.z - road.z) * road.normalZ;
+    const clampedOff = Math.max(-maxOffset, Math.min(maxOffset, off));
+    const targetX = road.x + road.normalX * clampedOff;
+    const targetZ = road.z + road.normalZ * clampedOff;
+
+    mover.x += (targetX - mover.x) * snap;
+    mover.z += (targetZ - mover.z) * snap;
+
+    const tangentSpeed = mover.vx * road.dirX + mover.vz * road.dirZ;
+    const normalSpeed = mover.vx * road.normalX + mover.vz * road.normalZ;
+    const edgePush = Math.abs(off) > maxOffset * 0.82 ? 0.02 : 0.18;
+    mover.vx = road.dirX * tangentSpeed + road.normalX * normalSpeed * edgePush;
+    mover.vz = road.dirZ * tangentSpeed + road.normalZ * normalSpeed * edgePush;
+    return road;
+  }
+
+  _roadDirectionToward(road, x, z) {
+    if (!road) return { x: 0, z: 0 };
+    const towardX = x - road.x;
+    const towardZ = z - road.z;
+    const dot = road.dirX * towardX + road.dirZ * towardZ;
+    const sign = dot >= 0 ? 1 : -1;
+    return { x: road.dirX * sign, z: road.dirZ * sign };
+  }
+
+  _roadDirectionAwayFrom(road, x, z) {
+    const toward = this._roadDirectionToward(road, x, z);
+    return { x: -toward.x, z: -toward.z };
   }
 
   // ----------------------------------------------------------------------- //
@@ -469,15 +551,18 @@ export class FlowSystem {
     let tx;
     let tz;
     if (p.strikeT > 0 && p.focusFish && p.focusFish.caught <= 0) {
-      tx = p.focusFish.x + p.focusFish.vx * 0.2;
-      tz = p.focusFish.z + p.focusFish.vz * 0.2;
+      const targetRoad = this._nearestRoadPoint(p.focusFish.x + p.focusFish.vx * 0.2, p.focusFish.z + p.focusFish.vz * 0.2);
+      tx = targetRoad?.x ?? p.focusFish.x;
+      tz = targetRoad?.z ?? p.focusFish.z;
     } else if (p.target) {
-      tx = p.target.x;
-      tz = p.target.z;
+      const targetRoad = this._nearestRoadPoint(p.target.x, p.target.z);
+      tx = targetRoad?.x ?? p.target.x;
+      tz = targetRoad?.z ?? p.target.z;
     } else {
       p.cruiseAng += dt * 0.35;
-      tx = Math.cos(p.cruiseAng) * 190;
-      tz = Math.sin(p.cruiseAng) * 190;
+      const road = this.roadCache[Math.floor((p.cruiseAng / (Math.PI * 2)) * Math.max(1, this.roadCache.length)) % Math.max(1, this.roadCache.length)];
+      tx = road ? (road.a.x + road.b.x) * 0.5 : Math.cos(p.cruiseAng) * 190;
+      tz = road ? (road.a.z + road.b.z) * 0.5 : Math.sin(p.cruiseAng) * 190;
     }
 
     const dx = tx - p.x;
@@ -499,11 +584,12 @@ export class FlowSystem {
     p.vx += stx * dt * cfg.predatorAggression;
     p.vz += stz * dt * cfg.predatorAggression;
 
-    const distC = Math.hypot(p.x, p.z);
-    if (distC > cfg.simulationRadius * 0.98) {
-      const pull = (distC - cfg.simulationRadius * 0.98) / cfg.simulationRadius;
-      p.vx += (-p.x / distC) * pull * 80 * dt;
-      p.vz += (-p.z / distC) * pull * 80 * dt;
+    const predatorRoad = this._nearestRoadPoint(p.x, p.z);
+    if (predatorRoad) {
+      const dir = this._roadDirectionToward(predatorRoad, tx, tz);
+      const roadBias = strike ? 0.12 : 0.2;
+      p.vx += dir.x * maxAccel * roadBias * dt;
+      p.vz += dir.z * maxAccel * roadBias * dt;
     }
 
     const vl = Math.hypot(p.vx, p.vz);
@@ -514,6 +600,7 @@ export class FlowSystem {
 
     p.x += p.vx * dt;
     p.z += p.vz * dt;
+    this._constrainToRoad(p, cfg.predatorRoadMargin, 1);
     p.y = 28 + Math.sin(time * 3.0) * 3.0 + (strike ? 4.0 : 0);
     if (vl > 0.01) p.heading = Math.atan2(-p.vz, p.vx);
 
@@ -757,11 +844,13 @@ export class FlowSystem {
 
       let bx = 0;
       let bz = 0;
-      const distC = Math.hypot(f.x, f.z);
-      if (distC > cfg.simulationRadius) {
-        const overflow = (distC - cfg.simulationRadius) / cfg.simulationRadius;
-        bx = (-f.x / distC) * overflow;
-        bz = (-f.z / distC) * overflow;
+      const bounded = this._clampToMapBounds(f.x, f.z);
+      const boundDx = bounded.x - f.x;
+      const boundDz = bounded.z - f.z;
+      const boundDist = Math.hypot(boundDx, boundDz);
+      if (boundDist > 1e-6) {
+        bx = boundDx / boundDist;
+        bz = boundDz / boundDist;
       }
 
       let roadx = 0;
@@ -771,8 +860,9 @@ export class FlowSystem {
       const road = this._nearestRoadPoint(f.x, f.z);
       if (road) {
         const l = road.dist || 1;
-        roadx = ((road.x - f.x) / l) * Math.min(1, l / 72);
-        roadz = ((road.z - f.z) / l) * Math.min(1, l / 72);
+        const pullScale = Math.min(1, l / Math.max(1, cfg.roadHalfWidth));
+        roadx = ((road.x - f.x) / l) * pullScale;
+        roadz = ((road.z - f.z) / l) * pullScale;
         const dot = road.dirX * f.vx + road.dirZ * f.vz;
         const sign = dot >= 0 ? 1 : -1;
         rax = road.dirX * sign;
@@ -786,6 +876,11 @@ export class FlowSystem {
       const wBnd = danger ? cfg.dangerBoundaryWeight : cfg.boundaryWeight;
       const wRoad = danger ? cfg.dangerRoadPullWeight : cfg.roadPullWeight;
       const wRoadAli = danger ? cfg.dangerRoadAlignWeight : cfg.roadAlignWeight;
+      if (danger && road) {
+        const roadEscape = this._roadDirectionAwayFrom(road, this.predator.x, this.predator.z);
+        escx = escx * 0.2 + roadEscape.x * Math.max(0.25, strongestDanger);
+        escz = escz * 0.2 + roadEscape.z * Math.max(0.25, strongestDanger);
+      }
 
       f.ax = cohx * wCoh + sepx * wSep + alx * wAli + escx * wEsc + rx * cfg.randomWeight + bx * wBnd + roadx * wRoad + rax * wRoadAli;
       f.az = cohz * wCoh + sepz * wSep + alz * wAli + escz * wEsc + rz * cfg.randomWeight + bz * wBnd + roadz * wRoad + raz * wRoadAli;
@@ -801,6 +896,7 @@ export class FlowSystem {
 
       f.x += f.vx * dt;
       f.z += f.vz * dt;
+      this._constrainToRoad(f, cfg.fishRoadMargin, danger ? 1 : 0.96);
       f.y = 7 + Math.sin(time * 4.6 + f.bobPhase) * f.bobAmp * (1 + f.panic * 1.35);
 
       this._writeFishRender(i, f, time);

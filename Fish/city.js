@@ -219,7 +219,7 @@ export function buildCity(THREE) {
   slab.castShadow = true;
   group.add(slab);
 
-  return { group, nodes, edges, worldSize, theta, tower101, groundTex };
+  return { group, nodes, edges, worldSize, theta, tower101, groundTex, roadHalf };
 }
 
 function paintSatelliteNoise(g, size) {

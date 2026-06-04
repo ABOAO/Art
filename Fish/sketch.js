@@ -42,7 +42,11 @@ function init() {
   scene.add(city.group);
 
   // ---- fish swarm + big-fish predator ------------------------------------
-  flow = new FlowSystem(THREE, scene, { nodes: city.nodes, edges: city.edges }, { fishCount: 260 });
+  flow = new FlowSystem(THREE, scene, {
+    nodes: city.nodes,
+    edges: city.edges,
+    roadHalf: city.roadHalf,
+  }, { fishCount: 260 });
 
   // ---- controls ----------------------------------------------------------
   controls = new OrbitControls(camera, renderer.domElement);

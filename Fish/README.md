@@ -1,0 +1,67 @@
+# Fish — 信義區魚群車流
+
+## 免費 3D 地圖資源建議
+
+依 2026-06-04 搜尋與官方文件確認，如果希望 Fish 改用「網路上可用的免費 3D 地圖資源」，建議不要再以 Google Photorealistic 3D Tiles 當第一選項，因為它需要 Google Cloud / API key / 計費設定。免費方案應改走 OpenStreetMap 生態系。
+
+### 建議採用順序
+
+1. **MapLibre GL JS + OpenFreeMap 3D Buildings（首選，最快可接）**
+   - OpenFreeMap 可免費使用 public instance，也可自架；官方說明目前無註冊、無 API key、無 cookies，public instance 沒有 map views / requests 限制。
+   - MapLibre 官方範例已示範用 `https://tiles.openfreemap.org/styles/bright` 與 `https://tiles.openfreemap.org/planet`，在 `building` layer 上用 `fill-extrusion` 顯示 3D 建築高度。
+   - 適合這個專案的原因：前端整合最輕，能拿到 OSM 道路與建築 layer；魚群的 road graph 可由真實道路資料產生，再疊在 MapLibre 或 Three.js custom layer 上。
+   - 限制：這是 OSM 向量建築擠出，不是 Google Maps 那種照片貼圖 / photorealistic mesh。
+   - 參考：
+     - https://openfreemap.org/
+     - https://maplibre.org/maplibre-gl-js/docs/examples/display-buildings-in-3d/
+
+2. **VersaTiles + MapLibre（免費 / 可自架，適合想完全掌控 tile 服務）**
+   - VersaTiles 是 FLOSS map stack，基於 OpenStreetMap，可自架、無 API key、無 usage fee，並提供 ready-made tile data、public tile server、3D terrain / elevation demo。
+   - 適合正式部署：比直接打 public service 更可控，可把信義區 tiles 固定在自己的 hosting，避免外部服務變動。
+   - 限制：需要花時間設定 tile data / style；建築 3D 呈現仍是向量 extrusion 或 terrain，不是 photorealistic mesh。
+   - 參考：
+     - https://versatiles.org/
+
+3. **Protomaps PMTiles + MapLibre（免費下載，最適合離線 / 靜態部署）**
+   - Protomaps 是 open-source map system，basemap 來自 OpenStreetMap 與其他 open data，完整 basemap tileset 可免費下載。
+   - 可把台北 / 信義區切成單一 `.pmtiles` 放 CDN、GitHub Pages 或一般靜態主機，不需要 tile server。
+   - 適合藝術作品長期保存：外部 API 依賴最低，也容易把道路資料版本固定。
+   - 限制：需要自行下載 / 裁切 / hosting PMTiles；3D 建築仍需用 MapLibre extrusion 或自行轉成 Three.js mesh。
+   - 參考：
+     - https://protomaps.com/about
+     - https://docs.protomaps.com/
+
+4. **OSM2World（免費開源，適合產生真正 3D mesh 後匯入 Three.js）**
+   - OSM2World 可從 OpenStreetMap 資料產生 3D 場景 / 模型，官方說明支援大量 OSM keys / tags、LOD，且 code / assets 開源，可自由使用。
+   - 適合如果要保留目前 Three.js 魚群架構：先將信義區 OSM 匯出成 3D 模型，再在 Three.js 載入，魚群仍沿同一份道路 graph 移動。
+   - 限制：不是線上即時 tile renderer；需要資料前處理與模型匯出流程。
+   - 參考：
+     - https://osm2world.org/
+
+5. **Streets GL / OSM Buildings（參考用）**
+   - Streets GL 是 OSM Wiki 列出的免費 MIT 授權 3D OSM viewer，可渲染複雜建築、道路、樹等；適合研究「如何直接從 OSM 做 WebGL 3D city」。
+   - OSM Buildings 是基於 OpenStreetMap 的 3D building geometry viewer，可作為概念參考，但專案較舊，建議優先考慮 MapLibre + OpenFreeMap 或 OSM2World。
+   - 參考：
+     - https://wiki.openstreetmap.org/wiki/3D
+     - https://github.com/OSMBuildings/OSMBuildings
+
+### 對 Fish 的建議落地方案
+
+- **短期**：先用 `MapLibre GL JS + OpenFreeMap` 在信義區中心點顯示免費 3D 建築，將目前 Three.js 魚群改成 MapLibre custom layer 或透明 overlay。
+- **中期**：從 OpenStreetMap / OpenFreeMap vector tile 抽出 road layer，建立真實道路 graph，替換目前 `city.edges`。
+- **長期**：若想保持完整 Three.js 控制權，用 `OSM2World` 或 OSM building footprints 產出信義區 3D mesh，離線放進 repo / CDN，再把魚群和大魚放在同一 Three.js scene。
+
+## 目前這版的魚群限制
+
+- 小魚生成在 road graph 的車道範圍內。
+- 小魚每幀更新後都會被投影回最近道路廊道，避免穿越建築或跑到街廓外。
+- 大魚追擊、巡航與捕食也會投影到道路廊道內，不再離開地圖邊界。
+- 後續接真實地圖時，只要把目前的 `edges` 換成真實道路 segment，約束邏輯可以沿用。
+
+## Run locally
+
+```bash
+cd Fish
+npm install
+npm run dev
+```

@@ -20,7 +20,7 @@ init();
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05070d);
-  scene.fog = new THREE.FogExp2(0x05070d, 0.00065);
+  scene.fog = new THREE.FogExp2(0x05070d, 0.00036);
 
   camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 1, 7000);
   camera.position.set(620, 1580, 700);
@@ -30,7 +30,7 @@ function init() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.34;
+  renderer.toneMappingExposure = 1.58;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   mount.appendChild(renderer.domElement);
@@ -45,27 +45,30 @@ function init() {
   flow = new FlowSystem(THREE, scene, {
     nodes: city.nodes,
     edges: city.edges,
+    bounds: city.bounds,
+    obstacles: city.obstacles,
+    spawnCenter: city.tower101,
     roadHalf: city.roadHalf,
-  }, { fishCount: 260 });
+  }, { fishCount: 260, freeSwim: true });
 
   // ---- controls ----------------------------------------------------------
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 28, 0);
+  controls.target.set(city.tower101?.x ?? 0, 28, city.tower101?.z ?? 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
+  controls.enablePan = true;
+  controls.panSpeed = 1.25;
+  controls.screenSpacePanning = true;
+  if ("zoomToCursor" in controls) controls.zoomToCursor = true;
   controls.minDistance = 360;
   controls.maxDistance = 2300;
   controls.maxPolarAngle = Math.PI * 0.46;
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.45;
+  controls.autoRotate = false;
+  controls.autoRotateSpeed = 0;
   controls.update();
 
-  // pause auto-rotate briefly while the user drags
+  // Keep the map free to pan away from the starting center.
   controls.addEventListener("start", () => { controls.autoRotate = false; });
-  controls.addEventListener("end", () => {
-    clearTimeout(window.__arT);
-    window.__arT = setTimeout(() => { controls.autoRotate = true; }, 3500);
-  });
 
   setupInteraction();
   window.addEventListener("resize", onResize);
@@ -75,13 +78,13 @@ function init() {
 }
 
 function setupLights() {
-  scene.add(new THREE.AmbientLight(0x2a3550, 0.82));
+  scene.add(new THREE.AmbientLight(0x344260, 1.08));
 
-  const hemi = new THREE.HemisphereLight(0x9fc0ff, 0x0a0e16, 1.0);
+  const hemi = new THREE.HemisphereLight(0xb7d2ff, 0x111827, 1.24);
   scene.add(hemi);
 
   // cool moonlight, casts soft shadows
-  const moon = new THREE.DirectionalLight(0xbcd6ff, 1.5);
+  const moon = new THREE.DirectionalLight(0xc8dcff, 1.7);
   moon.position.set(-480, 620, 360);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -93,7 +96,7 @@ function setupLights() {
   scene.add(moon);
 
   // warm city bounce from the SE
-  const bounce = new THREE.DirectionalLight(0xffd2a0, 0.5);
+  const bounce = new THREE.DirectionalLight(0xffd9ac, 0.72);
   bounce.position.set(500, 160, -420);
   scene.add(bounce);
 }

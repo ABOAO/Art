@@ -1,19 +1,36 @@
 // flow.js — Fish (小魚) / Predator (大魚) interaction.
 //
-// Small fish normally stream near the road graph like traffic. The big fish
+// Small fish can either stream near the road graph like traffic or free-swim
+// through the open map. The big fish
 // searches for the densest visible school, steers toward that centre, then
 // switches into a short strike when it gets close. A captured fish disappears
-// briefly and respawns on a road edge, while nearby fish panic, split, and
-// return to the road network only after they are safe again.
+// briefly and respawns, while nearby fish panic, split, and regroup.
 
 const DEFAULTS = {
   fishCount: 260,
 
   simulationRadius: 560,
+  freeSwim: false,
+  initialClusterRadius: 240,
+  predatorInitialClusterRadius: 150,
   roadHalfWidth: 22,
   fishRoadMargin: 3.5,
   predatorRoadMargin: 8,
   mapEdgePadding: 10,
+  mapPadding: 28,
+
+  buildingAvoidDistance: 58,
+  predatorBuildingAvoidDistance: 86,
+  buildingCollisionRadius: 12,
+  predatorCollisionRadius: 20,
+  buildingAvoidWeight: 11.5,
+  predatorBuildingAvoidWeight: 4.2,
+  spawnBuildingClearance: 20,
+  predatorSpawnBuildingClearance: 30,
+  collisionSkin: 2.5,
+  collisionIterations: 8,
+  unstickSearchRadius: 130,
+  obstacleGridSize: 120,
 
   neighborRadius: 78,
   separationRadius: 24,
@@ -74,12 +91,27 @@ export class FlowSystem {
         return len > 1e-6 ? { a, b, dx, dz, len, invLen: 1 / len } : null;
       })
       .filter(Boolean);
-    this.roadBounds = this._buildRoadBounds();
+    this.roadBounds = this._buildMapBounds(graph);
+    this.mapBounds = this.roadBounds;
+    this.mapCenter = {
+      x: (this.mapBounds.minX + this.mapBounds.maxX) / 2,
+      z: (this.mapBounds.minZ + this.mapBounds.maxZ) / 2,
+    };
+    this.spawnCenter = (
+      Number.isFinite(graph?.spawnCenter?.x) &&
+      Number.isFinite(graph?.spawnCenter?.z)
+    ) ? graph.spawnCenter : this.mapCenter;
+    this._initObstacleCache(graph?.obstacles || graph?.buildings || []);
 
     const cfg = this.config;
     this.fishes = [];
     for (let i = 0; i < cfg.fishCount; i++) {
-      const spawn = this._spawnPoint();
+      const spawn = this._spawnPoint({
+        centered: true,
+        radius: cfg.initialClusterRadius,
+        collisionRadius: cfg.buildingCollisionRadius,
+        clearance: cfg.spawnBuildingClearance,
+      });
       const speed = cfg.normalMaxSpeed * (0.35 + Math.random() * 0.7);
       this.fishes.push({
         id: i,
@@ -96,16 +128,22 @@ export class FlowSystem {
         y: 7,
         bobPhase: Math.random() * Math.PI * 2,
         bobAmp: 1.0 + Math.random() * 2.4,
-        bright: 0.55 + Math.random() * 0.55,
+        bright: 0.82 + Math.random() * 0.78,
       });
     }
 
+    const predatorSpawn = this._spawnPoint({
+      centered: true,
+      radius: cfg.predatorInitialClusterRadius,
+      collisionRadius: cfg.predatorCollisionRadius,
+      clearance: cfg.predatorSpawnBuildingClearance,
+    });
     this.predator = {
-      x: 0,
-      z: 0,
+      x: predatorSpawn.x,
+      z: predatorSpawn.z,
       y: 28,
-      vx: 0,
-      vz: 0,
+      vx: predatorSpawn.dirX * cfg.predatorMaxSpeed * 0.35,
+      vz: predatorSpawn.dirZ * cfg.predatorMaxSpeed * 0.35,
       target: null,
       targetInfo: null,
       targetTimer: 0,
@@ -125,8 +163,46 @@ export class FlowSystem {
     this._initPredatorRender(THREE, scene);
   }
 
-  _spawnPoint() {
+  _spawnPoint(options = {}) {
     const cfg = this.config;
+    const collisionRadius = options.collisionRadius ?? cfg.buildingCollisionRadius;
+    const clearance = options.clearance ?? cfg.spawnBuildingClearance;
+    if (cfg.freeSwim) {
+      const b = this.mapBounds || this.roadBounds;
+      if (options.centered) {
+        const center = options.center || this.spawnCenter || this.mapCenter || { x: 0, z: 0 };
+        const radius = Math.max(20, options.radius || cfg.initialClusterRadius);
+        for (let attempt = 0; attempt < 190; attempt++) {
+          const a = Math.random() * Math.PI * 2;
+          const grow = attempt < 110 ? 1 : 1.55;
+          const r = Math.sqrt(Math.random()) * radius * grow;
+          const x = center.x + Math.cos(a) * r;
+          const z = center.z + Math.sin(a) * r;
+          if (x < b.minX + cfg.mapPadding || x > b.maxX - cfg.mapPadding || z < b.minZ + cfg.mapPadding || z > b.maxZ - cfg.mapPadding) continue;
+          if (!this._isOpenPoint(x, z, collisionRadius, clearance)) continue;
+          const dir = Math.random() * Math.PI * 2;
+          return { x, z, dirX: Math.cos(dir), dirZ: Math.sin(dir) };
+        }
+      }
+
+      for (let attempt = 0; attempt < 130; attempt++) {
+        const x = b.minX + cfg.mapPadding + Math.random() * Math.max(1, b.maxX - b.minX - cfg.mapPadding * 2);
+        const z = b.minZ + cfg.mapPadding + Math.random() * Math.max(1, b.maxZ - b.minZ - cfg.mapPadding * 2);
+        if (!this._isOpenPoint(x, z, collisionRadius, clearance)) continue;
+        const a = Math.random() * Math.PI * 2;
+        return { x, z, dirX: Math.cos(a), dirZ: Math.sin(a) };
+      }
+
+      const fallbackCenter = options.center || this.spawnCenter || this.mapCenter || { x: 0, z: 0 };
+      const fallback =
+        this._findNearbyOpenPoint(fallbackCenter.x, fallbackCenter.z, collisionRadius, 0) ||
+        this._findNearbyOpenPoint(this.mapCenter.x, this.mapCenter.z, collisionRadius, 0);
+      if (fallback) {
+        const a = Math.random() * Math.PI * 2;
+        return { x: fallback.x, z: fallback.z, dirX: Math.cos(a), dirZ: Math.sin(a) };
+      }
+    }
+
     if (!this.roadCache.length) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * cfg.simulationRadius * 0.84;
@@ -148,7 +224,18 @@ export class FlowSystem {
     };
   }
 
-  _buildRoadBounds() {
+  _buildMapBounds(graph) {
+    const b = graph?.bounds;
+    if (
+      Number.isFinite(b?.minX) &&
+      Number.isFinite(b?.maxX) &&
+      Number.isFinite(b?.minZ) &&
+      Number.isFinite(b?.maxZ)
+    ) {
+      const pad = this.config.mapPadding;
+      return { minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad };
+    }
+
     if (!this.roadCache.length) {
       const r = this.config.simulationRadius;
       return { minX: -r, maxX: r, minZ: -r, maxZ: r };
@@ -162,6 +249,266 @@ export class FlowSystem {
     }
     const pad = this.config.roadHalfWidth - this.config.mapEdgePadding;
     return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+  }
+
+  _initObstacleCache(rawObstacles) {
+    const gridSize = this.config.obstacleGridSize;
+    this.obstacles = (Array.isArray(rawObstacles) ? rawObstacles : [])
+      .map((raw) => {
+        const points = (raw.points || [])
+          .map((p) => Array.isArray(p) ? { x: p[0], z: p[1] } : { x: p.x, z: p.z })
+          .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z));
+        if (points.length < 3) return null;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let cx = 0, cz = 0;
+        for (const p of points) {
+          minX = Math.min(minX, p.x);
+          maxX = Math.max(maxX, p.x);
+          minZ = Math.min(minZ, p.z);
+          maxZ = Math.max(maxZ, p.z);
+          cx += p.x;
+          cz += p.z;
+        }
+        return { points, minX, maxX, minZ, maxZ, cx: cx / points.length, cz: cz / points.length };
+      })
+      .filter(Boolean);
+
+    this.obstacleGridSize = gridSize;
+    this.obstacleGrid = new Map();
+    for (const obstacle of this.obstacles) {
+      const minCellX = Math.floor(obstacle.minX / gridSize);
+      const maxCellX = Math.floor(obstacle.maxX / gridSize);
+      const minCellZ = Math.floor(obstacle.minZ / gridSize);
+      const maxCellZ = Math.floor(obstacle.maxZ / gridSize);
+      for (let ix = minCellX; ix <= maxCellX; ix++) {
+        for (let iz = minCellZ; iz <= maxCellZ; iz++) {
+          const key = `${ix},${iz}`;
+          if (!this.obstacleGrid.has(key)) this.obstacleGrid.set(key, []);
+          this.obstacleGrid.get(key).push(obstacle);
+        }
+      }
+    }
+  }
+
+  _obstacleCandidates(x, z, radius) {
+    if (!this.obstacles.length) return [];
+    const gridSize = this.obstacleGridSize || 120;
+    const minCellX = Math.floor((x - radius) / gridSize);
+    const maxCellX = Math.floor((x + radius) / gridSize);
+    const minCellZ = Math.floor((z - radius) / gridSize);
+    const maxCellZ = Math.floor((z + radius) / gridSize);
+    const seen = new Set();
+    const out = [];
+    for (let ix = minCellX; ix <= maxCellX; ix++) {
+      for (let iz = minCellZ; iz <= maxCellZ; iz++) {
+        const bucket = this.obstacleGrid.get(`${ix},${iz}`);
+        if (!bucket) continue;
+        for (const obstacle of bucket) {
+          if (seen.has(obstacle)) continue;
+          seen.add(obstacle);
+          out.push(obstacle);
+        }
+      }
+    }
+    return out;
+  }
+
+  _pointInPolygon(x, z, points) {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const a = points[i];
+      const b = points[j];
+      const crosses = ((a.z > z) !== (b.z > z)) &&
+        (x < (b.x - a.x) * (z - a.z) / ((b.z - a.z) || 1e-9) + a.x);
+      if (crosses) inside = !inside;
+    }
+    return inside;
+  }
+
+  _nearestObstacleEdge(x, z, points) {
+    let bestX = x;
+    let bestZ = z;
+    let bestD2 = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      const sx = b.x - a.x;
+      const sz = b.z - a.z;
+      const l2 = sx * sx + sz * sz;
+      const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.z) * sz) / l2)) : 0;
+      const px = a.x + sx * t;
+      const pz = a.z + sz * t;
+      const dx = x - px;
+      const dz = z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestX = px;
+        bestZ = pz;
+      }
+    }
+    return { x: bestX, z: bestZ, dist: Math.sqrt(bestD2) };
+  }
+
+  _buildingContact(x, z, radius, avoidDistance = radius) {
+    let hit = false;
+    let bestPush = 0;
+    let bestNx = 0;
+    let bestNz = 0;
+    let fx = 0;
+    let fz = 0;
+    let insideAny = false;
+    const scanRadius = Math.max(radius, avoidDistance) + 6;
+
+    for (const obstacle of this._obstacleCandidates(x, z, scanRadius)) {
+      if (
+        x < obstacle.minX - scanRadius ||
+        x > obstacle.maxX + scanRadius ||
+        z < obstacle.minZ - scanRadius ||
+        z > obstacle.maxZ + scanRadius
+      ) continue;
+
+      const inside = this._pointInPolygon(x, z, obstacle.points);
+      const nearest = this._nearestObstacleEdge(x, z, obstacle.points);
+      let dx = x - nearest.x;
+      let dz = z - nearest.z;
+      let dist = Math.hypot(dx, dz);
+      if (dist < 1e-6) {
+        dx = x - obstacle.cx;
+        dz = z - obstacle.cz;
+        dist = Math.hypot(dx, dz) || 1;
+      }
+
+      let nx = dx / dist;
+      let nz = dz / dist;
+      if (inside) {
+        nx = -nx;
+        nz = -nz;
+        insideAny = true;
+        const push = nearest.dist + radius + 1.5;
+        if (push > bestPush) {
+          hit = true;
+          bestPush = push;
+          bestNx = nx;
+          bestNz = nz;
+        }
+        fx += nx * 2.2;
+        fz += nz * 2.2;
+      } else {
+        if (nearest.dist < radius) {
+          const push = radius - nearest.dist + 1.5;
+          if (push > bestPush) {
+            hit = true;
+            bestPush = push;
+            bestNx = nx;
+            bestNz = nz;
+          }
+        }
+        if (nearest.dist < avoidDistance) {
+          const s = Math.pow(1 - nearest.dist / Math.max(1, avoidDistance), 1.7);
+          fx += nx * s;
+          fz += nz * s;
+        }
+      }
+    }
+
+    const fl = Math.hypot(fx, fz);
+    if (fl > 1) {
+      fx /= fl;
+      fz /= fl;
+    }
+    return { hit, inside: insideAny, nx: bestNx, nz: bestNz, push: bestPush, fx, fz };
+  }
+
+  _buildingAvoidance(x, z, avoidDistance, radius = 0) {
+    const contact = this._buildingContact(x, z, radius, avoidDistance);
+    return { x: contact.fx, z: contact.fz };
+  }
+
+  _isOpenPoint(x, z, radius, clearance = 0) {
+    const b = this.mapBounds || this.roadBounds;
+    const edge = Math.max(1, radius);
+    if (x < b.minX + edge || x > b.maxX - edge || z < b.minZ + edge || z > b.maxZ - edge) return false;
+    const safeRadius = radius + Math.max(0, clearance);
+    const contact = this._buildingContact(x, z, safeRadius, safeRadius);
+    return !contact.hit && !contact.inside;
+  }
+
+  _findNearbyOpenPoint(x, z, radius, clearance = 0) {
+    if (this._isOpenPoint(x, z, radius, clearance)) return { x, z };
+    const cfg = this.config;
+    const maxR = Math.max(24, cfg.unstickSearchRadius);
+    const rings = 9;
+    const steps = 24;
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    for (let ring = 1; ring <= rings; ring++) {
+      const dist = (maxR * ring) / rings;
+      for (let i = 0; i < steps; i++) {
+        const a = i * golden + ring * 0.43;
+        const p = this._clampToMapBounds(x + Math.cos(a) * dist, z + Math.sin(a) * dist);
+        if (this._isOpenPoint(p.x, p.z, radius, clearance)) return p;
+      }
+    }
+    return null;
+  }
+
+  _deflectFromContact(mover, contact) {
+    const nx = contact?.nx || 0;
+    const nz = contact?.nz || 0;
+    if (Math.hypot(nx, nz) < 1e-6) {
+      mover.vx *= -0.18;
+      mover.vz *= -0.18;
+      return;
+    }
+    const into = mover.vx * nx + mover.vz * nz;
+    if (into < 0) {
+      mover.vx -= nx * into * 1.65;
+      mover.vz -= nz * into * 1.65;
+    }
+    const tx = -nz;
+    const tz = nx;
+    const slide = mover.vx * tx + mover.vz * tz;
+    mover.vx = tx * slide * 0.72 + nx * 4.5;
+    mover.vz = tz * slide * 0.72 + nz * 4.5;
+  }
+
+  _constrainToOpenMap(mover, radius, previous = null) {
+    const cfg = this.config;
+    const bounded = this._clampToMapBounds(mover.x, mover.z);
+    if (bounded.x !== mover.x) {
+      mover.x = bounded.x;
+      mover.vx *= -0.25;
+    }
+    if (bounded.z !== mover.z) {
+      mover.z = bounded.z;
+      mover.vz *= -0.25;
+    }
+
+    let lastContact = null;
+    for (let i = 0; i < cfg.collisionIterations; i++) {
+      const contact = this._buildingContact(mover.x, mover.z, radius, radius + cfg.collisionSkin);
+      if (!contact.hit) break;
+      lastContact = contact;
+      mover.x += contact.nx * (contact.push + cfg.collisionSkin);
+      mover.z += contact.nz * (contact.push + cfg.collisionSkin);
+      this._deflectFromContact(mover, contact);
+      const rebound = this._clampToMapBounds(mover.x, mover.z);
+      mover.x = rebound.x;
+      mover.z = rebound.z;
+    }
+
+    const blocked = this._buildingContact(mover.x, mover.z, radius, radius + cfg.collisionSkin);
+    if (blocked.hit || blocked.inside) {
+      const previousOpen = previous && this._isOpenPoint(previous.x, previous.z, radius, 0);
+      const fallback = previousOpen
+        ? previous
+        : this._findNearbyOpenPoint(previous?.x ?? mover.x, previous?.z ?? mover.z, radius, cfg.collisionSkin);
+      if (fallback) {
+        mover.x = fallback.x;
+        mover.z = fallback.z;
+      }
+      this._deflectFromContact(mover, blocked.hit ? blocked : lastContact);
+    }
   }
 
   _clampToMapBounds(x, z) {
@@ -272,28 +619,28 @@ export class FlowSystem {
     const glowTex = makeGlow(THREE);
     this._glowTex = glowTex;
     this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({
-      size: 11,
+      size: 14,
       map: glowTex,
       vertexColors: true,
       transparent: true,
       opacity: 1.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       sizeAttenuation: true,
     }));
     this.points.frustumCulled = false;
     scene.add(this.points);
 
     this.glow = new THREE.Points(this.geo, new THREE.PointsMaterial({
-      size: 28,
+      size: 40,
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.54,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       sizeAttenuation: true,
     }));
     this.glow.frustumCulled = false;
@@ -307,10 +654,10 @@ export class FlowSystem {
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.88,
+        opacity: 1.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        depthTest: false,
+        depthTest: true,
       }),
       N
     );
@@ -334,60 +681,8 @@ export class FlowSystem {
     this.predatorHeadCold = new THREE.Color(0xf5fbff);
     this.predatorHeadHot = new THREE.Color(0xffb1a5);
 
-    this.predatorBodyMat = new THREE.MeshStandardMaterial({
-      color: 0xdaf7ff,
-      roughness: 0.34,
-      metalness: 0.16,
-      emissive: 0x18516a,
-      emissiveIntensity: 0.72,
-      depthTest: false,
-    });
-    this.predatorBellyMat = new THREE.MeshBasicMaterial({
-      color: 0x86edff,
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: false,
-    });
-
     const group = new THREE.Group();
     this.predatorGroup = group;
-
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 18), this.predatorBodyMat);
-    body.scale.set(34, 8, 13);
-    body.castShadow = true;
-    group.add(body);
-
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), this.predatorBodyMat);
-    nose.position.x = 27;
-    nose.scale.set(10, 6, 9);
-    group.add(nose);
-
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), this.predatorBellyMat);
-    belly.position.set(4, -1.6, 0);
-    belly.scale.set(29, 4, 10);
-    group.add(belly);
-
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 28, 4), this.predatorBodyMat);
-    tail.position.x = -37;
-    tail.rotation.z = Math.PI / 2;
-    tail.scale.set(1, 0.55, 1.45);
-    this.predatorTail = tail;
-    group.add(tail);
-
-    const finGeo = new THREE.ConeGeometry(4.2, 18, 3);
-    finGeo.rotateZ(Math.PI / 2);
-    const leftFin = new THREE.Mesh(finGeo, this.predatorBodyMat);
-    leftFin.position.set(1, -1, 13);
-    leftFin.rotation.y = 0.45;
-    leftFin.scale.set(1, 0.7, 1);
-    group.add(leftFin);
-
-    const rightFin = leftFin.clone();
-    rightFin.position.z = -13;
-    rightFin.rotation.y = -0.45;
-    group.add(rightFin);
 
     group.traverse((obj) => { obj.renderOrder = 42; });
     group.position.set(0, 28, 0);
@@ -401,7 +696,7 @@ export class FlowSystem {
         opacity: 0.045,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        depthTest: false,
+        depthTest: true,
         side: THREE.DoubleSide,
       })
     );
@@ -413,14 +708,14 @@ export class FlowSystem {
     headGeo.setAttribute("position", new THREE.BufferAttribute(this.headPos, 3));
     this.headGeo = headGeo;
     this.head = new THREE.Points(headGeo, new THREE.PointsMaterial({
-      size: 58,
+      size: 76,
       map: this._glowTex,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.86,
+      opacity: 1.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       sizeAttenuation: true,
     }));
     this.head.frustumCulled = false;
@@ -428,14 +723,14 @@ export class FlowSystem {
     scene.add(this.head);
 
     this.headHalo = new THREE.Points(headGeo, new THREE.PointsMaterial({
-      size: 154,
+      size: 220,
       map: this._glowTex,
       color: 0xdff7ff,
       transparent: true,
-      opacity: 0.30,
+      opacity: 0.48,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       sizeAttenuation: true,
     }));
     this.headHalo.frustumCulled = false;
@@ -450,14 +745,14 @@ export class FlowSystem {
     this.trailGeo.setAttribute("position", new THREE.BufferAttribute(this.trailPos, 3));
     this.trailGeo.setAttribute("color", new THREE.BufferAttribute(this.trailCol, 3));
     this.trailObj = new THREE.Points(this.trailGeo, new THREE.PointsMaterial({
-      size: 32,
+      size: 46,
       map: this._glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.86,
+      opacity: 1.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       sizeAttenuation: true,
     }));
     this.trailObj.frustumCulled = false;
@@ -551,18 +846,33 @@ export class FlowSystem {
     let tx;
     let tz;
     if (p.strikeT > 0 && p.focusFish && p.focusFish.caught <= 0) {
-      const targetRoad = this._nearestRoadPoint(p.focusFish.x + p.focusFish.vx * 0.2, p.focusFish.z + p.focusFish.vz * 0.2);
-      tx = targetRoad?.x ?? p.focusFish.x;
-      tz = targetRoad?.z ?? p.focusFish.z;
+      if (cfg.freeSwim) {
+        tx = p.focusFish.x + p.focusFish.vx * 0.2;
+        tz = p.focusFish.z + p.focusFish.vz * 0.2;
+      } else {
+        const targetRoad = this._nearestRoadPoint(p.focusFish.x + p.focusFish.vx * 0.2, p.focusFish.z + p.focusFish.vz * 0.2);
+        tx = targetRoad?.x ?? p.focusFish.x;
+        tz = targetRoad?.z ?? p.focusFish.z;
+      }
     } else if (p.target) {
-      const targetRoad = this._nearestRoadPoint(p.target.x, p.target.z);
-      tx = targetRoad?.x ?? p.target.x;
-      tz = targetRoad?.z ?? p.target.z;
+      if (cfg.freeSwim) {
+        tx = p.target.x;
+        tz = p.target.z;
+      } else {
+        const targetRoad = this._nearestRoadPoint(p.target.x, p.target.z);
+        tx = targetRoad?.x ?? p.target.x;
+        tz = targetRoad?.z ?? p.target.z;
+      }
     } else {
       p.cruiseAng += dt * 0.35;
-      const road = this.roadCache[Math.floor((p.cruiseAng / (Math.PI * 2)) * Math.max(1, this.roadCache.length)) % Math.max(1, this.roadCache.length)];
-      tx = road ? (road.a.x + road.b.x) * 0.5 : Math.cos(p.cruiseAng) * 190;
-      tz = road ? (road.a.z + road.b.z) * 0.5 : Math.sin(p.cruiseAng) * 190;
+      if (cfg.freeSwim) {
+        tx = this.mapCenter.x + Math.cos(p.cruiseAng) * (this.mapBounds.maxX - this.mapBounds.minX) * 0.28;
+        tz = this.mapCenter.z + Math.sin(p.cruiseAng * 0.87) * (this.mapBounds.maxZ - this.mapBounds.minZ) * 0.28;
+      } else {
+        const road = this.roadCache[Math.floor((p.cruiseAng / (Math.PI * 2)) * Math.max(1, this.roadCache.length)) % Math.max(1, this.roadCache.length)];
+        tx = road ? (road.a.x + road.b.x) * 0.5 : Math.cos(p.cruiseAng) * 190;
+        tz = road ? (road.a.z + road.b.z) * 0.5 : Math.sin(p.cruiseAng) * 190;
+      }
     }
 
     const dx = tx - p.x;
@@ -584,8 +894,12 @@ export class FlowSystem {
     p.vx += stx * dt * cfg.predatorAggression;
     p.vz += stz * dt * cfg.predatorAggression;
 
-    const predatorRoad = this._nearestRoadPoint(p.x, p.z);
-    if (predatorRoad) {
+    const avoid = this._buildingAvoidance(p.x, p.z, cfg.predatorBuildingAvoidDistance, cfg.predatorCollisionRadius);
+    p.vx += avoid.x * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
+    p.vz += avoid.z * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
+
+    const predatorRoad = cfg.freeSwim ? null : this._nearestRoadPoint(p.x, p.z);
+    if (!cfg.freeSwim && predatorRoad) {
       const dir = this._roadDirectionToward(predatorRoad, tx, tz);
       const roadBias = strike ? 0.12 : 0.2;
       p.vx += dir.x * maxAccel * roadBias * dt;
@@ -598,9 +912,11 @@ export class FlowSystem {
       p.vz = (p.vz / vl) * maxSpeed;
     }
 
+    const prevPredator = { x: p.x, z: p.z };
     p.x += p.vx * dt;
     p.z += p.vz * dt;
-    this._constrainToRoad(p, cfg.predatorRoadMargin, 1);
+    if (cfg.freeSwim) this._constrainToOpenMap(p, cfg.predatorCollisionRadius, prevPredator);
+    else this._constrainToRoad(p, cfg.predatorRoadMargin, 1);
     p.y = 28 + Math.sin(time * 3.0) * 3.0 + (strike ? 4.0 : 0);
     if (vl > 0.01) p.heading = Math.atan2(-p.vz, p.vx);
 
@@ -657,28 +973,24 @@ export class FlowSystem {
   _writePredatorRender(dt, time) {
     const p = this.predator;
     const hot = Math.max(p.flash, Math.min(1, p.strikeT / this.config.strikeDuration));
-    this.predatorBodyMat.emissive.copy(this.predatorCold).lerp(this.predatorHot, hot);
-    this.predatorBodyMat.emissiveIntensity = 0.72 + hot * 1.1;
-    this.predatorBellyMat.opacity = 0.28 + hot * 0.34;
-    this.predatorBellyMat.color.set(hot > 0.15 ? 0xff8b78 : 0x86edff);
 
     this.predatorGroup.position.set(p.x, p.y, p.z);
     this.predatorGroup.rotation.y = p.heading;
     const scale = 1 + hot * 0.16;
     this.predatorGroup.scale.set(scale, scale, scale);
-    this.predatorTail.rotation.y = Math.sin(time * 12) * (0.16 + hot * 0.42);
 
     this.captureRing.position.set(p.x, 2.2, p.z);
-    this.captureRing.material.opacity = 0.035 + hot * 0.075;
+    this.captureRing.material.opacity = 0.055 + hot * 0.12;
     this.captureRing.material.color.set(hot > 0.1 ? 0xff6b5a : 0x7fefff);
 
-    this.headPos[0] = p.x + Math.cos(p.heading) * 25;
+    this.headPos[0] = p.x;
     this.headPos[1] = p.y + 1.5;
-    this.headPos[2] = p.z - Math.sin(p.heading) * 25;
+    this.headPos[2] = p.z;
     this.headGeo.attributes.position.needsUpdate = true;
     this.head.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
+    this.head.material.opacity = 0.92 + hot * 0.08;
     this.headHalo.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
-    this.headHalo.material.opacity = 0.24 + hot * 0.28;
+    this.headHalo.material.opacity = 0.42 + hot * 0.34;
 
     p.trail.unshift({ x: p.x, y: p.y, z: p.z, hot });
     if (p.trail.length > this.trailN) p.trail.pop();
@@ -687,10 +999,10 @@ export class FlowSystem {
       this.trailPos[i * 3] = q.x;
       this.trailPos[i * 3 + 1] = q.y;
       this.trailPos[i * 3 + 2] = q.z;
-      const a = (1 - i / this.trailN) * 0.82;
-      this.trailCol[i * 3] = a * (1 + (q.hot || 0) * 0.8);
-      this.trailCol[i * 3 + 1] = a * (1 - (q.hot || 0) * 0.35);
-      this.trailCol[i * 3 + 2] = a * (1 - (q.hot || 0) * 0.45);
+      const a = (1 - i / this.trailN) * 1.12;
+      this.trailCol[i * 3] = a * (1.08 + (q.hot || 0) * 0.95);
+      this.trailCol[i * 3 + 1] = a * (1 - (q.hot || 0) * 0.28);
+      this.trailCol[i * 3 + 2] = a * (1 - (q.hot || 0) * 0.34);
     }
     this.trailGeo.attributes.position.needsUpdate = true;
     this.trailGeo.attributes.color.needsUpdate = true;
@@ -853,12 +1165,19 @@ export class FlowSystem {
         bz = boundDz / boundDist;
       }
 
+      const obstacleAvoid = this._buildingAvoidance(
+        f.x,
+        f.z,
+        cfg.buildingAvoidDistance + f.panic * 18,
+        cfg.buildingCollisionRadius
+      );
+
       let roadx = 0;
       let roadz = 0;
       let rax = 0;
       let raz = 0;
-      const road = this._nearestRoadPoint(f.x, f.z);
-      if (road) {
+      const road = cfg.freeSwim ? null : this._nearestRoadPoint(f.x, f.z);
+      if (!cfg.freeSwim && road) {
         const l = road.dist || 1;
         const pullScale = Math.min(1, l / Math.max(1, cfg.roadHalfWidth));
         roadx = ((road.x - f.x) / l) * pullScale;
@@ -874,16 +1193,16 @@ export class FlowSystem {
       const wAli = danger ? cfg.dangerAlignmentWeight : cfg.alignmentWeight;
       const wEsc = danger ? cfg.dangerEscapeWeight : cfg.escapeWeight;
       const wBnd = danger ? cfg.dangerBoundaryWeight : cfg.boundaryWeight;
-      const wRoad = danger ? cfg.dangerRoadPullWeight : cfg.roadPullWeight;
-      const wRoadAli = danger ? cfg.dangerRoadAlignWeight : cfg.roadAlignWeight;
-      if (danger && road) {
+      const wRoad = cfg.freeSwim ? 0 : (danger ? cfg.dangerRoadPullWeight : cfg.roadPullWeight);
+      const wRoadAli = cfg.freeSwim ? 0 : (danger ? cfg.dangerRoadAlignWeight : cfg.roadAlignWeight);
+      if (!cfg.freeSwim && danger && road) {
         const roadEscape = this._roadDirectionAwayFrom(road, this.predator.x, this.predator.z);
         escx = escx * 0.2 + roadEscape.x * Math.max(0.25, strongestDanger);
         escz = escz * 0.2 + roadEscape.z * Math.max(0.25, strongestDanger);
       }
 
-      f.ax = cohx * wCoh + sepx * wSep + alx * wAli + escx * wEsc + rx * cfg.randomWeight + bx * wBnd + roadx * wRoad + rax * wRoadAli;
-      f.az = cohz * wCoh + sepz * wSep + alz * wAli + escz * wEsc + rz * cfg.randomWeight + bz * wBnd + roadz * wRoad + raz * wRoadAli;
+      f.ax = cohx * wCoh + sepx * wSep + alx * wAli + escx * wEsc + rx * cfg.randomWeight + bx * wBnd + roadx * wRoad + rax * wRoadAli + obstacleAvoid.x * cfg.buildingAvoidWeight;
+      f.az = cohz * wCoh + sepz * wSep + alz * wAli + escz * wEsc + rz * cfg.randomWeight + bz * wBnd + roadz * wRoad + raz * wRoadAli + obstacleAvoid.z * cfg.buildingAvoidWeight;
 
       f.vx += f.ax * dt;
       f.vz += f.az * dt;
@@ -894,9 +1213,11 @@ export class FlowSystem {
         f.vz = (f.vz / sp) * maxSpeed;
       }
 
+      const prevFish = { x: f.x, z: f.z };
       f.x += f.vx * dt;
       f.z += f.vz * dt;
-      this._constrainToRoad(f, cfg.fishRoadMargin, danger ? 1 : 0.96);
+      if (cfg.freeSwim) this._constrainToOpenMap(f, cfg.buildingCollisionRadius, prevFish);
+      else this._constrainToRoad(f, cfg.fishRoadMargin, danger ? 1 : 0.96);
       f.y = 7 + Math.sin(time * 4.6 + f.bobPhase) * f.bobAmp * (1 + f.panic * 1.35);
 
       this._writeFishRender(i, f, time);
@@ -909,7 +1230,10 @@ export class FlowSystem {
   }
 
   _respawnFish(f) {
-    const spawn = this._spawnPoint();
+    const spawn = this._spawnPoint({
+      collisionRadius: this.config.buildingCollisionRadius,
+      clearance: this.config.spawnBuildingClearance,
+    });
     const speed = this.config.normalMaxSpeed * (0.5 + Math.random() * 0.6);
     f.x = spawn.x;
     f.z = spawn.z;
@@ -943,7 +1267,7 @@ export class FlowSystem {
     const pulse = 0.9 + Math.sin(time * (6.0 + f.panic * 7.0) + f.bobPhase) * 0.12;
     const panic = Math.min(1, f.panic);
     this.renderColor.copy(f.baseColor).lerp(this.hotColor, panic * 0.72).lerp(this.whiteColor, Math.max(0, panic - 0.62) * 0.55);
-    const b = f.bright * pulse * (1 + panic * 0.85);
+    const b = f.bright * pulse * (1.38 + panic * 1.0);
     this.colors[i * 3] = this.renderColor.r * b;
     this.colors[i * 3 + 1] = this.renderColor.g * b;
     this.colors[i * 3 + 2] = this.renderColor.b * b;

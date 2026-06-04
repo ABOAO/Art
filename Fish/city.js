@@ -1,8 +1,14 @@
-// city.js — procedural Xinyi District (信義計畫區) around Taipei 101.
+// city.js — Xinyi District (信義計畫區) around Taipei 101.
 // Returns extruded buildings (instanced), a ground "satellite" texture,
 // and the road graph used by the fish-school flow.
 
+import { REAL_MAP } from "./realMapData.js";
+
 export function buildCity(THREE) {
+  return buildRealCity(THREE);
+}
+
+function buildProceduralCity(THREE) {
   const group = new THREE.Group();
 
   // Xinyi's grid is rotated roughly NE; tilt the whole grid for character.
@@ -220,6 +226,383 @@ export function buildCity(THREE) {
   group.add(slab);
 
   return { group, nodes, edges, worldSize, theta, tower101, groundTex, roadHalf };
+}
+
+function buildRealCity(THREE) {
+  const map = REAL_MAP;
+  const group = new THREE.Group();
+  const bounds = realMapBounds(map);
+  const worldSize = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) + 180;
+  const mapCenter = {
+    x: (bounds.minX + bounds.maxX) / 2,
+    z: (bounds.minZ + bounds.maxZ) / 2,
+  };
+  const roadHalf = 18;
+
+  const TS = 2048;
+  const tex = document.createElement("canvas");
+  tex.width = tex.height = TS;
+  const g = tex.getContext("2d");
+
+  g.fillStyle = "#090d14";
+  g.fillRect(0, 0, TS, TS);
+
+  const worldToTex = (x, z) => [
+    ((x - mapCenter.x + worldSize / 2) / worldSize) * TS,
+    ((z - mapCenter.z + worldSize / 2) / worldSize) * TS,
+  ];
+
+  paintSatelliteNoise(g, TS);
+  drawRealLanduse(g, map.landuse, worldSize, TS, worldToTex);
+  drawRealRoadBeds(g, map.roads, worldSize, TS, worldToTex);
+  drawRealRoadMarkings(g, map.roads, worldSize, TS, worldToTex);
+  drawRealBuildingFootprints(g, map.buildings, worldToTex);
+
+  {
+    const [tx, tz] = worldToTex(map.tower101.x, map.tower101.z);
+    const rad = (260 / worldSize) * TS;
+    const rg = g.createRadialGradient(tx, tz, 0, tx, tz, rad);
+    rg.addColorStop(0, "rgba(126,180,190,0.22)");
+    rg.addColorStop(0.52, "rgba(98,138,170,0.08)");
+    rg.addColorStop(1, "rgba(98,138,170,0)");
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(tx, tz, rad, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  const groundTex = new THREE.CanvasTexture(tex);
+  groundTex.colorSpace = THREE.SRGBColorSpace;
+  groundTex.anisotropy = 8;
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(worldSize, worldSize),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96, metalness: 0.0 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(mapCenter.x, 0, mapCenter.z);
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  const buildingMesh = buildRealBuildingMesh(THREE, map.buildings);
+  buildingMesh.castShadow = true;
+  buildingMesh.receiveShadow = true;
+  group.add(buildingMesh);
+
+  addRealWindowLights(THREE, group, map.buildings);
+  addRealTrafficLightThreads(THREE, group, map.roads);
+
+  const tower = buildTower101(THREE, map.tower101, map.tower101.rot || 0.72);
+  group.add(tower);
+
+  const edges = realRoadEdges(map.roads);
+  return {
+    group,
+    nodes: [],
+    edges,
+    worldSize,
+    theta: 0,
+    tower101: map.tower101,
+    bounds,
+    obstacles: [
+      ...map.buildings.map((b) => ({ id: b.id, points: b.points, height: b.height })),
+      realTowerObstacle(map.tower101),
+    ],
+    groundTex,
+    roadHalf,
+    source: map.source,
+  };
+}
+
+function realTowerObstacle(tower) {
+  const rot = tower.rot || 0;
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const hw = 48;
+  const hd = 48;
+  const corners = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ];
+  return {
+    id: "taipei-101",
+    height: 508,
+    points: corners.map(([x, z]) => [
+      tower.x + x * c - z * s,
+      tower.z + x * s + z * c,
+    ]),
+  };
+}
+
+function realMapBounds(map) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  const visit = (p) => {
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minZ = Math.min(minZ, p[1]);
+    maxZ = Math.max(maxZ, p[1]);
+  };
+  for (const collection of [map.roads, map.buildings, map.landuse]) {
+    for (const item of collection) for (const p of item.points) visit(p);
+  }
+  visit([map.tower101.x, map.tower101.z]);
+  return { minX, maxX, minZ, maxZ };
+}
+
+function realRoadEdges(roads) {
+  const edges = [];
+  for (const road of roads) {
+    if (!road.flow) continue;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1];
+      const b = road.points[i];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 8) continue;
+      edges.push([{ x: a[0], z: a[1] }, { x: b[0], z: b[1] }]);
+    }
+  }
+  return edges;
+}
+
+function drawPath(g, points, w2t) {
+  if (!points.length) return;
+  const [x0, y0] = w2t(points[0][0], points[0][1]);
+  g.beginPath();
+  g.moveTo(x0, y0);
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = w2t(points[i][0], points[i][1]);
+    g.lineTo(x, y);
+  }
+}
+
+function drawPolygon(g, points, w2t) {
+  if (points.length < 3) return;
+  const [x0, y0] = w2t(points[0][0], points[0][1]);
+  g.beginPath();
+  g.moveTo(x0, y0);
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = w2t(points[i][0], points[i][1]);
+    g.lineTo(x, y);
+  }
+  g.closePath();
+}
+
+function drawRealLanduse(g, landuse, worldSize, texSize, w2t) {
+  for (const area of landuse) {
+    const kind = area.kind;
+    if (kind === "water") g.fillStyle = "rgba(10,24,36,0.74)";
+    else if (kind === "forest" || kind === "wood") g.fillStyle = "rgba(20,43,24,0.62)";
+    else if (kind === "park" || kind === "garden" || kind === "grass") g.fillStyle = "rgba(30,58,33,0.52)";
+    else g.fillStyle = "rgba(26,40,30,0.22)";
+    drawPolygon(g, area.points, w2t);
+    g.fill();
+  }
+
+  const tw = (wu) => (wu / worldSize) * texSize;
+  g.save();
+  g.strokeStyle = "rgba(108,145,118,0.18)";
+  g.lineWidth = tw(2);
+  for (const area of landuse) {
+    if (area.kind !== "park" && area.kind !== "garden" && area.kind !== "grass") continue;
+    drawPolygon(g, area.points, w2t);
+    g.stroke();
+  }
+  g.restore();
+}
+
+function drawRealRoadBeds(g, roads, worldSize, texSize, w2t) {
+  const tw = (wu) => (wu / worldSize) * texSize;
+  const layers = [
+    { scale: 1.45, color: "rgba(3,7,12,0.96)" },
+    { scale: 1.08, color: "rgba(16,23,32,0.96)" },
+    { scale: 0.72, color: "rgba(35,45,56,0.72)" },
+  ];
+
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  for (const layer of layers) {
+    for (const road of roads) {
+      g.strokeStyle = layer.color;
+      g.lineWidth = Math.max(1, tw(road.width * layer.scale));
+      drawPath(g, road.points, w2t);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function drawRealRoadMarkings(g, roads, worldSize, texSize, w2t) {
+  const tw = (wu) => (wu / worldSize) * texSize;
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+
+  for (const road of roads) {
+    if (road.width < 18) continue;
+    g.strokeStyle = road.width >= 30 ? "rgba(180,215,255,0.20)" : "rgba(150,185,220,0.13)";
+    g.lineWidth = Math.max(1, tw(road.width >= 30 ? 3.2 : 2.0));
+    if (road.width < 30) g.setLineDash([tw(15), tw(12)]);
+    else g.setLineDash([]);
+    drawPath(g, road.points, w2t);
+    g.stroke();
+  }
+  g.setLineDash([]);
+  g.restore();
+}
+
+function drawRealBuildingFootprints(g, buildings, w2t) {
+  for (const b of buildings) {
+    const shade = Math.min(0.24, 0.07 + b.height / 700);
+    const r = Math.round(80 + b.color[0] * 80);
+    const gg = Math.round(86 + b.color[1] * 85);
+    const bb = Math.round(92 + b.color[2] * 90);
+    g.fillStyle = `rgba(${r},${gg},${bb},${shade})`;
+    drawPolygon(g, b.points, w2t);
+    g.fill();
+  }
+}
+
+function buildRealBuildingMesh(THREE, buildings) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+
+  for (const b of buildings) {
+    const contour = b.points.map((p) => new THREE.Vector2(p[0], p[1]));
+    const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
+    if (!triangles.length) continue;
+    const base = positions.length / 3;
+    const n = b.points.length;
+    const color = b.color;
+
+    for (const p of b.points) {
+      positions.push(p[0], 0, p[1]);
+      colors.push(color[0] * 0.62, color[1] * 0.62, color[2] * 0.62);
+    }
+    for (const p of b.points) {
+      positions.push(p[0], b.height, p[1]);
+      colors.push(color[0], color[1], color[2]);
+    }
+
+    for (const tri of triangles) {
+      indices.push(base + n + tri[2], base + n + tri[1], base + n + tri[0]);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      indices.push(base + i, base + j, base + n + j);
+      indices.push(base + i, base + n + j, base + n + i);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.76,
+    metalness: 0.12,
+    emissive: 0x111923,
+    emissiveIntensity: 0.72,
+    side: THREE.DoubleSide,
+  }));
+}
+
+function addRealWindowLights(THREE, group, buildings) {
+  const positions = [];
+  const colors = [];
+  const warm = new THREE.Color(0xffd39a);
+  const cool = new THREE.Color(0xbde6ff);
+
+  for (const b of buildings) {
+    if (b.height < 16 || b.area < 90) continue;
+    const floors = Math.min(16, Math.max(2, Math.floor(b.height / 16)));
+    const perBuilding = Math.min(18, Math.max(3, Math.floor(Math.sqrt(b.area) / 7)));
+    for (let k = 0; k < perBuilding; k++) {
+      if (Math.random() > 0.58) continue;
+      const edge = Math.floor(Math.random() * b.points.length);
+      const a = b.points[edge];
+      const c = b.points[(edge + 1) % b.points.length];
+      const t = 0.12 + Math.random() * 0.76;
+      const floor = 1 + Math.floor(Math.random() * Math.max(1, floors - 1));
+      positions.push(
+        a[0] + (c[0] - a[0]) * t,
+        (floor / floors) * b.height,
+        a[1] + (c[1] - a[1]) * t
+      );
+      const col = Math.random() > 0.45 ? warm : cool;
+      const dim = 0.38 + Math.random() * 0.55;
+      colors.push(col.r * dim, col.g * dim, col.b * dim);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: 2.2,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  group.add(pts);
+}
+
+function addRealTrafficLightThreads(THREE, group, roads) {
+  const positions = [];
+  const colors = [];
+  const cyan = new THREE.Color(0x4fe8ff);
+  const red = new THREE.Color(0xff4b42);
+  const amber = new THREE.Color(0xffc36f);
+
+  for (const road of roads) {
+    if (!road.flow || road.width < 10) continue;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1];
+      const b = road.points[i];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 16) continue;
+      const steps = Math.max(1, Math.floor(len / 32));
+      const nx = -dz / len;
+      const nz = dx / len;
+      for (let k = 0; k < steps; k++) {
+        if (Math.random() > 0.34) continue;
+        const t = (k + Math.random()) / steps;
+        const lane = (Math.random() > 0.5 ? 1 : -1) * Math.min(road.width * 0.32, 10);
+        positions.push(a[0] + dx * t + nx * lane, 3.4 + Math.random() * 1.4, a[1] + dz * t + nz * lane);
+        const col = Math.random() > 0.76 ? red : Math.random() > 0.48 ? cyan : amber;
+        const dim = 0.34 + Math.random() * 0.5;
+        colors.push(col.r * dim, col.g * dim, col.b * dim);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: 3.2,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.76,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  group.add(pts);
 }
 
 function paintSatelliteNoise(g, size) {

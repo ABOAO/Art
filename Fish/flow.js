@@ -78,17 +78,13 @@ const DEFAULTS = {
   predatorStrikeAcceleration: 118,
   predatorAggression: 1.15,
   predatorVisionRadius: 1350,
-  predatorTargetMemoryRadius: 1650,
-  predatorMinTargetFish: 3,
+  predatorLockDuration: 5,
   predatorWanderSpeed: 38,
   predatorWanderAcceleration: 30,
   predatorWanderRadius: 560,
   predatorWanderTargetInterval: 2.65,
   predatorWanderArriveRadius: 82,
   predatorWanderTurn: 1.05,
-  groupSearchRadius: 240,
-  targetUpdateInterval: 0.22,
-  predatorTargetBlend: 0.42,
   predatorLeadTime: 0.86,
   predatorStrikeLeadTime: 0.38,
   strikeRadius: 250,
@@ -167,12 +163,8 @@ export class FlowSystem {
       y: 28,
       vx: predatorSpawn.dirX * cfg.predatorMaxSpeed * 0.35,
       vz: predatorSpawn.dirZ * cfg.predatorMaxSpeed * 0.35,
-      target: null,
-      targetInfo: null,
-      targetTimer: 0,
-      targetVelX: 0,
-      targetVelZ: 0,
-      targetStrength: 0,
+      lockFish: null,
+      lockTimer: 0,
       focusFish: null,
       wanderTarget: null,
       wanderTimer: 0,
@@ -890,105 +882,27 @@ export class FlowSystem {
   }
 
   // ----------------------------------------------------------------------- //
-  // predator targeting: find the densest school of visible fish
+  // predator targeting: lock onto a single visible fish to chase
   // ----------------------------------------------------------------------- //
-  findDensestFishGroup(fishes, groupSearchRadius, previousTarget = null, hunter = null) {
-    const r2 = groupSearchRadius * groupSearchRadius;
-    const visionRadius = Number.isFinite(this.config.predatorVisionRadius) ? this.config.predatorVisionRadius : Infinity;
-    const memoryRadius = Number.isFinite(this.config.predatorTargetMemoryRadius) ? this.config.predatorTargetMemoryRadius : visionRadius;
-    const vision2 = visionRadius * visionRadius;
-    const memory2 = memoryRadius * memoryRadius;
-    let bestScore = 0;
-    let best = null;
-    let anchor = null;
-
-    for (let i = 0; i < fishes.length; i++) {
-      const a = fishes[i];
-      if (a.caught > 0) continue;
-      let hunterD2 = 0;
-      if (hunter && Number.isFinite(vision2)) {
-        const hdx = a.x - hunter.x;
-        const hdz = a.z - hunter.z;
-        hunterD2 = hdx * hdx + hdz * hdz;
-        const nearLastTarget = previousTarget &&
-          Math.hypot(a.x - previousTarget.x, a.z - previousTarget.z) < groupSearchRadius * 1.65 &&
-          hunterD2 < memory2;
-        if (hunterD2 > vision2 && !nearLastTarget) continue;
-      }
-
-      let count = 0;
-      let sx = 0;
-      let sz = 0;
-      let svx = 0;
-      let svz = 0;
-      let panicSum = 0;
-      for (let j = 0; j < fishes.length; j++) {
-        const b = fishes[j];
-        if (b.caught > 0) continue;
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        if (dx * dx + dz * dz < r2) {
-          count++;
-          sx += b.x;
-          sz += b.z;
-          svx += b.vx;
-          svz += b.vz;
-          panicSum += b.panic;
-        }
-      }
-      if (!count) continue;
-
-      // Prefer dense, calm schools over already-scattered danger fish.
-      const cx = sx / count;
-      const cz = sz / count;
-      const calmBonus = 1.0 - Math.min(1, panicSum / count) * 0.34;
-      const stickyBonus = previousTarget
-        ? 1 + Math.max(0, 1 - Math.hypot(cx - previousTarget.x, cz - previousTarget.z) / (groupSearchRadius * 2.4)) * 0.42
-        : 1;
-      const distanceBonus = hunter && Number.isFinite(visionRadius)
-        ? 1 + Math.max(0, 1 - Math.sqrt(hunterD2) / visionRadius) * 0.18
-        : 1;
-      const score = count * calmBonus * stickyBonus * distanceBonus;
-      if (score > bestScore) {
-        bestScore = score;
-        best = {
-          center: { x: cx, z: cz },
-          velocity: { x: svx / count, z: svz / count },
-          count,
-          score,
-        };
-        anchor = a;
-      }
-    }
-
-    if (!anchor || !best) return { center: null, velocity: { x: 0, z: 0 }, count: 0, score: 0, anchorFish: null };
-    return { ...best, anchorFish: anchor };
-  }
-
-  _setPredatorTarget(group) {
+  _pickLockTarget(exclude = null) {
     const cfg = this.config;
     const p = this.predator;
-    p.targetInfo = group;
-    p.targetStrength = group?.count || 0;
-
-    if (!group?.center || group.count < cfg.predatorMinTargetFish) {
-      p.target = null;
-      p.targetVelX *= 0.72;
-      p.targetVelZ *= 0.72;
-      return;
+    const visionRadius = Number.isFinite(cfg.predatorVisionRadius) ? cfg.predatorVisionRadius : Infinity;
+    const vision2 = visionRadius * visionRadius;
+    let best = null;
+    let bestD2 = Infinity;
+    for (const f of this.fishes) {
+      if (f.caught > 0 || f === exclude) continue;
+      const dx = f.x - p.x;
+      const dz = f.z - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > vision2) continue;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = f;
+      }
     }
-
-    if (!p.target) {
-      p.target = { x: group.center.x, z: group.center.z };
-    } else {
-      const blend = cfg.predatorTargetBlend;
-      p.target.x += (group.center.x - p.target.x) * blend;
-      p.target.z += (group.center.z - p.target.z) * blend;
-    }
-    p.targetVelX += ((group.velocity?.x || 0) - p.targetVelX) * 0.48;
-    p.targetVelZ += ((group.velocity?.z || 0) - p.targetVelZ) * 0.48;
-    p.wanderTarget = null;
-    p.wanderTimer = 0;
+    return best;
   }
 
   _predictOpenPoint(x, z, vx, vz, lead, radius) {
@@ -1097,40 +1011,32 @@ export class FlowSystem {
     const cfg = this.config;
     const p = this.predator;
 
-    p.targetTimer -= dt;
+    p.lockTimer = Math.max(0, p.lockTimer - dt);
     p.wanderTimer = Math.max(0, p.wanderTimer - dt);
     p.wallFollowT = Math.max(0, p.wallFollowT - dt);
-    if (p.targetTimer <= 0) {
-      const group = this.findDensestFishGroup(this.fishes, cfg.groupSearchRadius, p.target, p);
-      this._setPredatorTarget(group);
-      p.targetTimer = cfg.targetUpdateInterval * (0.82 + Math.random() * 0.28);
+
+    // Lock onto a single fish and chase it for up to predatorLockDuration
+    // seconds. If the locked fish is caught or the timer runs out without a
+    // capture, switch to a different fish. With no fish in sight, wander.
+    if (p.lockFish && p.lockFish.caught > 0) p.lockFish = null;
+    if (!p.lockFish || p.lockTimer <= 0) {
+      const next = this._pickLockTarget(p.lockFish) || (p.lockFish && p.lockFish.caught <= 0 ? p.lockFish : null);
+      p.lockFish = next;
+      p.lockTimer = next ? cfg.predatorLockDuration : 0;
     }
 
-    if (p.focusFish) {
-      const fd = Math.hypot(p.focusFish.x - p.x, p.focusFish.z - p.z);
-      if (p.focusFish.caught > 0 || (p.strikeT <= 0 && fd > cfg.strikeRadius * 1.55)) p.focusFish = null;
-    }
-
-    const strikeCandidate = this._bestStrikeFish(p.x, p.z, cfg.strikeRadius);
-    if (strikeCandidate && p.captureCooldown <= 0) {
-      const currentD = p.focusFish ? Math.hypot(p.focusFish.x - p.x, p.focusFish.z - p.z) : Infinity;
-      if (!p.focusFish || strikeCandidate.dist < currentD * 0.9 || p.strikeT <= 0.08) {
-        p.focusFish = strikeCandidate.fish;
-      }
-      p.strikeT = Math.max(p.strikeT, cfg.strikeDuration);
+    // Burst into a strike once the locked fish is within striking range.
+    p.focusFish = p.lockFish;
+    if (p.lockFish && p.captureCooldown <= 0) {
+      const fd = Math.hypot(p.lockFish.x - p.x, p.lockFish.z - p.z);
+      if (fd < cfg.strikeRadius) p.strikeT = Math.max(p.strikeT, cfg.strikeDuration);
     }
 
     let tx;
     let tz;
     let wandering = false;
-    if (p.strikeT > 0 && p.focusFish && p.focusFish.caught <= 0) {
-      const intercept = this._predictFishTarget(p.focusFish, p.x, p.z, true);
-      tx = intercept.x;
-      tz = intercept.z;
-    } else if (p.target) {
-      const distToGroup = Math.hypot(p.target.x - p.x, p.target.z - p.z);
-      const lead = Math.min(cfg.predatorLeadTime, Math.max(0.16, (distToGroup / Math.max(1, cfg.predatorMaxSpeed)) * 0.24));
-      const intercept = this._predictOpenPoint(p.target.x, p.target.z, p.targetVelX, p.targetVelZ, lead, this._predatorPathRadius(false));
+    if (p.lockFish && p.lockFish.caught <= 0) {
+      const intercept = this._predictFishTarget(p.lockFish, p.x, p.z, p.strikeT > 0);
       tx = intercept.x;
       tz = intercept.z;
     } else {
@@ -1213,40 +1119,6 @@ export class FlowSystem {
 
     this._captureNearbyFish();
     this._writePredatorRender(dt, time);
-  }
-
-  _bestStrikeFish(x, z, radius = Infinity) {
-    const r2 = radius * radius;
-    const p = this.predator;
-    const speed = Math.hypot(p.vx, p.vz);
-    const hx = speed > 1 ? p.vx / speed : 0;
-    const hz = speed > 1 ? p.vz / speed : 0;
-    const school = p.targetInfo?.center || p.target;
-    let best = null;
-    let bestScore = Infinity;
-
-    for (const f of this.fishes) {
-      if (f.caught > 0) continue;
-      const dx = f.x - x;
-      const dz = f.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > r2 || d2 < 1e-6) continue;
-
-      const dist = Math.sqrt(d2);
-      const tx = dx / dist;
-      const tz = dz / dist;
-      const forward = speed > 1 ? hx * tx + hz * tz : 0;
-      const closing = (p.vx - f.vx) * tx + (p.vz - f.vz) * tz;
-      const schoolBias = school ? Math.hypot(f.x - school.x, f.z - school.z) * 0.045 : 0;
-      const score = dist + schoolBias + f.panic * 18 - Math.max(0, forward) * 24 - Math.max(0, closing) * 0.12;
-
-      if (score < bestScore) {
-        bestScore = score;
-        best = { fish: f, dist, score };
-      }
-    }
-
-    return best;
   }
 
   _nearestAvailableFish(x, z, radius = Infinity) {

@@ -1,40 +1,44 @@
-// Click anywhere to plant a weaving origin. Each invisible agent continuously
-// grows new threads from known nodes toward random distant targets. Threads
-// sag under gravity, catch light, and collect dew drops at their anchor nodes.
+// Click anywhere to drop a spider. Each spider continuously weaves new
+// threads, animating each strand as it grows from a known node toward a
+// random distant target.
+//
+// Audio: instead of a single bleep per strand, every thread voices a grand,
+// sustained chord — stacked octaves and fifths through a long reverb — so the
+// web fills the room with the swelling, cinematic "cosmic" harmonies of a
+// space film. A low drone bed underpins everything for scale.
 
 let spiders = [];
 let allNodes = [];
-let threads = [];
 let paused = false;
 let audioReady = false;
-let bgLayer = null;
-let silkLayer = null;
-const SCALE_NOTES = [220, 246.94, 261.63, 293.66, 329.63, 392.0, 440.0];
-const LIGHT = { x: 0, y: 0 };
+
+// Low, consonant roots (C major pentatonic, octave 3). Stacking octaves and
+// fifths on top of any of these — over a C/G drone — keeps every overlapping
+// chord lush and grand rather than dissonant.
+const ROOT_NOTES = [
+  130.81, // C3
+  146.83, // D3
+  164.81, // E3
+  196.0, // G3
+  220.0, // A3
+];
+
+// Shared cosmic audio bus.
+let masterGain = null;
+let cosmicReverb = null;
+let drone = [];
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
   pixelDensity(2);
-  LIGHT.x = width * 0.22;
-  LIGHT.y = height * 0.14;
-  rebuildBackground();
-  silkLayer = createGraphics(width, height);
-  silkLayer.pixelDensity(2);
+  paintBackground();
   frameRate(60);
   setupUI();
 }
 
 function draw() {
-  // Composite: paper background -> accumulated silk -> live dew drops.
-  image(bgLayer, 0, 0, width, height);
-  image(silkLayer, 0, 0, width, height);
-
-  if (!paused) {
-    for (const s of spiders) s.tick();
-  }
-
-  // Dew drops are redrawn each frame so they glisten.
-  for (const n of allNodes) drawDew(n);
+  if (paused) return;
+  for (const s of spiders) s.tick();
 }
 
 function setupUI() {
@@ -58,26 +62,20 @@ function setupUI() {
       for (const s of spiders) s.destroy();
       spiders = [];
       allNodes = [];
-      threads = [];
-      silkLayer.clear();
+      paintBackground();
     });
   }
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
-  LIGHT.x = width * 0.22;
-  LIGHT.y = height * 0.14;
-  rebuildBackground();
-  // Redraw all previously accumulated threads onto a fresh silk layer.
-  const fresh = createGraphics(width, height);
-  fresh.pixelDensity(2);
-  silkLayer = fresh;
-  for (const t of threads) renderThreadToLayer(t, silkLayer, true);
+  paintBackground();
+  // Lose history on resize — keep things simple.
   for (const s of spiders) s.replantOrigin();
 }
 
 function mousePressed(event) {
+  // Ignore clicks on UI buttons.
   if (event && event.target && event.target.tagName === "BUTTON") return;
   bootAudio();
   if (mouseX < 0 || mouseY < 0 || mouseX > width || mouseY > height) return;
@@ -88,105 +86,112 @@ function bootAudio() {
   if (audioReady) return;
   userStartAudio();
   audioReady = true;
+  initCosmicAudio();
 }
 
-// ---------- Background: off-white rag paper with grain and vignette ----------
+// Build the shared signal path: every voice feeds a master gain, which is sent
+// through a long, blended reverb for that vast, hall-sized space. A sustained
+// low drone (root + fifth + warm octave) swells in underneath as the bed.
+function initCosmicAudio() {
+  masterGain = new p5.Gain();
+  masterGain.amp(0.55);
 
-function rebuildBackground() {
-  bgLayer = createGraphics(width, height);
-  bgLayer.pixelDensity(1);
-  const g = bgLayer.drawingContext;
+  cosmicReverb = new p5.Reverb();
+  // Long tail + slow decay = cathedral / deep-space scale.
+  cosmicReverb.process(masterGain, 7, 4);
+  cosmicReverb.drywet(0.55);
 
-  // Warm paper gradient (slightly darker bottom-right).
-  const base = g.createLinearGradient(0, 0, width, height);
-  base.addColorStop(0, "#f2ede2");
-  base.addColorStop(0.55, "#e6dfd0");
-  base.addColorStop(1, "#cfc6b3");
-  g.fillStyle = base;
-  g.fillRect(0, 0, width, height);
-
-  // Soft top-left light wash (where the "sun" hits).
-  const wash = g.createRadialGradient(
-    LIGHT.x, LIGHT.y, 20,
-    LIGHT.x, LIGHT.y, Math.max(width, height) * 0.75
-  );
-  wash.addColorStop(0, "rgba(255, 250, 232, 0.55)");
-  wash.addColorStop(1, "rgba(255, 250, 232, 0)");
-  g.fillStyle = wash;
-  g.fillRect(0, 0, width, height);
-
-  // Paper fiber noise.
-  const img = g.getImageData(0, 0, width, height);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * 14;
-    d[i] = clampByte(d[i] + n);
-    d[i + 1] = clampByte(d[i + 1] + n * 0.95);
-    d[i + 2] = clampByte(d[i + 2] + n * 0.85);
+  const droneSpecs = [
+    { type: "sine", freq: 65.41, level: 0.055 }, // C2 — foundation
+    { type: "sine", freq: 98.0, level: 0.04 }, // G2 — the grand fifth
+    { type: "triangle", freq: 130.81, level: 0.022 }, // C3 — warmth
+  ];
+  drone = [];
+  for (const d of droneSpecs) {
+    const o = new p5.Oscillator(d.type);
+    o.amp(0);
+    o.disconnect();
+    o.connect(masterGain);
+    o.start();
+    o.amp(d.level, 3.5); // slow swell over 3.5s
+    drone.push(o);
   }
-  g.putImageData(img, 0, 0);
+}
 
-  // Long fibers — faint strokes.
-  g.globalAlpha = 0.08;
-  g.strokeStyle = "#8c7c60";
-  g.lineWidth = 0.6;
-  for (let i = 0; i < 180; i++) {
-    const x = Math.random() * width;
+function paintBackground() {
+  // Aged paper base
+  background(238, 231, 216);
+  const ctx = drawingContext;
+
+  // Warm vignette / uneven toning — like old sketch paper
+  const rg = ctx.createRadialGradient(
+    width * 0.5, height * 0.45, Math.min(width, height) * 0.1,
+    width * 0.5, height * 0.55, Math.max(width, height) * 0.75
+  );
+  rg.addColorStop(0, "rgba(255, 250, 238, 0.55)");
+  rg.addColorStop(0.6, "rgba(232, 220, 198, 0)");
+  rg.addColorStop(1, "rgba(150, 130, 100, 0.35)");
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Paper fiber grain (speckle)
+  const grainCount = Math.floor(width * height / 260);
+  for (let i = 0; i < grainCount; i++) {
+    const gx = Math.random() * width;
+    const gy = Math.random() * height;
+    const shade = Math.random();
+    const a = Math.random() * 0.09 + 0.02;
+    if (shade < 0.55) {
+      ctx.fillStyle = `rgba(120, 100, 80, ${a})`;
+    } else {
+      ctx.fillStyle = `rgba(255, 250, 240, ${a * 1.2})`;
+    }
+    ctx.fillRect(gx, gy, Math.random() < 0.15 ? 1.3 : 0.7, Math.random() < 0.15 ? 1.3 : 0.7);
+  }
+
+  // Occasional darker flecks — foxing
+  for (let i = 0; i < 60; i++) {
+    ctx.fillStyle = `rgba(110, 80, 50, ${Math.random() * 0.08 + 0.04})`;
+    const fx = Math.random() * width;
+    const fy = Math.random() * height;
+    ctx.beginPath();
+    ctx.arc(fx, fy, Math.random() * 1.8 + 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Faint horizontal fiber streaks
+  ctx.strokeStyle = "rgba(120, 100, 80, 0.05)";
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < 40; i++) {
     const y = Math.random() * height;
-    const a = Math.random() * Math.PI * 2;
-    const len = 30 + Math.random() * 140;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-    g.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(width * 0.3, y + (Math.random() - 0.5) * 4,
+                      width * 0.7, y + (Math.random() - 0.5) * 4,
+                      width, y + (Math.random() - 0.5) * 6);
+    ctx.stroke();
   }
-  g.globalAlpha = 1;
-
-  // Vignette.
-  const vg = g.createRadialGradient(
-    width / 2, height / 2, Math.min(width, height) * 0.35,
-    width / 2, height / 2, Math.max(width, height) * 0.75
-  );
-  vg.addColorStop(0, "rgba(0,0,0,0)");
-  vg.addColorStop(1, "rgba(30, 24, 14, 0.32)");
-  g.fillStyle = vg;
-  g.fillRect(0, 0, width, height);
 }
-
-function clampByte(v) {
-  return v < 0 ? 0 : v > 255 ? 255 : v;
-}
-
-// ---------- Spider ----------
 
 class Spider {
   constructor(x, y) {
-    this.origin = { x, y, size: 5.5 };
+    this.origin = { x, y, size: 6 };
     this.nodes = [this.origin];
     allNodes.push(this.origin);
-    this.pos = { x, y };
-    this.target = { x, y };
+    drawNode(x, y, this.origin.size);
     this.current = null;
     this.restFrames = 0;
-    this.osc = new p5.Oscillator("triangle");
-    this.osc.amp(0);
-    this.osc.start();
+    // Each spider owns a stack of voices that together sound one grand chord.
+    // They are created lazily once the audio context is unlocked.
+    this.voices = [];
     this.playingTone = false;
-    this.bodyAngle = 0;
   }
 
   replantOrigin() {
-    // Silk layer gets rebuilt on resize — nothing persistent needed here.
+    drawNode(this.origin.x, this.origin.y, this.origin.size);
   }
 
   tick() {
-    // Body drifts toward the current working end.
-    const tx = this.current ? this.current.prev.x : this.origin.x;
-    const ty = this.current ? this.current.prev.y : this.origin.y;
-    this.bodyAngle = Math.atan2(ty - this.pos.y, tx - this.pos.x);
-    this.pos.x += (tx - this.pos.x) * 0.08;
-    this.pos.y += (ty - this.pos.y) * 0.08;
-
     if (this.restFrames-- > 0) return;
 
     if (!this.current) {
@@ -194,6 +199,8 @@ class Spider {
       if (!this.current) return;
     }
 
+    // Advance the animated thread by a few segments per frame so it
+    // visibly grows across the canvas instead of popping into existence.
     const speed = 6;
     for (let i = 0; i < speed && this.current; i++) {
       this.advanceCurrent();
@@ -212,6 +219,7 @@ class Spider {
       while (pick === from && tries++ < 5) pick = random(allNodes);
       to = pick;
     } else {
+      // Random point spread far across the canvas — biased long.
       const ang = random(TWO_PI);
       const reach = min(width, height);
       const dist = random(reach * 0.25, reach * 0.85);
@@ -221,16 +229,18 @@ class Spider {
       plantNode = true;
     }
 
-    // Perpendicular bow plus gravity sag — longer threads sag more.
+    // Pre-compute a slight perpendicular bow for the thread so it draws
+    // as a quadratic curve, segment by segment.
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const len = sqrt(dx * dx + dy * dy);
-    const bow = random(-1.2, 1.2);
-    const sag = len * 0.04 + random(2, 6);
+    const bow = random(-1.6, 1.6);
     const cx = (from.x + to.x) * 0.5 + (-dy / max(len, 0.001)) * bow;
-    const cy = (from.y + to.y) * 0.5 + (dx / max(len, 0.001)) * bow + sag;
+    const cy = (from.y + to.y) * 0.5 + (dx / max(len, 0.001)) * bow;
 
-    const steps = max(10, floor(len / 4));
+    // Steps proportional to length so long threads don't draw faster
+    // than short ones.
+    const steps = max(8, floor(len / 4));
 
     this.current = {
       from,
@@ -242,8 +252,7 @@ class Spider {
       prev: { x: from.x, y: from.y },
       prevHeading: null,
       turned: false,
-      plantNode,
-      segments: [{ x: from.x, y: from.y }]
+      plantNode
     };
     this.startTone();
   }
@@ -254,9 +263,46 @@ class Spider {
     const t = c.step / c.steps;
     const pt = quadPoint(c.from.x, c.from.y, c.cx, c.cy, c.to.x, c.to.y, t);
 
-    // Draw this segment to the silk layer with a three-pass silk look:
-    // wide soft halo, thin dark core, bright highlight facing the light.
-    drawSilkSegment(silkLayer, c.prev, pt);
+    // Ink sketch: draw several jittered overlapping strokes with variable weight
+    const ctx = drawingContext;
+    const dx = pt.x - c.prev.x;
+    const dy = pt.y - c.prev.y;
+    const segLen = Math.hypot(dx, dy) || 0.001;
+    // perpendicular unit vector for jitter offset
+    const nx = -dy / segLen;
+    const ny = dx / segLen;
+
+    // Base ink stroke (dark, slightly wavy around the path)
+    const passes = 3;
+    for (let i = 0; i < passes; i++) {
+      const jitter = (Math.random() - 0.5) * 0.9;
+      const weight = 0.35 + Math.random() * 0.65;
+      const alpha = 0.18 + Math.random() * 0.35;
+      // Tone: warm ink / sepia-black mix
+      const tone = Math.random();
+      const r = tone < 0.8 ? 22 : 60;
+      const g = tone < 0.8 ? 20 : 38;
+      const b = tone < 0.8 ? 24 : 28;
+      ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.lineWidth = weight;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(c.prev.x + nx * jitter, c.prev.y + ny * jitter);
+      const midJit = (Math.random() - 0.5) * 0.6;
+      const mx = (c.prev.x + pt.x) * 0.5 + nx * midJit;
+      const my = (c.prev.y + pt.y) * 0.5 + ny * midJit;
+      ctx.quadraticCurveTo(mx, my, pt.x + nx * jitter * 0.6, pt.y + ny * jitter * 0.6);
+      ctx.stroke();
+    }
+
+    // Occasional ink blot / bleed
+    if (Math.random() < 0.012) {
+      ctx.fillStyle = `rgba(25, 20, 22, ${0.25 + Math.random() * 0.25})`;
+      ctx.beginPath();
+      ctx.arc(pt.x + (Math.random() - 0.5) * 1.2, pt.y + (Math.random() - 0.5) * 1.2,
+              0.6 + Math.random() * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const segHeading = atan2(pt.y - c.prev.y, pt.x - c.prev.x);
     if (c.prevHeading !== null && !c.turned) {
@@ -267,35 +313,57 @@ class Spider {
       }
     }
     c.prevHeading = segHeading;
+
     c.prev = pt;
-    c.segments.push({ x: pt.x, y: pt.y });
 
     if (c.step >= c.steps) {
       if (c.plantNode) {
         this.nodes.push(c.to);
         allNodes.push(c.to);
+        drawNode(c.to.x, c.to.y, c.to.size);
       }
-      threads.push(c);
       this.stopTone();
       this.current = null;
       this.restFrames = floor(random(4, 14));
     }
   }
 
-  render() {
-    // The weaving agent is intentionally invisible; only the silk and dew render.
+  // Lazily build this spider's chord voice stack. Each voice is one partial of
+  // a stacked-fifths/octaves chord; sines dominate for an organ-like purity
+  // with a triangle adding body. All feed the shared reverb bus.
+  ensureVoices() {
+    if (this.voices.length || !audioReady || !masterGain) return;
+    const specs = [
+      { type: "sine", mult: 0.5, level: 0.05 }, // sub octave — depth
+      { type: "sine", mult: 1.0, level: 0.06 }, // root
+      { type: "sine", mult: 1.5, level: 0.045 }, // perfect fifth
+      { type: "triangle", mult: 2.0, level: 0.035 }, // octave — body
+      { type: "sine", mult: 3.0, level: 0.02 }, // octave + fifth — shimmer
+    ];
+    for (const s of specs) {
+      const o = new p5.Oscillator(s.type);
+      o.amp(0);
+      o.disconnect();
+      o.connect(masterGain);
+      o.start();
+      this.voices.push({ osc: o, mult: s.mult, level: s.level });
+    }
   }
 
   startTone() {
-    if (!audioReady || this.playingTone) return;
-    this.osc.freq(random(SCALE_NOTES));
-    this.osc.amp(0.11, 0.03);
+    this.ensureVoices();
+    if (!audioReady || this.playingTone || !this.voices.length) return;
+    const root = random(ROOT_NOTES);
+    for (const v of this.voices) {
+      v.osc.freq(root * v.mult);
+      v.osc.amp(v.level, 0.6); // slow, grand swell-in
+    }
     this.playingTone = true;
   }
 
   stopTone() {
     if (!this.playingTone) return;
-    this.osc.amp(0, 0.05);
+    for (const v of this.voices) v.osc.amp(0, 1.2); // long, lingering release
     this.playingTone = false;
   }
 
@@ -306,166 +374,13 @@ class Spider {
 
   destroy() {
     this.stopTone();
-    this.osc.stop();
-    if (this.osc.dispose) this.osc.dispose();
-  }
-}
-
-// ---------- Silk rendering ----------
-
-function drawSilkSegment(layer, a, b) {
-  const threadTwist = noise(a.x * 0.01, a.y * 0.01, frameCount * 0.004) - 0.5;
-  const offX = threadTwist * 0.5;
-  const offY = threadTwist * -0.5;
-  const g = layer.drawingContext;
-  // Soft halo (wider, very faint warm tone).
-  g.lineCap = "round";
-  g.strokeStyle = "rgba(80, 70, 55, 0.08)";
-  g.lineWidth = 2.4;
-  g.beginPath();
-  g.moveTo(a.x + offX, a.y + offY);
-  g.lineTo(b.x + offX, b.y + offY);
-  g.stroke();
-
-  // Dark core.
-  g.strokeStyle = "rgba(22, 20, 18, 0.78)";
-  g.lineWidth = 0.9;
-  g.beginPath();
-  g.moveTo(a.x, a.y);
-  g.lineTo(b.x, b.y);
-  if (random() < 0.12) {
-    g.strokeStyle = "rgba(44, 40, 34, 0.45)";
-    g.lineWidth = 0.45;
-    g.stroke();
-    g.beginPath();
-    g.moveTo(a.x - offX * 0.8, a.y - offY * 0.8);
-    g.lineTo(b.x - offX * 0.8, b.y - offY * 0.8);
-  }
-  g.stroke();
-
-  // Highlight: alpha modulated by how perpendicular the segment is to
-  // the light direction, simulating silk catching the sun.
-  const mx = (a.x + b.x) / 2;
-  const my = (a.y + b.y) / 2;
-  const lx = LIGHT.x - mx;
-  const ly = LIGHT.y - my;
-  const llen = Math.hypot(lx, ly) || 1;
-  const sx = b.x - a.x;
-  const sy = b.y - a.y;
-  const slen = Math.hypot(sx, sy) || 1;
-  const dot = Math.abs((lx * -sy + ly * sx) / (llen * slen));
-  const alpha = 0.05 + dot * 0.35;
-  g.strokeStyle = `rgba(255, 248, 220, ${alpha.toFixed(3)})`;
-  g.lineWidth = 0.55;
-  g.beginPath();
-  g.moveTo(a.x, a.y);
-  g.lineTo(b.x, b.y);
-  g.stroke();
-}
-
-function renderThreadToLayer(thread, layer, fromScratch) {
-  if (!thread.segments || thread.segments.length < 2) return;
-  const segs = thread.segments;
-  for (let i = 1; i < segs.length; i++) {
-    drawSilkSegment(layer, segs[i - 1], segs[i]);
-  }
-  // If we're rebuilding and the thread was planted, redraw its dew later
-  // in draw() via allNodes loop — nothing to do here.
-  void fromScratch;
-}
-
-// ---------- Dew & spider body ----------
-
-function drawDew(node) {
-  const r = (node.size || 3) * 1.05 + 0.8;
-  // Shadow under drop.
-  noStroke();
-  fill(20, 16, 10, 40);
-  ellipse(node.x + r * 0.25, node.y + r * 0.35, r * 1.9, r * 1.4);
-
-  // Glass body: radial gradient using native canvas.
-  const g = drawingContext;
-  const gr = g.createRadialGradient(
-    node.x - r * 0.35, node.y - r * 0.4, r * 0.1,
-    node.x, node.y, r
-  );
-  gr.addColorStop(0, "rgba(255, 255, 255, 0.92)");
-  gr.addColorStop(0.35, "rgba(210, 220, 230, 0.55)");
-  gr.addColorStop(1, "rgba(40, 45, 55, 0.55)");
-  g.fillStyle = gr;
-  g.beginPath();
-  g.arc(node.x, node.y, r, 0, Math.PI * 2);
-  g.fill();
-
-  // Rim highlight.
-  g.strokeStyle = "rgba(255,255,255,0.75)";
-  g.lineWidth = 0.5;
-  g.beginPath();
-  g.arc(node.x - r * 0.25, node.y - r * 0.3, r * 0.55, Math.PI * 0.9, Math.PI * 1.6);
-  g.stroke();
-
-  // Specular point.
-  fill(255, 255, 255, 240);
-  ellipse(node.x - r * 0.38, node.y - r * 0.42, r * 0.35, r * 0.3);
-}
-
-function drawSpiderBody(x, y, ang) {
-  push();
-  translate(x, y);
-  rotate(ang);
-
-  // Eight legs — two arcs each side, quadratic-ish.
-  stroke(14, 12, 10, 230);
-  strokeWeight(0.9);
-  noFill();
-  for (let i = 0; i < 4; i++) {
-    for (const side of [-1, 1]) {
-      const base = (i - 1.5) * 0.28;
-      const reach = 10 + i * 1.2;
-      const bendY = side * (4 + i * 0.6);
-      const endX = Math.cos(base) * reach;
-      const endY = side * (6 + i * 1.4);
-      const cx1 = Math.cos(base) * (reach * 0.45);
-      const cy1 = side * 2;
-      const cx2 = Math.cos(base) * (reach * 0.9);
-      const cy2 = bendY;
-      const g = drawingContext;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.bezierCurveTo(cx1, cy1, cx2, cy2, endX, endY);
-      g.stroke();
+    for (const v of this.voices) {
+      v.osc.stop();
+      if (v.osc.dispose) v.osc.dispose();
     }
+    this.voices = [];
   }
-
-  // Abdomen (back).
-  const g = drawingContext;
-  const ab = g.createRadialGradient(-3, -1.5, 0.5, -2, 0, 5.5);
-  ab.addColorStop(0, "#4a3f34");
-  ab.addColorStop(0.6, "#221c14");
-  ab.addColorStop(1, "#0a0805");
-  g.fillStyle = ab;
-  g.beginPath();
-  g.ellipse(-3, 0, 5.5, 4.2, 0, 0, Math.PI * 2);
-  g.fill();
-
-  // Cephalothorax (front).
-  const ch = g.createRadialGradient(2.2, -0.6, 0.3, 2, 0, 3);
-  ch.addColorStop(0, "#3d3329");
-  ch.addColorStop(1, "#120e09");
-  g.fillStyle = ch;
-  g.beginPath();
-  g.ellipse(2, 0, 3, 2.4, 0, 0, Math.PI * 2);
-  g.fill();
-
-  // Tiny specular on abdomen.
-  fill(255, 250, 235, 160);
-  noStroke();
-  ellipse(-3.8, -1.4, 1.2, 0.8);
-
-  pop();
 }
-
-// ---------- Math helpers ----------
 
 function quadPoint(x0, y0, x1, y1, x2, y2, t) {
   const u = 1 - t;
@@ -473,6 +388,41 @@ function quadPoint(x0, y0, x1, y1, x2, y2, t) {
     x: u * u * x0 + 2 * u * t * x1 + t * t * x2,
     y: u * u * y0 + 2 * u * t * y1 + t * t * y2
   };
+}
+
+function drawNode(x, y, size) {
+  const ctx = drawingContext;
+
+  // Ink pool / bleed — soft halo of sepia bleeding into paper
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, size * 2.4);
+  halo.addColorStop(0, "rgba(50, 35, 30, 0.55)");
+  halo.addColorStop(0.5, "rgba(50, 35, 30, 0.18)");
+  halo.addColorStop(1, "rgba(50, 35, 30, 0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(x, y, size * 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Core ink drop — dense black, slightly irregular
+  ctx.fillStyle = "rgba(15, 12, 14, 0.95)";
+  ctx.beginPath();
+  const sides = 12;
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    const r = size * (0.5 + Math.random() * 0.18);
+    const px = x + Math.cos(a) * r;
+    const py = y + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Tiny paper-white highlight — wet ink glint
+  ctx.fillStyle = "rgba(255, 250, 240, 0.35)";
+  ctx.beginPath();
+  ctx.arc(x - size * 0.22, y - size * 0.22, size * 0.18, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function angleDelta(a, b) {

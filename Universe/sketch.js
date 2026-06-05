@@ -3,8 +3,6 @@ import { OrbitControls } from "./vendor/OrbitControls.module.js";
 
 const sceneMount = document.getElementById("scene");
 const randomButton = document.getElementById("randomButton");
-const inspectButton = document.getElementById("inspectButton");
-const earthViewButton = document.getElementById("earthViewButton");
 const menuButton = document.getElementById("menuButton");
 const loadingLabel = document.getElementById("loadingLabel");
 const transitionPulse = document.getElementById("transitionPulse");
@@ -25,73 +23,10 @@ const SUN_POSITION = new THREE.Vector3(-34, 14, -26);
 const SUN_RADIUS = 5.4;
 const TRANSITION_DURATION = 2200;
 const EARTH_DAY_MS = 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-const FULL_TURN = Math.PI * 2;
-const DEG_TO_RAD = Math.PI / 180;
-const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
-const VIEW_MODES = {
-  INSPECT: "inspect",
-  FROM_BODY: "fromBody"
-};
 
 // Ecliptic basis vectors (Sun→Earth direction & perpendicular in orbital plane)
 const _sunToEarth = new THREE.Vector3(34, -14, 26).normalize();
 const _eclipticPerp = new THREE.Vector3().crossVectors(_sunToEarth, new THREE.Vector3(0, 1, 0)).normalize();
-const _eclipticNormal = new THREE.Vector3().crossVectors(_eclipticPerp, _sunToEarth).normalize();
-const _spinAxisSource = new THREE.Vector3(0, 1, 0);
-
-// NASA Planetary Fact Sheet rotation periods in hours. Negative values rotate retrograde.
-const REAL_ROTATION_PERIOD_HOURS = {
-  "太陽": 609.12,
-  "水星": 1407.6,
-  "金星": -5832.5,
-  "地球": 23.9,
-  "月球": 655.7,
-  "火星": 24.6,
-  "木星": 9.9,
-  "土星": 10.7,
-  "天王星": -17.2,
-  "海王星": 16.1,
-  "冥王星": -153.3
-};
-
-const AXIAL_TILT_DEGREES = {
-  "太陽": 7.25,
-  "水星": 0.03,
-  "金星": 177.36,
-  "地球": 23.44,
-  "月球": 6.68,
-  "火星": 25.19,
-  "木星": 3.13,
-  "土星": 26.73,
-  "天王星": 97.77,
-  "海王星": 28.32,
-  "冥王星": 122.53,
-  "穀神星": 4.0,
-  "木衛一": 0.04,
-  "木衛二": 0.47,
-  "木衛三": 0.33,
-  "木衛四": 0.19,
-  "土衛六": 0.35,
-  "土衛二": 0.0,
-  "海衛一": 156.8,
-  "鬩神星": 78.0,
-  "妊神星": 28.0,
-  "鳥神星": 29.0
-};
-
-const SOLAR_SYSTEM_SHADOW_BODY_NAMES = new Set([
-  "水星",
-  "金星",
-  "地球",
-  "月球",
-  "火星",
-  "木星",
-  "土星",
-  "天王星",
-  "海王星",
-  "冥王星"
-]);
 
 function orbitalPosition(auFromSun, angleDeg) {
   // Compress distances: inner planets linear, outer planets √AU
@@ -374,72 +309,6 @@ function getBodyInfo(name) {
   return CURATED_BODY_INFO[canonicalName] || buildFallbackBodyInfo(name);
 }
 
-function getBodyRotationPeriodHours(name, info = null) {
-  const canonicalName = BODY_INFO_ALIASES[name] || name;
-  const realPeriod = REAL_ROTATION_PERIOD_HOURS[canonicalName];
-
-  if (Number.isFinite(realPeriod) && realPeriod !== 0) {
-    return realPeriod;
-  }
-
-  const bodyInfo = info || CURATED_BODY_INFO[canonicalName];
-  if (bodyInfo && Number.isFinite(bodyInfo.dayHours) && bodyInfo.dayHours > 0) {
-    return bodyInfo.dayHours;
-  }
-
-  return null;
-}
-
-function getRealTimeRotationAngle(periodHours, nowMs = Date.now()) {
-  if (!Number.isFinite(periodHours) || periodHours === 0) {
-    return 0;
-  }
-
-  const periodMs = Math.abs(periodHours) * HOUR_MS;
-  const elapsedMs = ((nowMs - J2000_MS) % periodMs + periodMs) % periodMs;
-  const direction = periodHours < 0 ? -1 : 1;
-  return direction * (elapsedMs / periodMs) * FULL_TURN;
-}
-
-function getStableRotationPhase(name) {
-  let hash = 0;
-
-  for (let index = 0; index < name.length; index += 1) {
-    hash = (hash * 31 + name.charCodeAt(index)) >>> 0;
-  }
-
-  return ((hash % 3600) / 3600) * FULL_TURN;
-}
-
-function getSpinAxisQuaternion(name) {
-  const canonicalName = BODY_INFO_ALIASES[name] || name;
-  const tiltDeg = AXIAL_TILT_DEGREES[canonicalName] || 0;
-  const tiltRad = tiltDeg * DEG_TO_RAD;
-  const phase = getStableRotationPhase(canonicalName);
-  const tiltDirection = _sunToEarth.clone().multiplyScalar(Math.cos(phase))
-    .add(_eclipticPerp.clone().multiplyScalar(Math.sin(phase)))
-    .normalize();
-  const spinAxis = _eclipticNormal.clone().multiplyScalar(Math.cos(tiltRad))
-    .add(tiltDirection.multiplyScalar(Math.sin(tiltRad)))
-    .normalize();
-
-  return new THREE.Quaternion().setFromUnitVectors(_spinAxisSource, spinAxis);
-}
-
-function applyRealTimeBodyRotation(mesh, name, nowMs) {
-  const info = getBodyInfo(name);
-  const rotationPeriodHours = getBodyRotationPeriodHours(name, info);
-
-  if (!Number.isFinite(rotationPeriodHours)) {
-    return false;
-  }
-
-  mesh.rotation.y =
-    getStableRotationPhase(name) +
-    getRealTimeRotationAngle(rotationPeriodHours, nowMs);
-  return true;
-}
-
 function buildFallbackBodyInfo(name) {
   if (name.startsWith("PSR B1257+12")) {
     return {
@@ -542,30 +411,27 @@ function formatPlanetDayLength(dayHours) {
     return null;
   }
 
-  const absoluteHours = Math.abs(dayHours);
-
-  if (absoluteHours >= 48) {
-    return `${(absoluteHours / 24).toLocaleString("zh-TW", {
+  if (dayHours >= 48) {
+    return `${(dayHours / 24).toLocaleString("zh-TW", {
       maximumFractionDigits: 1
     })} 地球日`;
   }
 
-  return `${absoluteHours.toLocaleString("zh-TW", {
+  return `${dayHours.toLocaleString("zh-TW", {
     maximumFractionDigits: 1
   })} 地球小時`;
 }
 
-function buildTimeConversionText(bodyName, sourceName, info) {
+function buildTimeConversionText(bodyName, info) {
   const now = new Date();
   const earthTimeText = formatEarthClock(now);
-  const rotationPeriodHours = getBodyRotationPeriodHours(sourceName, info);
 
-  if (!Number.isFinite(rotationPeriodHours)) {
+  if (!Number.isFinite(info.dayHours) || info.dayHours <= 0) {
     return `地球 ${earthTimeText} -> ${bodyName} 自轉資料不足，暫時無法可靠換算`;
   }
 
-  const planetDayMs = Math.abs(rotationPeriodHours) * HOUR_MS;
-  const elapsedInPlanetDayMs = ((now.getTime() - J2000_MS) % planetDayMs + planetDayMs) % planetDayMs;
+  const planetDayMs = info.dayHours * 3600000;
+  const elapsedInPlanetDayMs = ((now.getTime() % planetDayMs) + planetDayMs) % planetDayMs;
   const normalizedClockMinutes =
     (elapsedInPlanetDayMs / planetDayMs) * 24 * 60;
   const localHour = Math.floor(normalizedClockMinutes / 60) % 24;
@@ -576,10 +442,9 @@ function buildTimeConversionText(bodyName, sourceName, info) {
     String(localMinute).padStart(2, "0"),
     String(localSecond).padStart(2, "0")
   ].join(":");
-  const dayLengthText = formatPlanetDayLength(rotationPeriodHours);
-  const directionText = rotationPeriodHours < 0 ? "，逆行自轉" : "";
+  const dayLengthText = formatPlanetDayLength(info.dayHours);
 
-  return `地球 ${earthTimeText} -> ${bodyName} 自轉相位 ${localTimeText}（完整一圈約 ${dayLengthText}${directionText}）`;
+  return `地球 ${earthTimeText} -> ${bodyName} ${localTimeText}（當地 1 日約 ${dayLengthText}）`;
 }
 const LEGACY_VIEWPOINT_BODY_DEFS = [
   {
@@ -884,7 +749,6 @@ let scene;
 let camera;
 let renderer;
 let controls;
-let earthSpinGroup;
 let earthMesh;
 let cloudMesh;
 let atmosphereMesh;
@@ -897,12 +761,9 @@ let currentViewpointName = "";
 let currentHudBody = null;
 let lastHudRefreshAt = 0;
 let menuOpen = false;
-let activeViewMode = VIEW_MODES.INSPECT;
 let sunGroup;
 let sunMesh;
-let sunCoronaMesh;
 let sunGlowSprites = [];
-let cameraFillLight;
 
 const clock = new THREE.Clock();
 const textureLoader = new THREE.TextureLoader();
@@ -927,7 +788,6 @@ function init() {
   setupStars();
   setupNebulaSprites();
   setupIntergalacticLandmarks();
-  enableCelestialShadows();
   assignViewpointOrder();
   populateSelectorMenu();
   setupControls();
@@ -950,7 +810,8 @@ function assignViewpointOrder() {
 
 function setupScene() {
   scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x02040a, 0.0014);
+  // Space is true black — no atmospheric fog in orbit
+  scene.fog = null;
 
   camera = new THREE.PerspectiveCamera(
     45,
@@ -967,98 +828,41 @@ function setupScene() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
-  renderer.useLegacyLights = false;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMappingExposure = 0.92;
 
   sceneMount.appendChild(renderer.domElement);
 }
 
 function setupLights() {
-  // Keep the fill barely above black so the terminator is driven by the Sun.
-  const ambientLight = new THREE.AmbientLight(0x23365f, 0.08);
+  // NASA-style photographic lighting: single hard sun, near-black shadow side,
+  // minimal fill (only what earthshine/stars would realistically bounce back).
+  const ambientLight = new THREE.AmbientLight(0x1a2030, 0.12);
   scene.add(ambientLight);
 
-  const hemisphereLight = new THREE.HemisphereLight(0x7fa9ff, 0x02040a, 0.16);
+  const hemisphereLight = new THREE.HemisphereLight(0x2a3850, 0x02040a, 0.18);
   scene.add(hemisphereLight);
 
-  const solarLight = new THREE.PointLight(0xfff0c2, 2200, 0, 1.32);
-  solarLight.position.copy(SUN_POSITION);
-  solarLight.castShadow = true;
-  solarLight.shadow.mapSize.set(1024, 1024);
-  solarLight.shadow.camera.near = 1;
-  solarLight.shadow.camera.far = 900;
-  solarLight.shadow.bias = -0.00003;
-  solarLight.shadow.normalBias = 0.035;
-  scene.add(solarLight);
+  const sunLight = new THREE.DirectionalLight(0xfff4e0, 3.6);
+  sunLight.position.copy(SUN_POSITION);
+  scene.add(sunLight);
 
-  const coronaFill = new THREE.PointLight(0xffb45c, 800, 90, 1.35);
-  coronaFill.position.copy(SUN_POSITION);
-  scene.add(coronaFill);
+  const solarBloom = new THREE.PointLight(0xfff1b1, 3.2, 400, 1.4);
+  solarBloom.position.copy(SUN_POSITION);
+  scene.add(solarBloom);
 
-  cameraFillLight = new THREE.PointLight(0xdceaff, 0.035, 120, 2);
-  camera.add(cameraFillLight);
-  scene.add(camera);
-}
-
-function enableCelestialShadows() {
-  scene.traverse((node) => {
-    if (!node.isMesh) return;
-    if (!node.userData.celestialBody) return;
-    const canonicalName =
-      BODY_INFO_ALIASES[node.userData.celestialName] ||
-      node.userData.celestialName;
-    if (!SOLAR_SYSTEM_SHADOW_BODY_NAMES.has(canonicalName)) return;
-
-    node.castShadow = true;
-    node.receiveShadow = true;
-  });
+  // Very subtle cool rim — earthshine / reflected starlight, not stage fill
+  const rimLight = new THREE.DirectionalLight(0x3a5878, 0.22);
+  rimLight.position.set(-6, -3, -8);
+  scene.add(rimLight);
 }
 
 function setupSun() {
   sunGroup = new THREE.Group();
   sunGroup.position.copy(SUN_POSITION);
 
-  // Custom sun shader with limb darkening so the disc reads as a sphere,
-  // not a flat billboard. Brighter core, cooler edges.
-  const sunMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      sunMap: { value: createSunTexture() },
-      time: { value: 0 }
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vWorldPosition;
-      void main() {
-        vUv = uv;
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPosition = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D sunMap;
-      uniform float time;
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vWorldPosition;
-      void main() {
-        // Subtly scroll UVs to hint at roiling surface.
-        vec2 uv = vUv + vec2(time * 0.002, sin(time * 0.3 + vUv.y * 6.28) * 0.002);
-        vec3 base = texture2D(sunMap, uv).rgb;
-        vec3 vd = normalize(cameraPosition - vWorldPosition);
-        float mu = max(dot(vNormal, vd), 0.0);
-        // Linear limb darkening (Eddington approximation, coefficient ~0.6).
-        float darken = 0.4 + 0.6 * mu;
-        vec3 hot = vec3(1.3, 1.1, 0.7);
-        vec3 cool = vec3(1.0, 0.55, 0.22);
-        vec3 tint = mix(cool, hot, mu);
-        gl_FragColor = vec4(base * tint * darken, 1.0);
-      }
-    `
+  const sunMaterial = new THREE.MeshBasicMaterial({
+    map: createSunTexture(),
+    color: 0xffe7b0
   });
 
   sunMesh = new THREE.Mesh(
@@ -1066,40 +870,6 @@ function setupSun() {
     sunMaterial
   );
   sunGroup.add(sunMesh);
-
-  // Corona: back-side additive shell that only appears at grazing angles.
-  const coronaGeometry = new THREE.SphereGeometry(SUN_RADIUS * 1.35, 64, 64);
-  const coronaMaterial = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
-    vertexShader: `
-      varying vec3 vNormal;
-      varying vec3 vWorldPosition;
-      void main() {
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPosition = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform float time;
-      varying vec3 vNormal;
-      varying vec3 vWorldPosition;
-      void main() {
-        vec3 vd = normalize(cameraPosition - vWorldPosition);
-        float rim = pow(1.0 - max(dot(vNormal, vd), 0.0), 2.0);
-        float flicker = 0.9 + 0.1 * sin(time * 2.0 + vWorldPosition.y * 0.6);
-        vec3 col = mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.85, 0.55), rim);
-        gl_FragColor = vec4(col, rim * 0.85 * flicker);
-      }
-    `,
-    blending: THREE.AdditiveBlending,
-    side: THREE.BackSide,
-    transparent: true,
-    depthWrite: false
-  });
-  sunCoronaMesh = new THREE.Mesh(coronaGeometry, coronaMaterial);
-  sunGroup.add(sunCoronaMesh);
 
   sunGlowSprites = [
     createGlowSprite({
@@ -1124,99 +894,41 @@ function setupSun() {
 }
 
 function setupEarth() {
-  earthSpinGroup = new THREE.Group();
-  earthSpinGroup.position.copy(EARTH_POSITION);
-  earthSpinGroup.quaternion.copy(getSpinAxisQuaternion("地球"));
-  scene.add(earthSpinGroup);
-
-  const earthGeometry = new THREE.SphereGeometry(EARTH_RADIUS, 128, 128);
+  // Start with a graceful fallback material so the scene is visible before textures finish loading.
+  const earthGeometry = new THREE.SphereGeometry(EARTH_RADIUS, 96, 96);
   const earthMaterial = new THREE.MeshPhongMaterial({
     color: 0x4b74b6,
-    shininess: 60,
-    specular: new THREE.Color(0x223044),
-    emissive: new THREE.Color(0x06142c),
-    emissiveIntensity: 0.035
+    shininess: 22,
+    specular: new THREE.Color(0x355281)
   });
-  earthMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.sunDir = { value: new THREE.Vector3().subVectors(SUN_POSITION, EARTH_POSITION).normalize() };
-    shader.uniforms.rimColor = { value: new THREE.Color(0x6eb7ff) };
-    shader.uniforms.terminatorTint = { value: new THREE.Color(0xff9c54) };
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-         uniform vec3 sunDir;
-         uniform vec3 rimColor;
-         uniform vec3 terminatorTint;
-         varying vec3 vWorldN;
-         varying vec3 vWorldP;`
-      )
-      .replace(
-        "#include <dithering_fragment>",
-        `#include <dithering_fragment>
-         vec3 vd = normalize(cameraPosition - vWorldP);
-         float lambert = max(dot(vWorldN, sunDir), 0.0);
-         float fres = pow(1.0 - max(dot(vWorldN, vd), 0.0), 3.0);
-         // Atmospheric rim: brightest where sunlight grazes the limb.
-         float limb = fres * smoothstep(-0.15, 0.45, lambert);
-         gl_FragColor.rgb += rimColor * limb * 0.55;
-         // Terminator warm scatter (sunset band).
-         float term = smoothstep(0.0, 0.18, lambert) * (1.0 - smoothstep(0.18, 0.42, lambert));
-         gl_FragColor.rgb += terminatorTint * term * fres * 0.45;
-         // Slight night-side desaturation (no city lights texture available).
-         float night = smoothstep(0.1, -0.05, lambert);
-         gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.56 + vec3(0.025, 0.045, 0.095), night);`
-      );
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-         varying vec3 vWorldN;
-         varying vec3 vWorldP;`
-      )
-      .replace(
-        "#include <worldpos_vertex>",
-        `#include <worldpos_vertex>
-         vWorldN = normalize(mat3(modelMatrix) * normal);
-         vWorldP = (modelMatrix * vec4(position, 1.0)).xyz;`
-      );
-    earthMaterial.userData.shader = shader;
-  };
 
   earthMesh = new THREE.Mesh(earthGeometry, earthMaterial);
-  earthMesh.userData.celestialBody = true;
-  earthMesh.userData.celestialName = "地球";
-  earthSpinGroup.add(earthMesh);
+  scene.add(earthMesh);
 
-  // Cloud layer: normal blending + slight offset shell so clouds cast a
-  // soft self-shadow on the globe instead of just brightening it.
-  const cloudGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.015, 96, 96);
+  const cloudGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.012, 96, 96);
   const cloudMaterial = new THREE.MeshPhongMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.12,
     depthWrite: false,
-    alphaTest: 0.02
+    blending: THREE.AdditiveBlending
   });
 
   cloudMesh = new THREE.Mesh(cloudGeometry, cloudMaterial);
-  cloudMesh.castShadow = false;
-  cloudMesh.receiveShadow = false;
-  earthSpinGroup.add(cloudMesh);
+  scene.add(cloudMesh);
 
-  // Atmosphere: simplified Rayleigh-ish backside shell with sun-aware tint.
-  const atmosphereGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.14, 64, 64);
+  // A subtle additive shell makes the planet glow without needing post-processing.
+  const atmosphereGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.09, 64, 64);
   const atmosphereMaterial = new THREE.ShaderMaterial({
     uniforms: {
-      glowColor: { value: new THREE.Color(0x5ea8ff) },
-      sunDir: { value: new THREE.Vector3().subVectors(SUN_POSITION, EARTH_POSITION).normalize() }
+      glowColor: { value: new THREE.Color(0x58a6ff) }
     },
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vWorldPosition;
 
       void main() {
-        vNormal = normalize(mat3(modelMatrix) * normal);
+        vNormal = normalize(normalMatrix * normal);
         vec4 worldPosition = modelMatrix * vec4(position, 1.0);
         vWorldPosition = worldPosition.xyz;
         gl_Position = projectionMatrix * viewMatrix * worldPosition;
@@ -1224,19 +936,13 @@ function setupEarth() {
     `,
     fragmentShader: `
       uniform vec3 glowColor;
-      uniform vec3 sunDir;
       varying vec3 vNormal;
       varying vec3 vWorldPosition;
 
       void main() {
         vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
-        float rim = pow(1.0 - dot(vNormal, viewDirection), 3.5);
-        float sunFacing = clamp(dot(vNormal, sunDir) * 0.5 + 0.5, 0.0, 1.0);
-        // Daylight limb is blue; twilight limb warms to orange.
-        vec3 warm = vec3(1.0, 0.55, 0.32);
-        vec3 tint = mix(warm, glowColor, smoothstep(0.25, 0.65, sunFacing));
-        float intensity = rim * (0.45 + 0.75 * sunFacing);
-        gl_FragColor = vec4(tint, intensity);
+        float intensity = pow(0.82 - dot(vNormal, viewDirection), 4.0);
+        gl_FragColor = vec4(glowColor, intensity * 0.5);
       }
     `,
     blending: THREE.AdditiveBlending,
@@ -1246,32 +952,23 @@ function setupEarth() {
   });
 
   atmosphereMesh = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
-  atmosphereMesh.castShadow = false;
-  atmosphereMesh.receiveShadow = false;
-  earthSpinGroup.add(atmosphereMesh);
+  scene.add(atmosphereMesh);
 }
 
 function setupViewpointBodies() {
   viewpointBodies = VIEWPOINT_BODY_DEFS.map((definition) => {
     const group = new THREE.Group();
     group.position.copy(definition.position);
-    const spinGroup = new THREE.Group();
-    spinGroup.quaternion.copy(getSpinAxisQuaternion(definition.name));
-    group.add(spinGroup);
 
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(definition.radius, 48, 48),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhongMaterial({
         map: createBodyTexture(definition.textureType),
-        roughness: 0.82,
-        metalness: 0,
-        emissive: new THREE.Color(0x02050f),
-        emissiveIntensity: 0.025
+        shininess: 12,
+        specular: new THREE.Color(0x1c2338)
       })
     );
-    mesh.userData.celestialBody = true;
-    mesh.userData.celestialName = definition.name;
-    spinGroup.add(mesh);
+    group.add(mesh);
 
     let ring = null;
     if (definition.ring) {
@@ -1289,7 +986,6 @@ function setupViewpointBodies() {
     return {
       ...definition,
       group,
-      spinGroup,
       mesh,
       ring
     };
@@ -1922,20 +1618,16 @@ function createRing(definition) {
     definition.ring.outerRadius,
     128
   );
-  const material = new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshBasicMaterial({
     map: ringTexture,
     transparent: true,
     opacity: 0.86,
     side: THREE.DoubleSide,
-    roughness: 0.72,
-    metalness: 0,
     depthWrite: false
   });
   const ring = new THREE.Mesh(geometry, material);
   ring.rotation.x = definition.ring.tiltX;
   ring.rotation.y = definition.ring.tiltY;
-  ring.castShadow = false;
-  ring.receiveShadow = true;
   return ring;
 }
 
@@ -1994,59 +1686,44 @@ function createHostStar(hostStar) {
 }
 
 function createSunTexture() {
-  // Equirectangular-ish texture (2:1) so granulation wraps without seams.
   const canvas = document.createElement("canvas");
-  canvas.width = 2048;
+  canvas.width = 1024;
   canvas.height = 1024;
   const context = canvas.getContext("2d");
+  const center = canvas.width / 2;
 
-  // Base — warm photosphere color; granulation comes from noise overlays.
-  context.fillStyle = "#ffbf58";
+  const gradient = context.createRadialGradient(
+    center,
+    center,
+    80,
+    center,
+    center,
+    center
+  );
+  gradient.addColorStop(0, "#fffef0");
+  gradient.addColorStop(0.26, "#ffd982");
+  gradient.addColorStop(0.58, "#ff9d2f");
+  gradient.addColorStop(0.82, "#ff6c1a");
+  gradient.addColorStop(1, "#8c2f07");
+  context.fillStyle = gradient;
   context.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Granulation cells.
-  for (let i = 0; i < 3600; i++) {
-    const x = Math.random() * canvas.width;
-    const y = Math.random() * canvas.height;
-    const r = 3 + Math.random() * 12;
-    const shade = Math.random();
-    const col = shade > 0.5
-      ? `rgba(255, 240, 190, ${0.08 + Math.random() * 0.22})`
-      : `rgba(170, 60, 10, ${0.05 + Math.random() * 0.18})`;
-    context.beginPath();
-    context.fillStyle = col;
-    context.arc(x, y, r, 0, Math.PI * 2);
-    context.fill();
-  }
+  for (let index = 0; index < 260; index += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 90 + Math.random() * 320;
+    const x = center + Math.cos(angle) * distance;
+    const y = center + Math.sin(angle) * distance;
+    const radius = 16 + Math.random() * 54;
+    const alpha = 0.04 + Math.random() * 0.12;
 
-  // Darker sunspots clustered near the equator.
-  for (let i = 0; i < 14; i++) {
-    const x = Math.random() * canvas.width;
-    const y = canvas.height * 0.35 + Math.random() * canvas.height * 0.3;
-    const r = 10 + Math.random() * 26;
-    const grad = context.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, "rgba(40, 12, 4, 0.85)");
-    grad.addColorStop(0.5, "rgba(120, 40, 10, 0.6)");
-    grad.addColorStop(1, "rgba(180, 80, 20, 0)");
-    context.fillStyle = grad;
     context.beginPath();
-    context.arc(x, y, r, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  // Bright flare flecks.
-  for (let i = 0; i < 60; i++) {
-    const x = Math.random() * canvas.width;
-    const y = Math.random() * canvas.height;
-    context.fillStyle = `rgba(255, 252, 220, ${0.1 + Math.random() * 0.3})`;
-    context.beginPath();
-    context.arc(x, y, 1 + Math.random() * 2.2, 0, Math.PI * 2);
+    context.fillStyle = `rgba(255, 232, 180, ${alpha})`;
+    context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
   texture.needsUpdate = true;
   return texture;
 }
@@ -2126,8 +1803,6 @@ function setupStars() {
 function createStarLayer(config) {
   const positions = new Float32Array(config.count * 3);
   const colors = new Float32Array(config.count * 3);
-  const phases = new Float32Array(config.count);
-  const seeds = new Float32Array(config.count);
 
   for (let index = 0; index < config.count; index += 1) {
     const positionOffset = index * 3;
@@ -2144,64 +1819,28 @@ function createStarLayer(config) {
     positions[positionOffset + 1] = radius * Math.cos(phi);
     positions[positionOffset + 2] = radius * sinPhi * Math.sin(theta);
 
-    // Broader stellar color palette — some blue-white giants, some red dwarfs.
-    const hue = Math.random() < 0.15
-      ? 0.04 + Math.random() * 0.08   // reddish
-      : 0.55 + Math.random() * 0.12;  // bluish-white
-    const color = new THREE.Color().setHSL(hue, 0.35, 0.78 + Math.random() * 0.2);
+    const color = new THREE.Color().setHSL(
+      0.56 + THREE.MathUtils.randFloatSpread(0.1),
+      0.35,
+      0.75 + Math.random() * 0.22
+    );
 
     colors[positionOffset] = color.r;
     colors[positionOffset + 1] = color.g;
     colors[positionOffset + 2] = color.b;
-
-    phases[index] = Math.random() * Math.PI * 2;
-    seeds[index] = 0.3 + Math.random() * 0.9;
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geometry.setAttribute("twPhase", new THREE.BufferAttribute(phases, 1));
-  geometry.setAttribute("twSeed", new THREE.BufferAttribute(seeds, 1));
 
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      time: { value: 0 },
-      baseSize: { value: config.size },
-      baseOpacity: { value: config.opacity }
-    },
-    vertexShader: `
-      attribute vec3 color;
-      attribute float twPhase;
-      attribute float twSeed;
-      uniform float time;
-      uniform float baseSize;
-      varying vec3 vColor;
-      varying float vTwinkle;
-      void main() {
-        vColor = color;
-        float flicker = 0.6 + 0.4 * sin(time * (1.2 + twSeed * 2.0) + twPhase);
-        vTwinkle = flicker;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = baseSize * (0.8 + flicker * 0.9) * (300.0 / -mv.z);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: `
-      uniform float baseOpacity;
-      varying vec3 vColor;
-      varying float vTwinkle;
-      void main() {
-        // Soft circular star with radial falloff.
-        vec2 d = gl_PointCoord - vec2(0.5);
-        float r = length(d);
-        if (r > 0.5) discard;
-        float core = smoothstep(0.5, 0.0, r);
-        float glow = pow(core, 1.8);
-        gl_FragColor = vec4(vColor, baseOpacity * glow * vTwinkle);
-      }
-    `,
+  const material = new THREE.PointsMaterial({
+    color: 0xffffff,
+    size: config.size,
     transparent: true,
+    opacity: config.opacity,
+    vertexColors: true,
+    sizeAttenuation: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
@@ -2371,7 +2010,7 @@ function createNebulaTexture(color) {
 }
 
 function setupControls() {
-  // OrbitControls follows the active focus point: either a selected planet or Earth.
+  // OrbitControls keeps Earth centered while allowing free rotation and zoom.
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
@@ -2385,19 +2024,12 @@ function setupControls() {
   controls.target.set(0, 0, 0);
 
   controls.addEventListener("start", cancelCameraTransition);
-  updateViewModeButtons();
 }
 
 function setupEvents() {
   window.addEventListener("resize", onResize);
   randomButton.addEventListener("click", () => {
     randomizeCamera(false);
-  });
-  inspectButton.addEventListener("click", () => {
-    setViewMode(VIEW_MODES.INSPECT);
-  });
-  earthViewButton.addEventListener("click", () => {
-    setViewMode(VIEW_MODES.FROM_BODY);
   });
   menuButton.addEventListener("click", () => {
     setMenuOpen(!menuOpen);
@@ -2412,18 +2044,17 @@ function randomizeCamera(immediate) {
 }
 
 function moveCameraToBody(viewpointBody, immediate = false) {
-  const nextFrame = getCameraFrameForBody(viewpointBody, activeViewMode);
+  const nextPosition = getCameraPositionFromBody(viewpointBody);
 
-  updateViewpointLabel(viewpointBody);
+  updateViewpointLabel(viewpointBody.label || viewpointBody.name);
   updateHud(viewpointBody);
   currentHudBody = viewpointBody;
   lastHudRefreshAt = performance.now();
   currentViewpointName = viewpointBody.name;
-  applyControlLimits(viewpointBody);
 
   if (immediate) {
-    camera.position.copy(nextFrame.position);
-    controls.target.copy(nextFrame.target);
+    camera.position.copy(nextPosition);
+    controls.target.copy(EARTH_POSITION);
     controls.update();
     setMenuOpen(false);
     return;
@@ -2434,17 +2065,15 @@ function moveCameraToBody(viewpointBody, immediate = false) {
   cameraTransition = {
     startTime: performance.now(),
     from: camera.position.clone(),
-    to: nextFrame.position,
-    fromTarget: controls.target.clone(),
-    toTarget: nextFrame.target
+    to: nextPosition
   };
   setMenuOpen(false);
 }
 
 function pickRandomViewpointBody() {
-  const eligibleBodies = activeViewMode === VIEW_MODES.FROM_BODY
-    ? viewpointBodies.filter((body) => body.viewpointEligible !== false)
-    : viewpointBodies;
+  const eligibleBodies = viewpointBodies.filter(
+    (body) => body.viewpointEligible !== false
+  );
   const bodyCandidates = eligibleBodies.length > 0 ? eligibleBodies : viewpointBodies;
   const availableBodies = bodyCandidates.filter(
     (body) => body.name !== currentViewpointName
@@ -2455,49 +2084,8 @@ function pickRandomViewpointBody() {
   return selectedBody;
 }
 
-function getCameraFrameForBody(body, mode) {
-  if (mode === VIEW_MODES.FROM_BODY) {
-    return {
-      position: getCameraPositionFromBody(body),
-      target: EARTH_POSITION.clone()
-    };
-  }
-
-  return {
-    position: getInspectCameraPositionForBody(body),
-    target: body.position.clone()
-  };
-}
-
 function getCameraPositionFromBody(body) {
-  const bodyToEarthVector = EARTH_POSITION.clone().sub(body.position);
-  const distanceToEarth = bodyToEarthVector.length();
-
-  if (distanceToEarth > 18) {
-    const fromEarthToBody = body.position.clone().sub(EARTH_POSITION).normalize();
-    let tangent = new THREE.Vector3().crossVectors(fromEarthToBody, new THREE.Vector3(0, 1, 0));
-    if (tangent.lengthSq() < 0.001) {
-      tangent = new THREE.Vector3(1, 0, 0);
-    }
-    tangent.normalize();
-
-    const localUp = new THREE.Vector3().crossVectors(tangent, fromEarthToBody).normalize();
-    const viewDistance = Math.min(
-      distanceToEarth - body.radius * 1.8,
-      Math.max(EARTH_RADIUS * 7.5, Math.min(distanceToEarth * 0.38, 44))
-    );
-
-    return EARTH_POSITION.clone()
-      .add(fromEarthToBody.multiplyScalar(Math.max(viewDistance, EARTH_RADIUS * 5.5)))
-      .add(tangent.multiplyScalar(EARTH_RADIUS * 1.05))
-      .add(localUp.multiplyScalar(EARTH_RADIUS * 0.52));
-  }
-
-  let toEarth = bodyToEarthVector;
-  if (toEarth.lengthSq() < 0.001) {
-    toEarth = new THREE.Vector3(0, 0.28, 1);
-  }
-  toEarth.normalize();
+  const toEarth = EARTH_POSITION.clone().sub(body.position).normalize();
   const tangent = new THREE.Vector3().crossVectors(
     toEarth,
     Math.abs(toEarth.y) > 0.94
@@ -2518,74 +2106,8 @@ function getCameraPositionFromBody(body) {
   return body.position.clone().add(offset).add(sideways).add(vertical);
 }
 
-function getInspectCameraPositionForBody(body) {
-  const target = body.position.clone();
-  let sunward = SUN_POSITION.clone().sub(target);
-
-  if (sunward.lengthSq() < 0.001) {
-    sunward = camera.position.clone().sub(target);
-  }
-
-  sunward.normalize();
-
-  let tangent = new THREE.Vector3().crossVectors(sunward, new THREE.Vector3(0, 1, 0));
-  if (tangent.lengthSq() < 0.001) {
-    tangent = new THREE.Vector3(1, 0, 0);
-  }
-  tangent.normalize();
-
-  const localUp = new THREE.Vector3().crossVectors(tangent, sunward).normalize();
-  const ringBoost = body.ring ? 2.1 : 1;
-  const distance = Math.max(body.radius * 4.9 * ringBoost, 5.5);
-  const side = tangent.multiplyScalar(body.radius * 0.38);
-  const lift = localUp.multiplyScalar(body.radius * 0.34);
-
-  return target.clone()
-    .add(sunward.multiplyScalar(distance))
-    .add(side)
-    .add(lift);
-}
-
-function applyControlLimits(body) {
-  if (!controls) return;
-
-  if (activeViewMode === VIEW_MODES.INSPECT) {
-    const ringBoost = body.ring ? 2.2 : 1;
-    controls.minDistance = Math.max(body.radius * 1.35 * ringBoost, 1.8);
-    controls.maxDistance = Math.max(body.radius * 18 * ringBoost, 42);
-    return;
-  }
-
-  controls.minDistance = 3.4;
-  controls.maxDistance = 600;
-}
-
-function updateViewpointLabel(body) {
-  const name = body.label || body.name;
-  viewpointLabel.textContent = activeViewMode === VIEW_MODES.INSPECT
-    ? `正在看：${name}`
-    : `從 ${name} 看地球`;
-}
-
-function setViewMode(nextMode) {
-  if (activeViewMode === nextMode) {
-    return;
-  }
-
-  activeViewMode = nextMode;
-  updateViewModeButtons();
-
-  if (currentHudBody) {
-    moveCameraToBody(currentHudBody, false);
-  }
-}
-
-function updateViewModeButtons() {
-  const inspectActive = activeViewMode === VIEW_MODES.INSPECT;
-  inspectButton.classList.toggle("is-active", inspectActive);
-  earthViewButton.classList.toggle("is-active", !inspectActive);
-  inspectButton.setAttribute("aria-pressed", String(inspectActive));
-  earthViewButton.setAttribute("aria-pressed", String(!inspectActive));
+function updateViewpointLabel(name) {
+  viewpointLabel.textContent = `視角來源：${name}`;
 }
 
 function getHudBodyTitle(body) {
@@ -2601,18 +2123,14 @@ function getHudBodyTitle(body) {
 function updateHud(body) {
   const info = getBodyInfo(body.name);
   const hudTitle = getHudBodyTitle(body);
-  const modeLabel = activeViewMode === VIEW_MODES.INSPECT
-    ? "近距離觀看"
-    : "從這裡回望地球";
 
   hudLabel.textContent = hudTitle;
-  hudDesc.textContent = `${modeLabel} · ${info.type} · ${info.summary}`;
+  hudDesc.textContent = `${info.type} · ${info.summary}`;
   hudInfo.style.display = "";
   hudComposition.textContent = info.composition;
   hudGravity.textContent = info.gravity;
   hudTimeConversion.textContent = buildTimeConversionText(
     hudTitle,
-    body.name,
     info
   );
   hudFact.textContent = info.fact;
@@ -2725,10 +2243,10 @@ function buildBodyMeta(body) {
   }
 
   if (body.viewpointEligible === false) {
-    return "可觀看星球";
+    return "僅場景展示";
   }
 
-  return "可觀看或回望地球";
+  return "可直接跳轉";
 }
 
 function setMenuOpen(nextState) {
@@ -2773,11 +2291,7 @@ function updateCameraTransition(now) {
     cameraTransition.to,
     easedProgress
   );
-  controls.target.lerpVectors(
-    cameraTransition.fromTarget,
-    cameraTransition.toTarget,
-    easedProgress
-  );
+  controls.target.copy(EARTH_POSITION);
 
   if (progress >= 1) {
     cameraTransition = null;
@@ -2816,11 +2330,8 @@ async function loadEarthTextures() {
 
   if (cloudTexture.status === "fulfilled") {
     cloudTexture.value.colorSpace = THREE.SRGBColorSpace;
-    const cloudTex = cloudTexture.value;
-    cloudMesh.material.map = cloudTex;
-    cloudMesh.material.alphaMap = cloudTex;
-    cloudMesh.material.transparent = true;
-    cloudMesh.material.opacity = 0.62;
+    cloudMesh.material.map = cloudTexture.value;
+    cloudMesh.material.opacity = 0.26;
     cloudMesh.material.needsUpdate = true;
   }
 
@@ -2872,7 +2383,6 @@ function animate(now = performance.now()) {
 
   const delta = clock.getDelta();
   const elapsed = clock.elapsedTime;
-  const realtimeNowMs = Date.now();
 
   updateCameraTransition(now);
 
@@ -2881,25 +2391,12 @@ function animate(now = performance.now()) {
     lastHudRefreshAt = now;
   }
 
-  applyRealTimeBodyRotation(earthMesh, "地球", realtimeNowMs);
-  cloudMesh.rotation.y =
-    earthMesh.rotation.y + getRealTimeRotationAngle(24 * 10, realtimeNowMs);
-  atmosphereMesh.rotation.y = earthMesh.rotation.y;
-  applyRealTimeBodyRotation(sunMesh, "太陽", realtimeNowMs);
-
-  if (sunMesh.material.uniforms && sunMesh.material.uniforms.time) {
-    sunMesh.material.uniforms.time.value = elapsed;
-  }
-  if (sunCoronaMesh && sunCoronaMesh.material.uniforms.time) {
-    sunCoronaMesh.material.uniforms.time.value = elapsed;
-  }
-
-  // Update star twinkle uniforms.
-  starLayers.forEach((layer) => {
-    if (layer.material.uniforms && layer.material.uniforms.time) {
-      layer.material.uniforms.time.value = elapsed;
-    }
-  });
+  // Keep Earth slowly rotating so the scene feels alive.
+  earthMesh.rotation.y += delta * 0.085;
+  cloudMesh.rotation.y += delta * 0.1;
+  atmosphereMesh.rotation.y += delta * 0.02;
+  sunMesh.rotation.y += delta * 0.024;
+  sunGroup.rotation.z += delta * 0.01;
 
   if (sunGlowSprites[0]) {
     sunGlowSprites[0].material.opacity = 0.58 + Math.sin(elapsed * 1.1) * 0.06;
@@ -2925,19 +2422,12 @@ function animate(now = performance.now()) {
     starLayers[2].rotation.x = Math.cos(elapsed * 0.03) * 0.08;
   }
 
-  viewpointBodies.forEach((body) => {
-    const hasRealRotation = applyRealTimeBodyRotation(
-      body.mesh,
-      body.name,
-      realtimeNowMs
-    );
-
-    if (!hasRealRotation) {
-      body.mesh.rotation.y += delta * body.rotationSpeed;
-    }
+  viewpointBodies.forEach((body, index) => {
+    body.mesh.rotation.y += delta * body.rotationSpeed;
+    body.mesh.rotation.x = Math.sin(elapsed * 0.18 + index) * 0.04;
 
     if (body.ring) {
-      body.ring.rotation.z += delta * 0.004;
+      body.ring.rotation.z += delta * 0.02;
     }
   });
 

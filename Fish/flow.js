@@ -18,15 +18,26 @@ const DEFAULTS = {
   predatorRoadMargin: 8,
   mapEdgePadding: 10,
   mapPadding: 28,
+  mapBoundaryAvoidDistance: 92,
 
   buildingAvoidDistance: 58,
-  predatorBuildingAvoidDistance: 86,
+  predatorBuildingAvoidDistance: 28,
   buildingCollisionRadius: 12,
-  predatorCollisionRadius: 20,
+  predatorCollisionRadius: 2.2,
+  predatorNavigationRadius: 2.2,
+  predatorStrikeNavigationRadius: 1.6,
+  // Visual glow stays full-sized; movement and collision use the tiny core above.
+  predatorHeadSize: 76,
+  predatorHaloSize: 220,
+  predatorTrailSize: 46,
   buildingAvoidWeight: 11.5,
-  predatorBuildingAvoidWeight: 4.2,
+  predatorBuildingAvoidWeight: 2.7,
+  predatorWallFollowDistance: 24,
+  predatorWallFollowDuration: 0.7,
+  predatorWallFollowWeight: 0.92,
+  predatorWallFollowPush: 0.24,
   spawnBuildingClearance: 20,
-  predatorSpawnBuildingClearance: 30,
+  predatorSpawnBuildingClearance: 5,
   collisionSkin: 2.5,
   collisionIterations: 8,
   unstickSearchRadius: 130,
@@ -34,8 +45,8 @@ const DEFAULTS = {
 
   neighborRadius: 78,
   separationRadius: 24,
-  dangerRadius: 145,
-  safeRadius: 210,
+  dangerRadius: 198,
+  safeRadius: 292,
 
   normalMaxSpeed: 34,
   escapeMaxSpeed: 118,
@@ -66,11 +77,23 @@ const DEFAULTS = {
   predatorStrikeSpeed: 132,
   predatorStrikeAcceleration: 118,
   predatorAggression: 1.15,
-  groupSearchRadius: 132,
-  targetUpdateInterval: 0.34,
-  strikeRadius: 96,
-  strikeDuration: 0.62,
-  captureRadius: 24,
+  predatorVisionRadius: 1350,
+  predatorTargetMemoryRadius: 1650,
+  predatorMinTargetFish: 3,
+  predatorWanderSpeed: 38,
+  predatorWanderAcceleration: 30,
+  predatorWanderRadius: 560,
+  predatorWanderTargetInterval: 2.65,
+  predatorWanderArriveRadius: 82,
+  predatorWanderTurn: 1.05,
+  groupSearchRadius: 240,
+  targetUpdateInterval: 0.22,
+  predatorTargetBlend: 0.42,
+  predatorLeadTime: 0.86,
+  predatorStrikeLeadTime: 0.38,
+  strikeRadius: 250,
+  strikeDuration: 0.78,
+  captureRadius: 26,
   captureCooldown: 0.18,
   respawnDelay: 1.45,
   panicSpreadRadius: 185,
@@ -135,7 +158,7 @@ export class FlowSystem {
     const predatorSpawn = this._spawnPoint({
       centered: true,
       radius: cfg.predatorInitialClusterRadius,
-      collisionRadius: cfg.predatorCollisionRadius,
+      collisionRadius: this._predatorPathRadius(false),
       clearance: cfg.predatorSpawnBuildingClearance,
     });
     this.predator = {
@@ -147,7 +170,16 @@ export class FlowSystem {
       target: null,
       targetInfo: null,
       targetTimer: 0,
+      targetVelX: 0,
+      targetVelZ: 0,
+      targetStrength: 0,
       focusFish: null,
+      wanderTarget: null,
+      wanderTimer: 0,
+      wanderHeading: Math.atan2(predatorSpawn.dirZ, predatorSpawn.dirX),
+      wallFollowT: 0,
+      wallNx: 0,
+      wallNz: 0,
       strikeT: 0,
       captureCooldown: 0,
       flash: 0,
@@ -232,8 +264,7 @@ export class FlowSystem {
       Number.isFinite(b?.minZ) &&
       Number.isFinite(b?.maxZ)
     ) {
-      const pad = this.config.mapPadding;
-      return { minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad };
+      return { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ };
     }
 
     if (!this.roadCache.length) {
@@ -425,6 +456,92 @@ export class FlowSystem {
     return { x: contact.fx, z: contact.fz };
   }
 
+  _predatorPathRadius(strike = false) {
+    const cfg = this.config;
+    const base = Number.isFinite(cfg.predatorNavigationRadius)
+      ? cfg.predatorNavigationRadius
+      : cfg.predatorCollisionRadius;
+    const strikeRadius = Number.isFinite(cfg.predatorStrikeNavigationRadius)
+      ? cfg.predatorStrikeNavigationRadius
+      : base;
+    return Math.max(1.5, strike ? Math.min(base, strikeRadius) : base);
+  }
+
+  _mapBoundaryAvoidance(x, z, distance) {
+    const b = this.mapBounds || this.roadBounds;
+    const d = Math.max(1, distance);
+    let fx = 0;
+    let fz = 0;
+
+    const left = x - b.minX;
+    const right = b.maxX - x;
+    const top = z - b.minZ;
+    const bottom = b.maxZ - z;
+
+    if (left < d) fx += Math.pow(1 - Math.max(0, left) / d, 1.7);
+    if (right < d) fx -= Math.pow(1 - Math.max(0, right) / d, 1.7);
+    if (top < d) fz += Math.pow(1 - Math.max(0, top) / d, 1.7);
+    if (bottom < d) fz -= Math.pow(1 - Math.max(0, bottom) / d, 1.7);
+
+    const l = Math.hypot(fx, fz);
+    if (l > 1) {
+      fx /= l;
+      fz /= l;
+    }
+    return { x: fx, z: fz };
+  }
+
+  _contactNormal(contact) {
+    if (!contact) return null;
+    let nx = contact.hit ? contact.nx : contact.fx;
+    let nz = contact.hit ? contact.nz : contact.fz;
+    const l = Math.hypot(nx, nz);
+    if (l < 1e-5) return null;
+    return { x: nx / l, z: nz / l, strength: contact.hit || contact.inside ? 1 : l };
+  }
+
+  _applyPredatorWallFollow(p, tx, tz, maxSpeed, maxAccel, dt, contact) {
+    const cfg = this.config;
+    const normal = this._contactNormal(contact);
+    if (normal) {
+      const intoWall = p.vx * normal.x + p.vz * normal.z < maxSpeed * 0.08;
+      if (contact.hit || contact.inside || (normal.strength > 0.18 && intoWall)) {
+        p.wallFollowT = cfg.predatorWallFollowDuration;
+        p.wallNx = normal.x;
+        p.wallNz = normal.z;
+      }
+    }
+
+    if (p.wallFollowT <= 0) return;
+
+    const nl = Math.hypot(p.wallNx, p.wallNz);
+    if (nl < 1e-5) return;
+    const nx = p.wallNx / nl;
+    const nz = p.wallNz / nl;
+    let tangentX = -nz;
+    let tangentZ = nx;
+    const desiredX = tx - p.x;
+    const desiredZ = tz - p.z;
+    if (tangentX * desiredX + tangentZ * desiredZ < 0) {
+      tangentX = -tangentX;
+      tangentZ = -tangentZ;
+    }
+
+    const wallSpeed = maxSpeed * (p.strikeT > 0 ? 0.82 : 0.92);
+    const targetVx = tangentX * wallSpeed + nx * wallSpeed * cfg.predatorWallFollowPush;
+    const targetVz = tangentZ * wallSpeed + nz * wallSpeed * cfg.predatorWallFollowPush;
+    let sx = targetVx - p.vx;
+    let sz = targetVz - p.vz;
+    const sl = Math.hypot(sx, sz);
+    const limit = maxAccel * cfg.predatorWallFollowWeight;
+    if (sl > limit) {
+      sx = (sx / sl) * limit;
+      sz = (sz / sl) * limit;
+    }
+    p.vx += sx * dt;
+    p.vz += sz * dt;
+  }
+
   _isOpenPoint(x, z, radius, clearance = 0) {
     const b = this.mapBounds || this.roadBounds;
     const edge = Math.max(1, radius);
@@ -474,6 +591,8 @@ export class FlowSystem {
 
   _constrainToOpenMap(mover, radius, previous = null) {
     const cfg = this.config;
+    let collided = false;
+    let returnedContact = null;
     const bounded = this._clampToMapBounds(mover.x, mover.z);
     if (bounded.x !== mover.x) {
       mover.x = bounded.x;
@@ -489,6 +608,8 @@ export class FlowSystem {
       const contact = this._buildingContact(mover.x, mover.z, radius, radius + cfg.collisionSkin);
       if (!contact.hit) break;
       lastContact = contact;
+      returnedContact = contact;
+      collided = true;
       mover.x += contact.nx * (contact.push + cfg.collisionSkin);
       mover.z += contact.nz * (contact.push + cfg.collisionSkin);
       this._deflectFromContact(mover, contact);
@@ -499,6 +620,8 @@ export class FlowSystem {
 
     const blocked = this._buildingContact(mover.x, mover.z, radius, radius + cfg.collisionSkin);
     if (blocked.hit || blocked.inside) {
+      collided = true;
+      returnedContact = blocked.hit ? blocked : lastContact;
       const previousOpen = previous && this._isOpenPoint(previous.x, previous.z, radius, 0);
       const fallback = previousOpen
         ? previous
@@ -509,10 +632,11 @@ export class FlowSystem {
       }
       this._deflectFromContact(mover, blocked.hit ? blocked : lastContact);
     }
+    return { collided, contact: returnedContact || lastContact };
   }
 
   _clampToMapBounds(x, z) {
-    const b = this.roadBounds;
+    const b = this.mapBounds || this.roadBounds;
     return {
       x: Math.max(b.minX, Math.min(b.maxX, x)),
       z: Math.max(b.minZ, Math.min(b.maxZ, z)),
@@ -708,7 +832,7 @@ export class FlowSystem {
     headGeo.setAttribute("position", new THREE.BufferAttribute(this.headPos, 3));
     this.headGeo = headGeo;
     this.head = new THREE.Points(headGeo, new THREE.PointsMaterial({
-      size: 76,
+      size: cfg.predatorHeadSize,
       map: this._glowTex,
       color: 0xffffff,
       transparent: true,
@@ -723,7 +847,7 @@ export class FlowSystem {
     scene.add(this.head);
 
     this.headHalo = new THREE.Points(headGeo, new THREE.PointsMaterial({
-      size: 220,
+      size: cfg.predatorHaloSize,
       map: this._glowTex,
       color: 0xdff7ff,
       transparent: true,
@@ -745,7 +869,7 @@ export class FlowSystem {
     this.trailGeo.setAttribute("position", new THREE.BufferAttribute(this.trailPos, 3));
     this.trailGeo.setAttribute("color", new THREE.BufferAttribute(this.trailCol, 3));
     this.trailObj = new THREE.Points(this.trailGeo, new THREE.PointsMaterial({
-      size: 46,
+      size: cfg.predatorTrailSize,
       map: this._glowTex,
       vertexColors: true,
       transparent: true,
@@ -768,19 +892,36 @@ export class FlowSystem {
   // ----------------------------------------------------------------------- //
   // predator targeting: find the densest school of visible fish
   // ----------------------------------------------------------------------- //
-  findDensestFishGroup(fishes, groupSearchRadius) {
+  findDensestFishGroup(fishes, groupSearchRadius, previousTarget = null, hunter = null) {
     const r2 = groupSearchRadius * groupSearchRadius;
-    let bestCount = 0;
-    let bestCx = 0;
-    let bestCz = 0;
+    const visionRadius = Number.isFinite(this.config.predatorVisionRadius) ? this.config.predatorVisionRadius : Infinity;
+    const memoryRadius = Number.isFinite(this.config.predatorTargetMemoryRadius) ? this.config.predatorTargetMemoryRadius : visionRadius;
+    const vision2 = visionRadius * visionRadius;
+    const memory2 = memoryRadius * memoryRadius;
+    let bestScore = 0;
+    let best = null;
     let anchor = null;
 
     for (let i = 0; i < fishes.length; i++) {
       const a = fishes[i];
       if (a.caught > 0) continue;
+      let hunterD2 = 0;
+      if (hunter && Number.isFinite(vision2)) {
+        const hdx = a.x - hunter.x;
+        const hdz = a.z - hunter.z;
+        hunterD2 = hdx * hdx + hdz * hdz;
+        const nearLastTarget = previousTarget &&
+          Math.hypot(a.x - previousTarget.x, a.z - previousTarget.z) < groupSearchRadius * 1.65 &&
+          hunterD2 < memory2;
+        if (hunterD2 > vision2 && !nearLastTarget) continue;
+      }
+
       let count = 0;
       let sx = 0;
       let sz = 0;
+      let svx = 0;
+      let svz = 0;
+      let panicSum = 0;
       for (let j = 0; j < fishes.length; j++) {
         const b = fishes[j];
         if (b.caught > 0) continue;
@@ -790,22 +931,149 @@ export class FlowSystem {
           count++;
           sx += b.x;
           sz += b.z;
+          svx += b.vx;
+          svz += b.vz;
+          panicSum += b.panic;
         }
       }
+      if (!count) continue;
 
       // Prefer dense, calm schools over already-scattered danger fish.
-      const calmBonus = 1.0 - a.panic * 0.32;
-      const score = count * calmBonus;
-      if (score > bestCount) {
-        bestCount = score;
-        bestCx = sx / count;
-        bestCz = sz / count;
+      const cx = sx / count;
+      const cz = sz / count;
+      const calmBonus = 1.0 - Math.min(1, panicSum / count) * 0.34;
+      const stickyBonus = previousTarget
+        ? 1 + Math.max(0, 1 - Math.hypot(cx - previousTarget.x, cz - previousTarget.z) / (groupSearchRadius * 2.4)) * 0.42
+        : 1;
+      const distanceBonus = hunter && Number.isFinite(visionRadius)
+        ? 1 + Math.max(0, 1 - Math.sqrt(hunterD2) / visionRadius) * 0.18
+        : 1;
+      const score = count * calmBonus * stickyBonus * distanceBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          center: { x: cx, z: cz },
+          velocity: { x: svx / count, z: svz / count },
+          count,
+          score,
+        };
         anchor = a;
       }
     }
 
-    if (!anchor) return { center: null, count: 0, anchorFish: null };
-    return { center: { x: bestCx, z: bestCz }, count: bestCount, anchorFish: anchor };
+    if (!anchor || !best) return { center: null, velocity: { x: 0, z: 0 }, count: 0, score: 0, anchorFish: null };
+    return { ...best, anchorFish: anchor };
+  }
+
+  _setPredatorTarget(group) {
+    const cfg = this.config;
+    const p = this.predator;
+    p.targetInfo = group;
+    p.targetStrength = group?.count || 0;
+
+    if (!group?.center || group.count < cfg.predatorMinTargetFish) {
+      p.target = null;
+      p.targetVelX *= 0.72;
+      p.targetVelZ *= 0.72;
+      return;
+    }
+
+    if (!p.target) {
+      p.target = { x: group.center.x, z: group.center.z };
+    } else {
+      const blend = cfg.predatorTargetBlend;
+      p.target.x += (group.center.x - p.target.x) * blend;
+      p.target.z += (group.center.z - p.target.z) * blend;
+    }
+    p.targetVelX += ((group.velocity?.x || 0) - p.targetVelX) * 0.48;
+    p.targetVelZ += ((group.velocity?.z || 0) - p.targetVelZ) * 0.48;
+    p.wanderTarget = null;
+    p.wanderTimer = 0;
+  }
+
+  _predictOpenPoint(x, z, vx, vz, lead, radius) {
+    const predicted = this._clampToMapBounds(x + vx * lead, z + vz * lead);
+    if (!this.config.freeSwim) {
+      const road = this._nearestRoadPoint(predicted.x, predicted.z);
+      return road ? { x: road.x, z: road.z } : predicted;
+    }
+    if (this._isOpenPoint(predicted.x, predicted.z, radius, 0)) return predicted;
+    return this._findNearbyOpenPoint(predicted.x, predicted.z, radius, 0) || predicted;
+  }
+
+  _predictFishTarget(fish, hunterX, hunterZ, strike) {
+    const cfg = this.config;
+    const dx = fish.x - hunterX;
+    const dz = fish.z - hunterZ;
+    const dist = Math.hypot(dx, dz);
+    const hunterSpeed = strike ? cfg.predatorStrikeSpeed : cfg.predatorMaxSpeed;
+    const fishSpeed = Math.hypot(fish.vx, fish.vz);
+    const maxLead = strike ? cfg.predatorStrikeLeadTime : cfg.predatorLeadTime;
+    const lead = Math.min(maxLead, Math.max(0.1, dist / Math.max(1, hunterSpeed + fishSpeed * 0.35)));
+    return this._predictOpenPoint(fish.x, fish.z, fish.vx, fish.vz, lead, this._predatorPathRadius(strike));
+  }
+
+  _pickPredatorWanderTarget() {
+    const cfg = this.config;
+    const p = this.predator;
+    const radius = Math.max(160, cfg.predatorWanderRadius);
+    const pathRadius = this._predatorPathRadius(false);
+    const arrive = cfg.predatorWanderArriveRadius;
+
+    if (
+      p.wanderTarget &&
+      p.wanderTimer > 0 &&
+      Math.hypot(p.wanderTarget.x - p.x, p.wanderTarget.z - p.z) > arrive
+    ) {
+      return p.wanderTarget;
+    }
+
+    p.wanderTimer = cfg.predatorWanderTargetInterval * (0.65 + Math.random() * 0.75);
+    const speed = Math.hypot(p.vx, p.vz);
+    const currentHeading = speed > 2 ? Math.atan2(p.vz, p.vx) : (p.wanderHeading ?? p.cruiseAng);
+    p.wanderHeading = currentHeading + (Math.random() - 0.5) * cfg.predatorWanderTurn;
+
+    if (!cfg.freeSwim && this.roadCache.length) {
+      const near = this._nearestRoadPoint(p.x, p.z);
+      const e = near
+        ? this.roadCache.reduce((best, road) => {
+            const mx = (road.a.x + road.b.x) * 0.5;
+            const mz = (road.a.z + road.b.z) * 0.5;
+            const d2 = (mx - p.x) ** 2 + (mz - p.z) ** 2;
+            return !best || d2 < best.d2 ? { road, d2 } : best;
+          }, null)?.road
+        : this.roadCache[Math.floor(Math.random() * this.roadCache.length)];
+      const t = 0.08 + Math.random() * 0.84;
+      p.wanderTarget = { x: e.a.x + e.dx * t, z: e.a.z + e.dz * t };
+      return p.wanderTarget;
+    }
+
+    for (let attempt = 0; attempt < 56; attempt++) {
+      const nearCurrent = attempt < 44;
+      const base = nearCurrent ? p : this.mapCenter;
+      const turn = attempt < 30
+        ? (Math.random() - 0.5) * cfg.predatorWanderTurn * 1.15
+        : Math.random() * Math.PI * 2;
+      const a = nearCurrent ? p.wanderHeading + turn : turn;
+      const dist = radius * (attempt < 30 ? 0.46 + Math.random() * 0.42 : 0.18 + Math.random() * 0.9);
+      const candidate = this._clampToMapBounds(
+        base.x + Math.cos(a) * dist,
+        base.z + Math.sin(a) * dist
+      );
+      const open = this._isOpenPoint(candidate.x, candidate.z, pathRadius, 0)
+        ? candidate
+        : this._findNearbyOpenPoint(candidate.x, candidate.z, pathRadius, 0);
+      if (open && Math.hypot(open.x - p.x, open.z - p.z) > arrive * 0.7) {
+        p.wanderTarget = open;
+        p.wanderHeading = Math.atan2(open.z - p.z, open.x - p.x);
+        return p.wanderTarget;
+      }
+    }
+
+    p.wanderTarget =
+      this._findNearbyOpenPoint(this.mapCenter.x, this.mapCenter.z, pathRadius, 0) ||
+      this._clampToMapBounds(this.mapCenter.x, this.mapCenter.z);
+    return p.wanderTarget;
   }
 
   update(dt, time, whale) {
@@ -830,57 +1098,55 @@ export class FlowSystem {
     const p = this.predator;
 
     p.targetTimer -= dt;
-    if (p.targetTimer <= 0 || !p.target) {
-      const group = this.findDensestFishGroup(this.fishes, cfg.groupSearchRadius);
-      p.targetInfo = group;
-      p.target = group.center;
-      p.targetTimer = cfg.targetUpdateInterval;
+    p.wanderTimer = Math.max(0, p.wanderTimer - dt);
+    p.wallFollowT = Math.max(0, p.wallFollowT - dt);
+    if (p.targetTimer <= 0) {
+      const group = this.findDensestFishGroup(this.fishes, cfg.groupSearchRadius, p.target, p);
+      this._setPredatorTarget(group);
+      p.targetTimer = cfg.targetUpdateInterval * (0.82 + Math.random() * 0.28);
     }
 
-    const strikeCandidate = this._nearestAvailableFish(p.x, p.z, cfg.strikeRadius);
+    if (p.focusFish) {
+      const fd = Math.hypot(p.focusFish.x - p.x, p.focusFish.z - p.z);
+      if (p.focusFish.caught > 0 || (p.strikeT <= 0 && fd > cfg.strikeRadius * 1.55)) p.focusFish = null;
+    }
+
+    const strikeCandidate = this._bestStrikeFish(p.x, p.z, cfg.strikeRadius);
     if (strikeCandidate && p.captureCooldown <= 0) {
-      p.focusFish = strikeCandidate.fish;
+      const currentD = p.focusFish ? Math.hypot(p.focusFish.x - p.x, p.focusFish.z - p.z) : Infinity;
+      if (!p.focusFish || strikeCandidate.dist < currentD * 0.9 || p.strikeT <= 0.08) {
+        p.focusFish = strikeCandidate.fish;
+      }
       p.strikeT = Math.max(p.strikeT, cfg.strikeDuration);
     }
 
     let tx;
     let tz;
+    let wandering = false;
     if (p.strikeT > 0 && p.focusFish && p.focusFish.caught <= 0) {
-      if (cfg.freeSwim) {
-        tx = p.focusFish.x + p.focusFish.vx * 0.2;
-        tz = p.focusFish.z + p.focusFish.vz * 0.2;
-      } else {
-        const targetRoad = this._nearestRoadPoint(p.focusFish.x + p.focusFish.vx * 0.2, p.focusFish.z + p.focusFish.vz * 0.2);
-        tx = targetRoad?.x ?? p.focusFish.x;
-        tz = targetRoad?.z ?? p.focusFish.z;
-      }
+      const intercept = this._predictFishTarget(p.focusFish, p.x, p.z, true);
+      tx = intercept.x;
+      tz = intercept.z;
     } else if (p.target) {
-      if (cfg.freeSwim) {
-        tx = p.target.x;
-        tz = p.target.z;
-      } else {
-        const targetRoad = this._nearestRoadPoint(p.target.x, p.target.z);
-        tx = targetRoad?.x ?? p.target.x;
-        tz = targetRoad?.z ?? p.target.z;
-      }
+      const distToGroup = Math.hypot(p.target.x - p.x, p.target.z - p.z);
+      const lead = Math.min(cfg.predatorLeadTime, Math.max(0.16, (distToGroup / Math.max(1, cfg.predatorMaxSpeed)) * 0.24));
+      const intercept = this._predictOpenPoint(p.target.x, p.target.z, p.targetVelX, p.targetVelZ, lead, this._predatorPathRadius(false));
+      tx = intercept.x;
+      tz = intercept.z;
     } else {
-      p.cruiseAng += dt * 0.35;
-      if (cfg.freeSwim) {
-        tx = this.mapCenter.x + Math.cos(p.cruiseAng) * (this.mapBounds.maxX - this.mapBounds.minX) * 0.28;
-        tz = this.mapCenter.z + Math.sin(p.cruiseAng * 0.87) * (this.mapBounds.maxZ - this.mapBounds.minZ) * 0.28;
-      } else {
-        const road = this.roadCache[Math.floor((p.cruiseAng / (Math.PI * 2)) * Math.max(1, this.roadCache.length)) % Math.max(1, this.roadCache.length)];
-        tx = road ? (road.a.x + road.b.x) * 0.5 : Math.cos(p.cruiseAng) * 190;
-        tz = road ? (road.a.z + road.b.z) * 0.5 : Math.sin(p.cruiseAng) * 190;
-      }
+      const wander = this._pickPredatorWanderTarget();
+      tx = wander.x;
+      tz = wander.z;
+      wandering = true;
     }
 
     const dx = tx - p.x;
     const dz = tz - p.z;
     const dl = Math.hypot(dx, dz) || 1;
     const strike = p.strikeT > 0;
-    const maxSpeed = strike ? cfg.predatorStrikeSpeed : cfg.predatorMaxSpeed;
-    const maxAccel = strike ? cfg.predatorStrikeAcceleration : cfg.predatorAcceleration;
+    const predatorRadius = this._predatorPathRadius(strike);
+    const maxSpeed = strike ? cfg.predatorStrikeSpeed : wandering ? cfg.predatorWanderSpeed : cfg.predatorMaxSpeed;
+    const maxAccel = strike ? cfg.predatorStrikeAcceleration : wandering ? cfg.predatorWanderAcceleration : cfg.predatorAcceleration;
     const desVx = (dx / dl) * maxSpeed;
     const desVz = (dz / dl) * maxSpeed;
     let stx = desVx - p.vx;
@@ -894,9 +1160,20 @@ export class FlowSystem {
     p.vx += stx * dt * cfg.predatorAggression;
     p.vz += stz * dt * cfg.predatorAggression;
 
-    const avoid = this._buildingAvoidance(p.x, p.z, cfg.predatorBuildingAvoidDistance, cfg.predatorCollisionRadius);
-    p.vx += avoid.x * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
-    p.vz += avoid.z * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
+    const wallContact = this._buildingContact(
+      p.x,
+      p.z,
+      predatorRadius,
+      Math.max(cfg.predatorBuildingAvoidDistance, cfg.predatorWallFollowDistance)
+    );
+    p.vx += wallContact.fx * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
+    p.vz += wallContact.fz * maxAccel * cfg.predatorBuildingAvoidWeight * dt;
+    this._applyPredatorWallFollow(p, tx, tz, maxSpeed, maxAccel, dt, wallContact);
+
+    const boundaryAvoid = this._mapBoundaryAvoidance(p.x, p.z, cfg.mapBoundaryAvoidDistance + predatorRadius * 1.8);
+    const boundaryWeight = strike ? 0.72 : 1.08;
+    p.vx += boundaryAvoid.x * maxAccel * boundaryWeight * dt;
+    p.vz += boundaryAvoid.z * maxAccel * boundaryWeight * dt;
 
     const predatorRoad = cfg.freeSwim ? null : this._nearestRoadPoint(p.x, p.z);
     if (!cfg.freeSwim && predatorRoad) {
@@ -915,8 +1192,18 @@ export class FlowSystem {
     const prevPredator = { x: p.x, z: p.z };
     p.x += p.vx * dt;
     p.z += p.vz * dt;
-    if (cfg.freeSwim) this._constrainToOpenMap(p, cfg.predatorCollisionRadius, prevPredator);
-    else this._constrainToRoad(p, cfg.predatorRoadMargin, 1);
+    const collision = cfg.freeSwim
+      ? this._constrainToOpenMap(p, predatorRadius, prevPredator)
+      : null;
+    if (!cfg.freeSwim) this._constrainToRoad(p, cfg.predatorRoadMargin, 1);
+    if (collision?.collided && collision.contact) {
+      const normal = this._contactNormal(collision.contact);
+      if (normal) {
+        p.wallFollowT = cfg.predatorWallFollowDuration;
+        p.wallNx = normal.x;
+        p.wallNz = normal.z;
+      }
+    }
     p.y = 28 + Math.sin(time * 3.0) * 3.0 + (strike ? 4.0 : 0);
     if (vl > 0.01) p.heading = Math.atan2(-p.vz, p.vx);
 
@@ -926,6 +1213,40 @@ export class FlowSystem {
 
     this._captureNearbyFish();
     this._writePredatorRender(dt, time);
+  }
+
+  _bestStrikeFish(x, z, radius = Infinity) {
+    const r2 = radius * radius;
+    const p = this.predator;
+    const speed = Math.hypot(p.vx, p.vz);
+    const hx = speed > 1 ? p.vx / speed : 0;
+    const hz = speed > 1 ? p.vz / speed : 0;
+    const school = p.targetInfo?.center || p.target;
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const f of this.fishes) {
+      if (f.caught > 0) continue;
+      const dx = f.x - x;
+      const dz = f.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2 || d2 < 1e-6) continue;
+
+      const dist = Math.sqrt(d2);
+      const tx = dx / dist;
+      const tz = dz / dist;
+      const forward = speed > 1 ? hx * tx + hz * tz : 0;
+      const closing = (p.vx - f.vx) * tx + (p.vz - f.vz) * tz;
+      const schoolBias = school ? Math.hypot(f.x - school.x, f.z - school.z) * 0.045 : 0;
+      const score = dist + schoolBias + f.panic * 18 - Math.max(0, forward) * 24 - Math.max(0, closing) * 0.12;
+
+      if (score < bestScore) {
+        bestScore = score;
+        best = { fish: f, dist, score };
+      }
+    }
+
+    return best;
   }
 
   _nearestAvailableFish(x, z, radius = Infinity) {
@@ -959,6 +1280,7 @@ export class FlowSystem {
     f.panic = 1;
     p.captureCooldown = cfg.captureCooldown;
     p.flash = 1;
+    if (p.focusFish === f) p.focusFish = null;
     p.strikeT = Math.max(p.strikeT, 0.24);
     this.scares.push({
       x: f.x,
@@ -1010,12 +1332,13 @@ export class FlowSystem {
 
   _dangerSources(whale) {
     const cfg = this.config;
+    const strikeHeat = Math.min(1, this.predator.strikeT / Math.max(0.001, cfg.strikeDuration));
     const list = [{
       x: this.predator.x,
       z: this.predator.z,
-      radius: cfg.dangerRadius,
-      safeRadius: cfg.safeRadius,
-      weight: 1.0,
+      radius: cfg.dangerRadius + strikeHeat * 42,
+      safeRadius: cfg.safeRadius + strikeHeat * 36,
+      weight: 1.0 + strikeHeat * 0.32,
       kind: "predator",
     }];
 
@@ -1154,16 +1477,13 @@ export class FlowSystem {
       rx /= rl;
       rz /= rl;
 
-      let bx = 0;
-      let bz = 0;
-      const bounded = this._clampToMapBounds(f.x, f.z);
-      const boundDx = bounded.x - f.x;
-      const boundDz = bounded.z - f.z;
-      const boundDist = Math.hypot(boundDx, boundDz);
-      if (boundDist > 1e-6) {
-        bx = boundDx / boundDist;
-        bz = boundDz / boundDist;
-      }
+      const boundaryAvoid = this._mapBoundaryAvoidance(
+        f.x,
+        f.z,
+        cfg.mapBoundaryAvoidDistance * (danger ? 1.18 : 1)
+      );
+      const bx = boundaryAvoid.x;
+      const bz = boundaryAvoid.z;
 
       const obstacleAvoid = this._buildingAvoidance(
         f.x,

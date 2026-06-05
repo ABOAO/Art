@@ -4,6 +4,8 @@
 
 import { REAL_MAP } from "./realMapData.js";
 
+const REAL_MAP_EDGE_MARGIN = 72;
+
 export function buildCity(THREE) {
   return buildRealCity(THREE);
 }
@@ -232,7 +234,7 @@ function buildRealCity(THREE) {
   const map = REAL_MAP;
   const group = new THREE.Group();
   const bounds = realMapBounds(map);
-  const worldSize = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) + 180;
+  const worldSize = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) + REAL_MAP_EDGE_MARGIN;
   const mapCenter = {
     x: (bounds.minX + bounds.maxX) / 2,
     z: (bounds.minZ + bounds.maxZ) / 2,

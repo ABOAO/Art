@@ -3,6 +3,8 @@ import { OrbitControls } from "./vendor/OrbitControls.module.js";
 
 const sceneMount = document.getElementById("scene");
 const randomButton = document.getElementById("randomButton");
+const inspectButton = document.getElementById("inspectButton");
+const earthViewButton = document.getElementById("earthViewButton");
 const menuButton = document.getElementById("menuButton");
 const loadingLabel = document.getElementById("loadingLabel");
 const transitionPulse = document.getElementById("transitionPulse");
@@ -23,6 +25,15 @@ const SUN_POSITION = new THREE.Vector3(-34, 14, -26);
 const SUN_RADIUS = 5.4;
 const TRANSITION_DURATION = 2200;
 const EARTH_DAY_MS = 24 * 60 * 60 * 1000;
+const VIEW_MODES = {
+  INSPECT: "inspect",
+  FROM_BODY: "fromBody"
+};
+const CAMERA_FOV_BY_MODE = {
+  [VIEW_MODES.INSPECT]: 45,
+  [VIEW_MODES.FROM_BODY]: 84
+};
+const SURFACE_VIEW_TILT_RAD = (58 * Math.PI) / 180;
 
 // Ecliptic basis vectors (Sun→Earth direction & perpendicular in orbital plane)
 const _sunToEarth = new THREE.Vector3(34, -14, 26).normalize();
@@ -761,6 +772,7 @@ let currentViewpointName = "";
 let currentHudBody = null;
 let lastHudRefreshAt = 0;
 let menuOpen = false;
+let activeViewMode = VIEW_MODES.INSPECT;
 let sunGroup;
 let sunMesh;
 let sunGlowSprites = [];
@@ -2010,7 +2022,7 @@ function createNebulaTexture(color) {
 }
 
 function setupControls() {
-  // OrbitControls keeps Earth centered while allowing free rotation and zoom.
+  // OrbitControls follows the active focus point: either a selected planet or Earth.
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
@@ -2024,6 +2036,7 @@ function setupControls() {
   controls.target.set(0, 0, 0);
 
   controls.addEventListener("start", cancelCameraTransition);
+  updateViewModeButtons();
 }
 
 function setupEvents() {
@@ -2031,11 +2044,30 @@ function setupEvents() {
   randomButton.addEventListener("click", () => {
     randomizeCamera(false);
   });
+  bindModeButton(inspectButton, VIEW_MODES.INSPECT);
+  bindModeButton(earthViewButton, VIEW_MODES.FROM_BODY);
   menuButton.addEventListener("click", () => {
     setMenuOpen(!menuOpen);
   });
   document.addEventListener("click", handleOutsideMenuClick);
   document.addEventListener("keydown", handleKeydown);
+}
+
+function bindModeButton(button, mode) {
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setViewMode(mode);
+  });
+
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (event.detail === 0) {
+      setViewMode(mode);
+    }
+  });
 }
 
 function randomizeCamera(immediate) {
@@ -2044,17 +2076,19 @@ function randomizeCamera(immediate) {
 }
 
 function moveCameraToBody(viewpointBody, immediate = false) {
-  const nextPosition = getCameraPositionFromBody(viewpointBody);
+  const nextFrame = getCameraFrameForBody(viewpointBody, activeViewMode);
 
-  updateViewpointLabel(viewpointBody.label || viewpointBody.name);
+  updateViewpointLabel(viewpointBody);
   updateHud(viewpointBody);
   currentHudBody = viewpointBody;
   lastHudRefreshAt = performance.now();
   currentViewpointName = viewpointBody.name;
+  applyControlLimits(viewpointBody);
 
   if (immediate) {
-    camera.position.copy(nextPosition);
-    controls.target.copy(EARTH_POSITION);
+    camera.position.copy(nextFrame.position);
+    controls.target.copy(nextFrame.target);
+    applyCameraFov(nextFrame.fov);
     controls.update();
     setMenuOpen(false);
     return;
@@ -2065,15 +2099,19 @@ function moveCameraToBody(viewpointBody, immediate = false) {
   cameraTransition = {
     startTime: performance.now(),
     from: camera.position.clone(),
-    to: nextPosition
+    to: nextFrame.position,
+    fromTarget: controls.target.clone(),
+    toTarget: nextFrame.target,
+    fromFov: camera.fov,
+    toFov: nextFrame.fov
   };
   setMenuOpen(false);
 }
 
 function pickRandomViewpointBody() {
-  const eligibleBodies = viewpointBodies.filter(
-    (body) => body.viewpointEligible !== false
-  );
+  const eligibleBodies = activeViewMode === VIEW_MODES.FROM_BODY
+    ? viewpointBodies.filter((body) => body.viewpointEligible !== false)
+    : viewpointBodies;
   const bodyCandidates = eligibleBodies.length > 0 ? eligibleBodies : viewpointBodies;
   const availableBodies = bodyCandidates.filter(
     (body) => body.name !== currentViewpointName
@@ -2084,30 +2122,128 @@ function pickRandomViewpointBody() {
   return selectedBody;
 }
 
+function getCameraFrameForBody(body, mode) {
+  if (mode === VIEW_MODES.FROM_BODY) {
+    return {
+      position: getCameraPositionFromBody(body),
+      target: EARTH_POSITION.clone(),
+      fov: CAMERA_FOV_BY_MODE[VIEW_MODES.FROM_BODY]
+    };
+  }
+
+  return {
+    position: getInspectCameraPositionForBody(body),
+    target: body.position.clone(),
+    fov: CAMERA_FOV_BY_MODE[VIEW_MODES.INSPECT]
+  };
+}
+
 function getCameraPositionFromBody(body) {
-  const toEarth = EARTH_POSITION.clone().sub(body.position).normalize();
-  const tangent = new THREE.Vector3().crossVectors(
+  let toEarth = EARTH_POSITION.clone().sub(body.position);
+
+  if (toEarth.lengthSq() < 0.001) {
+    toEarth = new THREE.Vector3(0, 0.28, 1);
+  }
+
+  toEarth.normalize();
+
+  let tangent = new THREE.Vector3().crossVectors(
     toEarth,
-    Math.abs(toEarth.y) > 0.94
-      ? new THREE.Vector3(1, 0, 0)
-      : new THREE.Vector3(0, 1, 0)
+    new THREE.Vector3(0, 1, 0)
   );
+  if (tangent.lengthSq() < 0.001) {
+    tangent = new THREE.Vector3(1, 0, 0);
+  }
   tangent.normalize();
 
   const localUp = new THREE.Vector3().crossVectors(tangent, toEarth).normalize();
-  const offset = toEarth.multiplyScalar(body.radius * 1.45);
-  const sideways = tangent.multiplyScalar(
-    THREE.MathUtils.randFloatSpread(body.radius * 0.5)
-  );
-  const vertical = localUp.multiplyScalar(
-    THREE.MathUtils.randFloat(-body.radius * 0.12, body.radius * 0.32)
-  );
+  const surfaceNormal = toEarth.clone()
+    .multiplyScalar(Math.cos(SURFACE_VIEW_TILT_RAD))
+    .add(localUp.clone().multiplyScalar(Math.sin(SURFACE_VIEW_TILT_RAD)))
+    .normalize();
+  const eyeHeight = Math.max(0.08, body.radius * 0.06);
 
-  return body.position.clone().add(offset).add(sideways).add(vertical);
+  return body.position.clone()
+    .add(surfaceNormal.multiplyScalar(body.radius + eyeHeight))
+    .add(tangent.multiplyScalar(body.radius * 0.035));
 }
 
-function updateViewpointLabel(name) {
-  viewpointLabel.textContent = `視角來源：${name}`;
+function getInspectCameraPositionForBody(body) {
+  const target = body.position.clone();
+  let sunward = SUN_POSITION.clone().sub(target);
+
+  if (sunward.lengthSq() < 0.001) {
+    sunward = camera.position.clone().sub(target);
+  }
+
+  sunward.normalize();
+
+  let tangent = new THREE.Vector3().crossVectors(sunward, new THREE.Vector3(0, 1, 0));
+  if (tangent.lengthSq() < 0.001) {
+    tangent = new THREE.Vector3(1, 0, 0);
+  }
+  tangent.normalize();
+
+  const localUp = new THREE.Vector3().crossVectors(tangent, sunward).normalize();
+  const ringBoost = body.ring ? 2.1 : 1;
+  const distance = Math.max(body.radius * 4.9 * ringBoost, 5.5);
+  const side = tangent.multiplyScalar(body.radius * 0.38);
+  const lift = localUp.multiplyScalar(body.radius * 0.34);
+
+  return target.clone()
+    .add(sunward.multiplyScalar(distance))
+    .add(side)
+    .add(lift);
+}
+
+function applyControlLimits(body) {
+  if (!controls) {
+    return;
+  }
+
+  if (activeViewMode === VIEW_MODES.INSPECT) {
+    const ringBoost = body.ring ? 2.2 : 1;
+    controls.minDistance = Math.max(body.radius * 1.35 * ringBoost, 1.8);
+    controls.maxDistance = Math.max(body.radius * 18 * ringBoost, 42);
+    return;
+  }
+
+  controls.minDistance = 3.4;
+  controls.maxDistance = 600;
+}
+
+function updateViewpointLabel(body) {
+  const name = body.label || body.name;
+  viewpointLabel.textContent = activeViewMode === VIEW_MODES.INSPECT
+    ? `正在看：${name}`
+    : `從 ${name} 看地球`;
+}
+
+function setViewMode(nextMode) {
+  const modeChanged = activeViewMode !== nextMode;
+
+  activeViewMode = nextMode;
+  updateViewModeButtons();
+
+  if (currentHudBody) {
+    moveCameraToBody(currentHudBody, false);
+    return;
+  }
+
+  if (!modeChanged) {
+    triggerTransitionPulse();
+    return;
+  }
+
+  randomizeCamera(false);
+}
+
+function updateViewModeButtons() {
+  const inspectActive = activeViewMode === VIEW_MODES.INSPECT;
+  inspectButton.classList.toggle("is-active", inspectActive);
+  earthViewButton.classList.toggle("is-active", !inspectActive);
+  inspectButton.setAttribute("aria-pressed", String(inspectActive));
+  earthViewButton.setAttribute("aria-pressed", String(!inspectActive));
 }
 
 function getHudBodyTitle(body) {
@@ -2123,9 +2259,12 @@ function getHudBodyTitle(body) {
 function updateHud(body) {
   const info = getBodyInfo(body.name);
   const hudTitle = getHudBodyTitle(body);
+  const modeLabel = activeViewMode === VIEW_MODES.INSPECT
+    ? "近距離觀看"
+    : "從這裡回望地球";
 
   hudLabel.textContent = hudTitle;
-  hudDesc.textContent = `${info.type} · ${info.summary}`;
+  hudDesc.textContent = `${modeLabel} · ${info.type} · ${info.summary}`;
   hudInfo.style.display = "";
   hudComposition.textContent = info.composition;
   hudGravity.textContent = info.gravity;
@@ -2243,10 +2382,10 @@ function buildBodyMeta(body) {
   }
 
   if (body.viewpointEligible === false) {
-    return "僅場景展示";
+    return "可觀看星球";
   }
 
-  return "可直接跳轉";
+  return "可觀看或回望地球";
 }
 
 function setMenuOpen(nextState) {
@@ -2291,11 +2430,29 @@ function updateCameraTransition(now) {
     cameraTransition.to,
     easedProgress
   );
-  controls.target.copy(EARTH_POSITION);
+  controls.target.lerpVectors(
+    cameraTransition.fromTarget,
+    cameraTransition.toTarget,
+    easedProgress
+  );
+  applyCameraFov(THREE.MathUtils.lerp(
+    cameraTransition.fromFov,
+    cameraTransition.toFov,
+    easedProgress
+  ));
 
   if (progress >= 1) {
     cameraTransition = null;
   }
+}
+
+function applyCameraFov(fov) {
+  if (!Number.isFinite(fov) || camera.fov === fov) {
+    return;
+  }
+
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
 }
 
 function cancelCameraTransition() {

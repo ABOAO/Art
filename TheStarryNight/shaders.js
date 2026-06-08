@@ -123,32 +123,34 @@ float starMask(vec2 uv, vec2 center, float radius, float seed, float aspX){
   return halo * (0.35 + 0.65 * broken) + core * 1.25;
 }
 
+// Star map traced from the canvas: a loose arc across the upper sky, with
+// Venus (the morning star, i==0) burning largest to the right of centre.
 vec2 starPos(int i){
-  if(i == 0) return vec2(0.105, 0.830);
-  if(i == 1) return vec2(0.230, 0.770);
-  if(i == 2) return vec2(0.365, 0.835);
-  if(i == 3) return vec2(0.465, 0.765);
-  if(i == 4) return vec2(0.585, 0.790);
-  if(i == 5) return vec2(0.680, 0.595);
-  if(i == 6) return vec2(0.115, 0.435);
-  if(i == 7) return vec2(0.235, 0.425);
-  if(i == 8) return vec2(0.365, 0.365);
-  if(i == 9) return vec2(0.160, 0.635);
-  return vec2(0.520, 0.675);
+  if(i == 0) return vec2(0.720, 0.560);  // Venus / morning star
+  if(i == 1) return vec2(0.092, 0.820);  // far upper-left
+  if(i == 2) return vec2(0.205, 0.730);
+  if(i == 3) return vec2(0.300, 0.815);
+  if(i == 4) return vec2(0.150, 0.585);
+  if(i == 5) return vec2(0.395, 0.700);
+  if(i == 6) return vec2(0.470, 0.800);
+  if(i == 7) return vec2(0.610, 0.730);
+  if(i == 8) return vec2(0.660, 0.470);
+  if(i == 9) return vec2(0.250, 0.640);
+  return vec2(0.555, 0.640);
 }
 
 float starSize(int i){
-  if(i == 0) return 0.052;
-  if(i == 1) return 0.040;
-  if(i == 2) return 0.057;
-  if(i == 3) return 0.036;
-  if(i == 4) return 0.064;
+  if(i == 0) return 0.075;  // Venus dominates
+  if(i == 1) return 0.046;
+  if(i == 2) return 0.040;
+  if(i == 3) return 0.052;
+  if(i == 4) return 0.036;
   if(i == 5) return 0.044;
-  if(i == 6) return 0.033;
-  if(i == 7) return 0.037;
-  if(i == 8) return 0.048;
-  if(i == 9) return 0.040;
-  return 0.030;
+  if(i == 6) return 0.050;
+  if(i == 7) return 0.042;
+  if(i == 8) return 0.038;
+  if(i == 9) return 0.039;
+  return 0.034;
 }
 
 float cloudSketch(vec2 uv, vec2 center, float scale, float aspX){
@@ -215,21 +217,32 @@ void main(){
   float micro  = vnoise(vec2(along * 22.0, across * 6.5));
   float v = clamp(base + uBrush * 0.17 * bands, 0.0, 1.0);
 
-  // ---- Starry Night composition: central spiral, lower spiral, streams ----
-  float centralSwirl = starrySpiral(uv, vec2(0.505, 0.565), 0.315, 3.25, t * 0.75, asp.x);
-  float centralInk   = starryDarkSpiral(uv, vec2(0.505, 0.565), 0.325, 3.15, t * 0.63, asp.x);
-  float lowerSwirl   = starrySpiral(uv, vec2(0.640, 0.382), 0.150, 3.55, -t * 0.95, asp.x);
+  // ---- Starry Night composition: the iconic interlocking double swirl ----
+  // Two counter-rotating spirals roll across the upper-center of the sky like a
+  // breaking wave, exactly as in Van Gogh's canvas; a smaller eddy trails left.
+  float swirlA = starrySpiral(uv, vec2(0.430, 0.660), 0.210,  3.05,  t * 0.75, asp.x);
+  float swirlB = starrySpiral(uv, vec2(0.585, 0.612), 0.165, -3.45, -t * 0.88, asp.x);
+  float swirlL = starrySpiral(uv, vec2(0.250, 0.585), 0.110,  3.60, -t * 0.95, asp.x);
+  float centralSwirl = clamp(max(max(swirlA, swirlB), swirlL * 0.85), 0.0, 1.0);
+  float centralInk   = clamp(max(
+        starryDarkSpiral(uv, vec2(0.430, 0.660), 0.215,  2.95,  t * 0.60, asp.x),
+        starryDarkSpiral(uv, vec2(0.585, 0.612), 0.170, -3.35, -t * 0.70, asp.x)), 0.0, 1.0);
+  float lowerSwirl   = swirlL;
   float stream       = streamBand(uv);
-  float flowLight    = clamp(centralSwirl * 0.88 + lowerSwirl * 0.55 + stream * 0.72, 0.0, 1.0);
+  float flowLight    = clamp(centralSwirl * 0.92 + lowerSwirl * 0.40 + stream * 0.70, 0.0, 1.0);
   v = clamp(v + flowLight * 0.34, 0.0, 1.0);
 
-  // ---- fixed, painted stars and moon like the reference composition ----
-  vec2 moonD = (uv - vec2(0.835, 0.780)) * vec2(asp.x, 1.0);
+  // ---- crescent moon in the upper-right, wrapped in concentric haloes ----
+  vec2 moonD = (uv - vec2(0.840, 0.790)) * vec2(asp.x, 1.0);
   float mr = length(moonD);
   float ma = atan(moonD.y, moonD.x);
-  float moonHalo = smoothstep(0.245, 0.0, mr);
-  float moonCore = smoothstep(0.086, 0.0, mr);
-  float moonStroke = moonHalo * smoothstep(0.18, 0.94, 0.5 + 0.5 * sin(mr * 92.0 - ma * 5.2 + t));
+  float moonHalo = smoothstep(0.255, 0.0, mr);
+  // crescent = bright disc minus an offset disc, opening toward lower-left
+  float moonDisc = smoothstep(0.090, 0.074, mr);
+  float moonBite = smoothstep(0.082, 0.066, length(moonD - vec2(0.034, 0.026)));
+  float moonCore = clamp(moonDisc - moonBite, 0.0, 1.0);
+  // concentric painted rings radiating out from the moon
+  float moonStroke = moonHalo * smoothstep(0.20, 0.94, 0.5 + 0.5 * sin(mr * 78.0 - ma * 4.0 + t * 0.6));
 
   vec3 starCol = vec3(0.0);
   float starRelief = 0.0;
@@ -345,7 +358,9 @@ void main(){
   vec3 paleStroke = vec3(0.66, 0.78, 0.88);
   vec3 greenStroke = vec3(0.58, 0.66, 0.42);
   vec3 deepInk = vec3(0.012, 0.025, 0.100);
-  sky = mix(sky, paleStroke, flowLight * (0.38 + 0.20 * uBrush));
+  sky = mix(sky, paleStroke, flowLight * (0.46 + 0.22 * uBrush));
+  // cream highlights ride the crests of the central vortex, as in the canvas
+  sky += vec3(0.95, 0.90, 0.62) * centralSwirl * 0.10 * (0.6 + 0.4 * breath);
   sky = mix(sky, greenStroke, stream * 0.18 * (0.4 + uWarmth));
   sky = mix(sky, deepInk, centralInk * 0.32);
 

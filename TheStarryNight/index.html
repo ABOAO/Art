@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Starry Night</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: rgba(233, 240, 255, 0.95);
+        --ink-soft: rgba(206, 222, 245, 0.66);
+        --gold: #f0cf6b;
+        --glass-border: rgba(180, 205, 255, 0.16);
+        --glass-fill: rgba(8, 14, 34, 0.46);
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #03060f;
+        font-family: "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #scene {
+        position: fixed;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        cursor: crosshair;
+        touch-action: none;
+      }
+
+      #mountainImage {
+        position: fixed;
+        left: 50%;
+        bottom: clamp(-150px, -11vw, -70px);
+        z-index: 3;
+        display: block;
+        width: min(78vw, 820px);
+        max-height: 78vh;
+        object-fit: contain;
+        pointer-events: none;
+        user-select: none;
+        opacity: 0;
+        transform: translateX(-50%) scale(var(--mountain-scale, 1));
+        transform-origin: 50% 100%;
+        mix-blend-mode: screen;
+        filter: saturate(1.16) contrast(1.08) brightness(1.03)
+          drop-shadow(0 20px 34px rgba(0, 0, 0, 0.46));
+        transition: opacity 0.3s ease;
+      }
+
+      #mountainImage.is-loaded { opacity: var(--mountain-opacity, 0.96); }
+      #mountainImage.is-hidden { opacity: 0; }
+
+      #cloudLayer {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        pointer-events: none;
+        opacity: 0;
+        transform: scale(var(--mountain-scale, 1));
+        transform-origin: 50% 74%;
+        transition: opacity 0.3s ease;
+      }
+
+      #cloudLayer.is-loaded { opacity: var(--cloud-opacity, 0.86); }
+      #cloudLayer.is-hidden { opacity: 0; }
+
+      .cloud {
+        position: absolute;
+        display: block;
+        overflow: hidden;
+        width: var(--w);
+        height: var(--h);
+        left: var(--left);
+        top: var(--top);
+        border-radius: 999px;
+        mix-blend-mode: screen;
+        opacity: var(--alpha, 0.9);
+        filter: saturate(0.45) contrast(1.18) brightness(1.12)
+          drop-shadow(0 7px 13px rgba(0, 0, 0, 0.24));
+        -webkit-mask-image: radial-gradient(ellipse at center, #000 48%, rgba(0, 0, 0, 0.72) 63%, transparent 82%);
+        mask-image: radial-gradient(ellipse at center, #000 48%, rgba(0, 0, 0, 0.72) 63%, transparent 82%);
+        animation: cloud-drift var(--duration, 26s) ease-in-out var(--delay, 0s) infinite alternate;
+        will-change: transform;
+      }
+
+      .cloud img {
+        position: absolute;
+        left: var(--img-x);
+        top: var(--img-y);
+        width: var(--sheet-w);
+        height: auto;
+        max-width: none;
+        user-select: none;
+        pointer-events: none;
+      }
+
+      .cloud.is-soft {
+        opacity: var(--alpha, 0.72);
+        filter: saturate(0.35) contrast(1.08) brightness(1.05)
+          drop-shadow(0 8px 14px rgba(0, 0, 0, 0.18));
+      }
+
+      @keyframes cloud-drift {
+        0% {
+          transform: translate3d(var(--from-x, 0), var(--from-y, 0), 0)
+            scale(var(--cloud-scale, 1));
+        }
+        52% {
+          transform: translate3d(var(--mid-x, 28px), var(--mid-y, -10px), 0)
+            scale(var(--cloud-scale, 1));
+        }
+        100% {
+          transform: translate3d(var(--to-x, -18px), var(--to-y, 12px), 0)
+            scale(var(--cloud-scale, 1));
+        }
+      }
+
+      #webglFallback {
+        position: fixed;
+        top: 38px;
+        right: 38px;
+        z-index: 6;
+        max-width: min(360px, calc(100vw - 76px));
+        padding: 12px 14px;
+        border: 1px solid var(--glass-border);
+        border-radius: 12px;
+        background: rgba(6, 10, 26, 0.68);
+        color: var(--ink);
+        font-size: 0.88rem;
+        line-height: 1.45;
+      }
+
+      /* ---------------- control panel ---------------- */
+      #panel {
+        position: fixed;
+        top: 22px;
+        left: 22px;
+        z-index: 5;
+        width: 268px;
+        max-width: calc(100vw - 44px);
+        padding: 16px 16px 18px;
+        border: 1px solid var(--glass-border);
+        border-radius: 20px;
+        background: var(--glass-fill);
+        backdrop-filter: blur(20px) saturate(1.2);
+        -webkit-backdrop-filter: blur(20px) saturate(1.2);
+        box-shadow: 0 26px 60px rgba(0, 0, 0, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        transition: max-height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        overflow: hidden;
+        max-height: 640px;
+      }
+
+      #panel.is-collapsed { max-height: 60px; }
+
+      .panel-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .panel-title {
+        margin: 0;
+        font-size: 1.02rem;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        color: var(--ink);
+      }
+      .panel-title b { color: var(--gold); font-weight: 600; }
+
+      .panel-sub {
+        margin: 3px 0 0;
+        font-size: 0.72rem;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+
+      #panelToggle > span {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--glass-border);
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      #panelToggle > span svg { width: 13px; height: 13px; transition: transform 0.4s cubic-bezier(0.22,1,0.36,1); }
+      #panel.is-collapsed #panelToggle > span svg { transform: rotate(180deg); }
+
+      #panelBody {
+        margin-top: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+      }
+
+      .ctl-row { display: flex; flex-direction: column; gap: 7px; }
+
+      .ctl-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .ctl-label { font-size: 0.86rem; color: var(--ink); }
+      .ctl-val {
+        font-size: 0.74rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--gold);
+        letter-spacing: 0.02em;
+      }
+
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(240,207,107,0.55), rgba(120,160,230,0.35));
+        outline: none;
+        cursor: pointer;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #fff, #f0cf6b 60%, #c79a2e);
+        border: 1px solid rgba(0, 0, 0, 0.25);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 15px;
+        height: 15px;
+        border: 1px solid rgba(0, 0, 0, 0.25);
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #fff, #f0cf6b 60%, #c79a2e);
+      }
+
+      #pauseBtn {
+        margin-top: 16px;
+        width: 100%;
+        padding: 10px 0;
+        border: 1px solid var(--glass-border);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--ink);
+        font: inherit;
+        font-size: 0.85rem;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.2s ease, transform 0.15s ease;
+      }
+      #pauseBtn:hover { background: rgba(255, 255, 255, 0.1); }
+      #pauseBtn:active { transform: scale(0.98); }
+      #pauseBtn.is-paused { color: var(--gold); border-color: rgba(240,207,107,0.4); }
+
+      .hint {
+        position: fixed;
+        bottom: 22px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 4;
+        padding: 9px 16px;
+        border: 1px solid var(--glass-border);
+        border-radius: 999px;
+        background: rgba(6, 10, 26, 0.4);
+        backdrop-filter: blur(12px);
+        color: var(--ink-soft);
+        font-size: 0.8rem;
+        letter-spacing: 0.04em;
+        pointer-events: none;
+        transition: opacity 0.8s ease 2.4s;
+      }
+      .hint.is-gone { opacity: 0; }
+
+      @media (max-width: 600px) {
+        #panel { top: 14px; left: 14px; width: 240px; }
+        #mountainImage {
+          bottom: clamp(-120px, -18vw, -54px);
+          width: min(118vw, 620px);
+          max-height: 72vh;
+        }
+        #cloudLayer { transform-origin: 50% 80%; }
+        .cloud { --cloud-scale: 0.78; }
+        #webglFallback {
+          top: auto;
+          right: 14px;
+          bottom: 56px;
+          max-width: calc(100vw - 28px);
+        }
+        .hint { font-size: 0.74rem; bottom: 14px; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="梵谷星夜風格的旋渦夜空,中間有手繪藍色圖片山"></canvas>
+    <div id="cloudLayer" aria-hidden="true">
+      <span
+        class="cloud is-soft"
+        style="--w: 200px; --h: 68px; --left: calc(50% - min(44vw, 470px)); --top: clamp(310px, 38vh, 430px); --sheet-w: 620px; --img-x: -33px; --img-y: -133px; --from-x: -10px; --from-y: 8px; --mid-x: 38px; --mid-y: -12px; --to-x: -22px; --to-y: -4px; --duration: 31s; --delay: -7s; --alpha: 0.75;"
+      >
+        <img src="assets/雲.png" alt="" decoding="async" />
+      </span>
+      <span
+        class="cloud"
+        style="--w: 222px; --h: 70px; --left: calc(50% + min(22vw, 245px)); --top: clamp(345px, 42vh, 500px); --sheet-w: 680px; --img-x: -432px; --img-y: -211px; --from-x: 18px; --from-y: -8px; --mid-x: -34px; --mid-y: 10px; --to-x: 26px; --to-y: 15px; --duration: 28s; --delay: -15s; --alpha: 0.86;"
+      >
+        <img src="assets/雲.png" alt="" decoding="async" />
+      </span>
+      <span
+        class="cloud"
+        style="--w: 236px; --h: 77px; --left: calc(50% - min(47vw, 510px)); --top: clamp(475px, 55vh, 640px); --sheet-w: 720px; --img-x: -84px; --img-y: -341px; --from-x: -26px; --from-y: 4px; --mid-x: 24px; --mid-y: -14px; --to-x: -10px; --to-y: 13px; --duration: 35s; --delay: -4s; --alpha: 0.82;"
+      >
+        <img src="assets/雲.png" alt="" decoding="async" />
+      </span>
+      <span
+        class="cloud is-soft"
+        style="--w: 191px; --h: 61px; --left: calc(50% + min(32vw, 350px)); --top: clamp(520px, 62vh, 700px); --sheet-w: 630px; --img-x: -415px; --img-y: -415px; --from-x: 14px; --from-y: 12px; --mid-x: -28px; --mid-y: -9px; --to-x: 22px; --to-y: 3px; --duration: 33s; --delay: -20s; --alpha: 0.72;"
+      >
+        <img src="assets/雲.png" alt="" decoding="async" />
+      </span>
+      <span
+        class="cloud"
+        style="--w: 90px; --h: 37px; --left: calc(50% - 45px); --top: clamp(230px, 30vh, 330px); --sheet-w: 510px; --img-x: -204px; --img-y: -89px; --from-x: -8px; --from-y: -6px; --mid-x: 22px; --mid-y: 8px; --to-x: -16px; --to-y: 4px; --duration: 25s; --delay: -11s; --alpha: 0.8;"
+      >
+        <img src="assets/雲.png" alt="" decoding="async" />
+      </span>
+    </div>
+    <img id="mountainImage" src="assets/mountain.png" alt="" aria-hidden="true" decoding="async" />
+
+    <section id="panel" aria-label="控制面板">
+      <div class="panel-top" id="panelToggle" role="button" tabindex="0" aria-label="收合面板">
+        <div>
+          <h1 class="panel-title">The <b>Starry Night</b></h1>
+          <p class="panel-sub">Van Gogh · mountain clouds</p>
+        </div>
+        <span aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+      </div>
+      <div id="panelBody"></div>
+      <button id="pauseBtn" type="button">⏸ 暫停</button>
+    </section>
+
+    <div class="hint" id="hint">移動滑鼠攪動星空 · 拖曳滑桿即時調整</div>
+
+    <script src="shaders.js"></script>
+    <script src="starry.js"></script>
+    <script src="controls.js"></script>
+    <script>
+      setTimeout(function () {
+        var h = document.getElementById("hint");
+        if (h) h.classList.add("is-gone");
+      }, 100);
+    </script>
+  </body>
+</html>

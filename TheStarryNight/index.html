@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>The Starry Night</title>
+    <title>The Starry Night · 3D</title>
     <style>
       :root {
         color-scheme: dark;
@@ -21,7 +21,8 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #03060f;
+        background:
+          radial-gradient(120% 120% at 50% 30%, #0a1022 0%, #05070f 60%, #03040a 100%);
         font-family: "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
@@ -33,97 +34,10 @@
         width: 100%;
         height: 100%;
         z-index: 0;
-        cursor: crosshair;
+        cursor: grab;
         touch-action: none;
       }
-
-      #mountainImage {
-        position: fixed;
-        left: 50%;
-        bottom: clamp(-150px, -11vw, -70px);
-        z-index: 3;
-        display: block;
-        width: min(78vw, 820px);
-        max-height: 78vh;
-        object-fit: contain;
-        pointer-events: none;
-        user-select: none;
-        opacity: 0;
-        transform: translateX(-50%) scale(var(--mountain-scale, 1));
-        transform-origin: 50% 100%;
-        mix-blend-mode: screen;
-        filter: saturate(1.16) contrast(1.08) brightness(1.03)
-          drop-shadow(0 20px 34px rgba(0, 0, 0, 0.46));
-        transition: opacity 0.3s ease;
-      }
-
-      #mountainImage.is-loaded { opacity: var(--mountain-opacity, 0.96); }
-      #mountainImage.is-hidden { opacity: 0; }
-
-      #cloudLayer {
-        position: fixed;
-        inset: 0;
-        z-index: 2;
-        pointer-events: none;
-        opacity: 0;
-        transform: scale(var(--mountain-scale, 1));
-        transform-origin: 50% 74%;
-        transition: opacity 0.3s ease;
-      }
-
-      #cloudLayer.is-loaded { opacity: var(--cloud-opacity, 0.86); }
-      #cloudLayer.is-hidden { opacity: 0; }
-
-      .cloud {
-        position: absolute;
-        display: block;
-        overflow: hidden;
-        width: var(--w);
-        height: var(--h);
-        left: var(--left);
-        top: var(--top);
-        border-radius: 999px;
-        mix-blend-mode: screen;
-        opacity: var(--alpha, 0.9);
-        filter: saturate(0.45) contrast(1.18) brightness(1.12)
-          drop-shadow(0 7px 13px rgba(0, 0, 0, 0.24));
-        -webkit-mask-image: radial-gradient(ellipse at center, #000 48%, rgba(0, 0, 0, 0.72) 63%, transparent 82%);
-        mask-image: radial-gradient(ellipse at center, #000 48%, rgba(0, 0, 0, 0.72) 63%, transparent 82%);
-        animation: cloud-drift var(--duration, 26s) ease-in-out var(--delay, 0s) infinite alternate;
-        will-change: transform;
-      }
-
-      .cloud img {
-        position: absolute;
-        left: var(--img-x);
-        top: var(--img-y);
-        width: var(--sheet-w);
-        height: auto;
-        max-width: none;
-        user-select: none;
-        pointer-events: none;
-      }
-
-      .cloud.is-soft {
-        opacity: var(--alpha, 0.72);
-        filter: saturate(0.35) contrast(1.08) brightness(1.05)
-          drop-shadow(0 8px 14px rgba(0, 0, 0, 0.18));
-      }
-
-      @keyframes cloud-drift {
-        0% {
-          transform: translate3d(var(--from-x, 0), var(--from-y, 0), 0)
-            scale(var(--cloud-scale, 1));
-        }
-        52% {
-          transform: translate3d(var(--mid-x, 28px), var(--mid-y, -10px), 0)
-            scale(var(--cloud-scale, 1));
-        }
-        100% {
-          transform: translate3d(var(--to-x, -18px), var(--to-y, 12px), 0)
-            scale(var(--cloud-scale, 1));
-        }
-      }
+      #scene:active { cursor: grabbing; }
 
       #webglFallback {
         position: fixed;
@@ -158,7 +72,7 @@
           inset 0 1px 0 rgba(255, 255, 255, 0.08);
         transition: max-height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
         overflow: hidden;
-        max-height: 640px;
+        max-height: 600px;
       }
 
       #panel.is-collapsed { max-height: 58px; }
@@ -246,9 +160,9 @@
         background: radial-gradient(circle at 35% 30%, #fff, #f0cf6b 60%, #c79a2e);
       }
 
-      #pauseBtn {
-        margin-top: 16px;
-        width: 100%;
+      .panel-btns { display: flex; gap: 10px; margin-top: 16px; }
+      .panel-btn {
+        flex: 1;
         padding: 10px 0;
         border: 1px solid var(--glass-border);
         border-radius: 12px;
@@ -260,9 +174,9 @@
         cursor: pointer;
         transition: background 0.2s ease, transform 0.15s ease;
       }
-      #pauseBtn:hover { background: rgba(255, 255, 255, 0.1); }
-      #pauseBtn:active { transform: scale(0.98); }
-      #pauseBtn.is-paused { color: var(--gold); border-color: rgba(240,207,107,0.4); }
+      .panel-btn:hover { background: rgba(255, 255, 255, 0.1); }
+      .panel-btn:active { transform: scale(0.98); }
+      #pauseBtn.is-paused { color: var(--gold); border-color: rgba(240, 207, 107, 0.4); }
 
       .hint {
         position: fixed;
@@ -279,19 +193,12 @@
         font-size: 0.8rem;
         letter-spacing: 0.04em;
         pointer-events: none;
-        transition: opacity 0.8s ease 2.4s;
+        transition: opacity 0.8s ease 3.6s;
       }
       .hint.is-gone { opacity: 0; }
 
       @media (max-width: 600px) {
         #panel { top: 14px; left: 14px; width: 240px; }
-        #mountainImage {
-          bottom: clamp(-120px, -18vw, -54px);
-          width: min(118vw, 620px);
-          max-height: 72vh;
-        }
-        #cloudLayer { transform-origin: 50% 80%; }
-        .cloud { --cloud-scale: 0.78; }
         #webglFallback {
           top: auto;
           right: 14px;
@@ -303,44 +210,11 @@
     </style>
   </head>
   <body>
-    <canvas id="scene" aria-label="梵谷星夜風格的旋渦夜空,中間有手繪藍色圖片山"></canvas>
-    <div id="cloudLayer" aria-hidden="true">
-      <span
-        class="cloud is-soft"
-        style="--w: 200px; --h: 68px; --left: calc(50% - min(24.3vw, 255px)); --top: clamp(300px, 58.5vh, 470px); --sheet-w: 620px; --img-x: -33px; --img-y: -133px; --from-x: -10px; --from-y: 8px; --mid-x: 38px; --mid-y: -12px; --to-x: -22px; --to-y: -4px; --duration: 31s; --delay: -7s; --alpha: 0.75;"
-      >
-        <img src="assets/cloud.png" alt="" decoding="async" />
-      </span>
-      <span
-        class="cloud"
-        style="--w: 222px; --h: 70px; --left: calc(50% - min(1.25vw, 16px)); --top: clamp(180px, 35.4vh, 310px); --sheet-w: 680px; --img-x: -432px; --img-y: -211px; --from-x: 18px; --from-y: -8px; --mid-x: -34px; --mid-y: 10px; --to-x: 26px; --to-y: 15px; --duration: 28s; --delay: -15s; --alpha: 0.86;"
-      >
-        <img src="assets/cloud.png" alt="" decoding="async" />
-      </span>
-      <span
-        class="cloud"
-        style="--w: 236px; --h: 77px; --left: calc(50% - min(20vw, 210px)); --top: clamp(195px, 37vh, 325px); --sheet-w: 720px; --img-x: -84px; --img-y: -341px; --from-x: -26px; --from-y: 4px; --mid-x: 24px; --mid-y: -14px; --to-x: -10px; --to-y: 13px; --duration: 35s; --delay: -4s; --alpha: 0.82;"
-      >
-        <img src="assets/cloud.png" alt="" decoding="async" />
-      </span>
-      <span
-        class="cloud is-soft"
-        style="--w: 191px; --h: 61px; --left: calc(50% + min(6.1vw, 64px)); --top: clamp(320px, 61.1vh, 500px); --sheet-w: 630px; --img-x: -415px; --img-y: -415px; --from-x: 14px; --from-y: 12px; --mid-x: -28px; --mid-y: -9px; --to-x: 22px; --to-y: 3px; --duration: 33s; --delay: -20s; --alpha: 0.72;"
-      >
-        <img src="assets/cloud.png" alt="" decoding="async" />
-      </span>
-      <span
-        class="cloud"
-        style="--w: 90px; --h: 37px; --left: calc(50% + min(13.8vw, 145px)); --top: clamp(160px, 32.2vh, 280px); --sheet-w: 510px; --img-x: -204px; --img-y: -89px; --from-x: -8px; --from-y: -6px; --mid-x: 22px; --mid-y: 8px; --to-x: -16px; --to-y: 4px; --duration: 25s; --delay: -11s; --alpha: 0.8;"
-      >
-        <img src="assets/cloud.png" alt="" decoding="async" />
-      </span>
-    </div>
-    <img id="mountainImage" src="assets/mountain.png" alt="" aria-hidden="true" decoding="async" />
+    <canvas id="scene" aria-label="梵谷《星夜》原作的立體厚塗版本,可拖曳旋轉檢視油彩浮雕"></canvas>
 
     <section id="panel" aria-label="控制面板">
       <div class="panel-top" id="panelToggle" role="button" tabindex="0" aria-label="收合面板">
-        <h1 class="panel-title">The <b>Starry Night</b></h1>
+        <h1 class="panel-title">The <b>Starry Night</b> · 3D</h1>
         <span aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none">
             <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -348,13 +222,16 @@
         </span>
       </div>
       <div id="panelBody"></div>
-      <button id="pauseBtn" type="button">⏸ 暫停</button>
+      <div class="panel-btns">
+        <button id="pauseBtn" class="panel-btn" type="button">⏸ 暫停</button>
+        <button id="resetBtn" class="panel-btn" type="button">⟲ 回到正面</button>
+      </div>
     </section>
 
-    <div class="hint" id="hint">移動滑鼠攪動星空 · 拖曳滑桿即時調整</div>
+    <div class="hint" id="hint">星空會自己流動 · 拖曳可旋轉看見立體層次</div>
 
-    <script src="shaders.js"></script>
-    <script src="starry.js"></script>
+    <script src="lib/three.min.js"></script>
+    <script src="app.js"></script>
     <script src="controls.js"></script>
     <script>
       setTimeout(function () {

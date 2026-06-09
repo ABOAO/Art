@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>360 環景 · The Starry Night</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #05070f;
+        font-family: "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #scene {
+        position: fixed;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+        touch-action: none;
+      }
+      #scene:active { cursor: grabbing; }
+
+      .hint {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 4;
+        padding: 9px 18px;
+        border: 1px solid rgba(180, 205, 255, 0.16);
+        border-radius: 999px;
+        background: rgba(6, 10, 26, 0.42);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: rgba(206, 222, 245, 0.7);
+        font-size: 0.82rem;
+        letter-spacing: 0.04em;
+        pointer-events: none;
+        transition: opacity 0.8s ease;
+      }
+      .hint.is-gone { opacity: 0; }
+
+      #gyroBtn {
+        position: fixed;
+        top: 22px;
+        right: 22px;
+        z-index: 5;
+        padding: 10px 16px;
+        border: 1px solid rgba(180, 205, 255, 0.16);
+        border-radius: 12px;
+        background: rgba(6, 10, 26, 0.55);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: rgba(233, 240, 255, 0.95);
+        font: inherit;
+        font-size: 0.85rem;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+        display: none;
+      }
+      #gyroBtn.is-on { color: #f0cf6b; border-color: rgba(240, 207, 107, 0.4); }
+
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 6;
+        display: grid;
+        place-items: center;
+        color: rgba(206, 222, 245, 0.7);
+        font-size: 0.9rem;
+        letter-spacing: 0.05em;
+        background: #05070f;
+        transition: opacity 0.6s ease;
+      }
+      #loading.is-gone { opacity: 0; pointer-events: none; }
+
+      #fallback {
+        position: fixed;
+        inset: 0;
+        z-index: 7;
+        display: none;
+        place-items: center;
+        padding: 32px;
+        text-align: center;
+        color: rgba(233, 240, 255, 0.95);
+        background: #05070f;
+        font-size: 0.95rem;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="360 度環景,可拖曳或用手機轉動身體環視整個場景"></canvas>
+
+    <button id="gyroBtn" type="button">📱 開啟陀螺儀環視</button>
+    <div class="hint" id="hint">拖曳環視四周 · 滾輪縮放視野</div>
+    <div id="loading">載入環景中…</div>
+    <div id="fallback"></div>
+
+    <script src="lib/three.min.js"></script>
+    <script>
+      (function () {
+        "use strict";
+
+        var canvas = document.getElementById("scene");
+        var loadingEl = document.getElementById("loading");
+
+        function showFallback(msg) {
+          var f = document.getElementById("fallback");
+          f.textContent = msg;
+          f.style.display = "grid";
+          loadingEl.classList.add("is-gone");
+        }
+
+        if (!window.THREE) {
+          showFallback("無法載入 Three.js（lib/three.min.js）。");
+          return;
+        }
+
+        var renderer;
+        try {
+          renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+        } catch (e) {
+          showFallback("此瀏覽器不支援 WebGL,360 環景無法啟動。");
+          return;
+        }
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+        var scene = new THREE.Scene();
+        // 相機放在球心 —— 也就是「你站的位置」
+        var camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+
+        // 一顆球,把貼圖貼在「內側」(scale.x = -1 翻面),相機在中心往外看
+        var geometry = new THREE.SphereGeometry(50, 64, 48);
+        geometry.scale(-1, 1, 1);
+
+        var material = new THREE.MeshBasicMaterial();
+        var sphere = new THREE.Mesh(geometry, material);
+        scene.add(sphere);
+
+        new THREE.TextureLoader().load(
+          "assets/TheStarryNight.png",
+          function (tex) {
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy() || 1;
+            if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+            else if ("encoding" in tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+            material.map = tex;
+            material.needsUpdate = true;
+            loadingEl.classList.add("is-gone");
+          },
+          undefined,
+          function () {
+            showFallback("找不到環景圖 assets/TheStarryNight.png。");
+          }
+        );
+
+        if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+        else if ("outputEncoding" in renderer && THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+
+        // ---- 視角:用經緯度 (lon/lat) 控制朝向 ----
+        var lon = 0, lat = 0;       // 目前朝向(度)
+        var tLon = 0, tLat = 0;     // 目標朝向(平滑追蹤用)
+        var fov = 75;
+        var dragging = false, lastX = 0, lastY = 0;
+
+        function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
+
+        canvas.addEventListener("pointerdown", function (e) {
+          dragging = true;
+          lastX = e.clientX; lastY = e.clientY;
+          if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+        window.addEventListener("pointermove", function (e) {
+          if (!dragging) return;
+          // 拖曳方向 = 場景跟著手指走,像在原地轉頭
+          tLon -= (e.clientX - lastX) * 0.13;
+          tLat += (e.clientY - lastY) * 0.13;
+          tLat = clamp(tLat, -85, 85);
+          lastX = e.clientX; lastY = e.clientY;
+        });
+        window.addEventListener("pointerup", function () { dragging = false; });
+
+        canvas.addEventListener("wheel", function (e) {
+          e.preventDefault();
+          fov = clamp(fov + e.deltaY * 0.05, 30, 100);
+          camera.fov = fov;
+          camera.updateProjectionMatrix();
+        }, { passive: false });
+
+        // ---- 手機陀螺儀(可選) ----
+        var gyroOn = false;
+        var deviceQuat = null;
+        var gyroBtn = document.getElementById("gyroBtn");
+
+        function onDeviceOrientation(e) {
+          if (e.alpha == null) return;
+          if (!deviceQuat) deviceQuat = new THREE.Quaternion();
+          var zee = new THREE.Vector3(0, 0, 1);
+          var euler = new THREE.Euler();
+          var q0 = new THREE.Quaternion();
+          var q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90° 繞 X
+          var deg = Math.PI / 180;
+          var alpha = e.alpha * deg, beta = e.beta * deg, gamma = e.gamma * deg;
+          var orient = (screen.orientation && screen.orientation.angle ? screen.orientation.angle : window.orientation || 0) * deg;
+          euler.set(beta, alpha, -gamma, "YXZ");
+          deviceQuat.setFromEuler(euler);
+          deviceQuat.multiply(q1);
+          deviceQuat.multiply(q0.setFromAxisAngle(zee, -orient));
+        }
+
+        function enableGyro() {
+          window.addEventListener("deviceorientation", onDeviceOrientation, true);
+          gyroOn = true;
+          gyroBtn.classList.add("is-on");
+          gyroBtn.textContent = "📱 陀螺儀已開啟";
+        }
+
+        if (window.DeviceOrientationEvent) {
+          gyroBtn.style.display = "block";
+          gyroBtn.addEventListener("click", function () {
+            if (gyroOn) return;
+            if (typeof DeviceOrientationEvent.requestPermission === "function") {
+              DeviceOrientationEvent.requestPermission().then(function (res) {
+                if (res === "granted") enableGyro();
+              }).catch(function () {});
+            } else {
+              enableGyro();
+            }
+          });
+        }
+
+        // ---- 算出相機朝向 ----
+        var target = new THREE.Vector3();
+        function animate() {
+          requestAnimationFrame(animate);
+
+          if (gyroOn && deviceQuat) {
+            camera.quaternion.copy(deviceQuat);
+          } else {
+            // 平滑追蹤目標朝向
+            lon += (tLon - lon) * 0.12;
+            lat += (tLat - lat) * 0.12;
+            var phi = (90 - lat) * Math.PI / 180;
+            var theta = lon * Math.PI / 180;
+            target.set(
+              Math.sin(phi) * Math.cos(theta),
+              Math.cos(phi),
+              Math.sin(phi) * Math.sin(theta)
+            );
+            camera.lookAt(target);
+          }
+
+          renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener("resize", function () {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight, false);
+        });
+
+        setTimeout(function () {
+          var h = document.getElementById("hint");
+          if (h) h.classList.add("is-gone");
+        }, 4200);
+      })();
+    </script>
+  </body>
+</html>

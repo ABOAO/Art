@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>360 環景 · The Starry Night</title>
+    <title>360 環景 · 走進名畫</title>
     <style>
       * { box-sizing: border-box; }
       html, body {
@@ -66,6 +66,109 @@
       }
       #gyroBtn.is-on { color: #f0cf6b; border-color: rgba(240, 207, 107, 0.4); }
 
+      /* ---------------- painter switcher (bottom-left) ---------------- */
+      #switcher {
+        position: fixed;
+        left: 22px;
+        bottom: 22px;
+        z-index: 5;
+        user-select: none;
+      }
+      #painterBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 11px 16px;
+        border: 1px solid rgba(180, 205, 255, 0.16);
+        border-radius: 14px;
+        background: rgba(6, 10, 26, 0.55);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        color: rgba(233, 240, 255, 0.95);
+        font: inherit;
+        font-size: 0.88rem;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+        transition: background 0.2s ease;
+      }
+      #painterBtn:hover { background: rgba(12, 18, 40, 0.7); }
+      #painterBtn .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #fff, #f0cf6b 60%, #c79a2e);
+        flex: 0 0 auto;
+      }
+      #painterBtn .chev {
+        width: 11px;
+        height: 11px;
+        opacity: 0.7;
+        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #switcher.is-open #painterBtn .chev { transform: rotate(180deg); }
+
+      #painterMenu {
+        position: absolute;
+        left: 0;
+        bottom: calc(100% + 10px);
+        min-width: 196px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 7px;
+        border: 1px solid rgba(180, 205, 255, 0.16);
+        border-radius: 14px;
+        background: rgba(8, 14, 34, 0.78);
+        backdrop-filter: blur(20px) saturate(1.2);
+        -webkit-backdrop-filter: blur(20px) saturate(1.2);
+        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+        transform-origin: bottom left;
+        pointer-events: none;
+        transition: opacity 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #switcher.is-open #painterMenu {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .painter-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: rgba(233, 240, 255, 0.9);
+        font: inherit;
+        font-size: 0.86rem;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.16s ease;
+      }
+      .painter-item:hover { background: rgba(255, 255, 255, 0.07); }
+      .painter-item.is-active { color: #f0cf6b; }
+      .painter-item .tick {
+        margin-left: auto;
+        opacity: 0;
+        font-size: 0.8rem;
+      }
+      .painter-item.is-active .tick { opacity: 1; }
+
+      #fade {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        background: #05070f;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.45s ease;
+      }
+      #fade.is-on { opacity: 1; }
+
       #loading {
         position: fixed;
         inset: 0;
@@ -93,13 +196,31 @@
         font-size: 0.95rem;
         line-height: 1.6;
       }
+
+      @media (max-width: 600px) {
+        #switcher { left: 14px; bottom: 14px; }
+        #gyroBtn { top: 14px; right: 14px; }
+      }
     </style>
   </head>
   <body>
     <canvas id="scene" aria-label="360 度環景,可拖曳或用手機轉動身體環視整個場景"></canvas>
 
     <button id="gyroBtn" type="button">📱 開啟陀螺儀環視</button>
+
+    <div id="switcher">
+      <div id="painterMenu" role="menu" aria-label="切換畫家場景"></div>
+      <button id="painterBtn" type="button" aria-haspopup="true" aria-expanded="false">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="painterName">載入中…</span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+
     <div class="hint" id="hint">拖曳環視四周 · 滾輪縮放視野</div>
+    <div id="fade"></div>
     <div id="loading">載入環景中…</div>
     <div id="fallback"></div>
 
@@ -108,8 +229,19 @@
       (function () {
         "use strict";
 
+        // ---- 場景設定 ----
+        // 三位畫家會出現在左下角切換選單;The Starry Night 是隱藏場景,
+        // 只能透過「點擊梵谷場景的畫作」這個彩蛋進入。
+        var PAINTERS = [
+          { id: "ClaudeMonet",     label: "Claude Monet",      file: "assets/ClaudeMonet.png" },
+          { id: "LeonardodaVinci", label: "Leonardo da Vinci", file: "assets/LeonardodaVinci.png" },
+          { id: "VincentvanGogh",  label: "Vincent van Gogh",  file: "assets/VincentvanGogh.png" },
+        ];
+        var STARRY = { id: "TheStarryNight", label: "The Starry Night", file: "assets/TheStarryNight.png" };
+
         var canvas = document.getElementById("scene");
         var loadingEl = document.getElementById("loading");
+        var fadeEl = document.getElementById("fade");
 
         function showFallback(msg) {
           var f = document.getElementById("fallback");
@@ -132,6 +264,8 @@
         }
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(window.innerWidth, window.innerHeight, false);
+        if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+        else if ("outputEncoding" in renderer && THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
 
         var scene = new THREE.Scene();
         // 相機放在球心 —— 也就是「你站的位置」
@@ -140,43 +274,100 @@
         // 一顆球,把貼圖貼在「內側」(scale.x = -1 翻面),相機在中心往外看
         var geometry = new THREE.SphereGeometry(50, 64, 48);
         geometry.scale(-1, 1, 1);
-
         var material = new THREE.MeshBasicMaterial();
-        var sphere = new THREE.Mesh(geometry, material);
-        scene.add(sphere);
+        scene.add(new THREE.Mesh(geometry, material));
 
-        new THREE.TextureLoader().load(
-          "assets/TheStarryNight.png",
-          function (tex) {
-            tex.minFilter = THREE.LinearFilter;
-            tex.magFilter = THREE.LinearFilter;
-            tex.anisotropy = renderer.capabilities.getMaxAnisotropy() || 1;
-            if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-            else if ("encoding" in tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
-            material.map = tex;
+        // ---- 貼圖載入 + 快取 ----
+        var loader = new THREE.TextureLoader();
+        var texCache = {};
+        function loadTexture(file, cb) {
+          if (texCache[file]) { cb(texCache[file]); return; }
+          loader.load(
+            file,
+            function (tex) {
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+              tex.anisotropy = renderer.capabilities.getMaxAnisotropy() || 1;
+              if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+              else if ("encoding" in tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+              texCache[file] = tex;
+              cb(tex);
+            },
+            undefined,
+            function () { showFallback("找不到環景圖 " + file + "。"); }
+          );
+        }
+
+        // ---- 場景切換(淡出 → 換圖 → 淡入) ----
+        var current = null;
+        function loadScene(sc) {
+          current = sc;
+          updateSwitcherUI();
+          fadeEl.classList.add("is-on");
+          var ready = null, coverDone = false;
+          function tryApply() {
+            if (!ready || !coverDone) return;
+            material.map = ready;
             material.needsUpdate = true;
             loadingEl.classList.add("is-gone");
-          },
-          undefined,
-          function () {
-            showFallback("找不到環景圖 assets/TheStarryNight.png。");
+            fadeEl.classList.remove("is-on");
           }
-        );
+          loadTexture(sc.file, function (tex) { ready = tex; tryApply(); });
+          setTimeout(function () { coverDone = true; tryApply(); }, 300);
+        }
 
-        if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
-        else if ("outputEncoding" in renderer && THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+        // ---- 左下角畫家切換選單 ----
+        var switcher = document.getElementById("switcher");
+        var painterBtn = document.getElementById("painterBtn");
+        var painterMenu = document.getElementById("painterMenu");
+        var painterName = document.getElementById("painterName");
+
+        PAINTERS.forEach(function (p) {
+          var item = document.createElement("button");
+          item.type = "button";
+          item.className = "painter-item";
+          item.dataset.id = p.id;
+          item.setAttribute("role", "menuitem");
+          item.innerHTML = '<span>' + p.label + '</span><span class="tick">✓</span>';
+          item.addEventListener("click", function () {
+            closeMenu();
+            if (current && current.id === p.id) return;
+            loadScene(p);
+          });
+          painterMenu.appendChild(item);
+        });
+
+        function updateSwitcherUI() {
+          painterName.textContent = current ? current.label : "—";
+          var items = painterMenu.querySelectorAll(".painter-item");
+          items.forEach(function (el) {
+            el.classList.toggle("is-active", !!current && el.dataset.id === current.id);
+          });
+        }
+        function openMenu() { switcher.classList.add("is-open"); painterBtn.setAttribute("aria-expanded", "true"); }
+        function closeMenu() { switcher.classList.remove("is-open"); painterBtn.setAttribute("aria-expanded", "false"); }
+        painterBtn.addEventListener("click", function () {
+          switcher.classList.contains("is-open") ? closeMenu() : openMenu();
+        });
+        document.addEventListener("pointerdown", function (e) {
+          if (switcher.classList.contains("is-open") && !switcher.contains(e.target)) closeMenu();
+        });
 
         // ---- 視角:用經緯度 (lon/lat) 控制朝向 ----
         var lon = 0, lat = 0;       // 目前朝向(度)
         var tLon = 0, tLat = 0;     // 目標朝向(平滑追蹤用)
         var fov = 75;
         var dragging = false, lastX = 0, lastY = 0;
+        // 點擊 vs 拖曳:用來觸發彩蛋
+        var downX = 0, downY = 0, moved = false;
 
         function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
         canvas.addEventListener("pointerdown", function (e) {
           dragging = true;
-          lastX = e.clientX; lastY = e.clientY;
+          moved = false;
+          downX = lastX = e.clientX;
+          downY = lastY = e.clientY;
           if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         });
         window.addEventListener("pointermove", function (e) {
@@ -186,8 +377,19 @@
           tLat += (e.clientY - lastY) * 0.13;
           tLat = clamp(tLat, -85, 85);
           lastX = e.clientX; lastY = e.clientY;
+          if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) moved = true;
         });
-        window.addEventListener("pointerup", function () { dragging = false; });
+        window.addEventListener("pointerup", function () {
+          if (dragging && !moved) handleTap();
+          dragging = false;
+        });
+
+        // 彩蛋:在梵谷場景中「點一下」畫作 → 走進《星夜》
+        function handleTap() {
+          if (current && current.id === "VincentvanGogh") {
+            loadScene(STARRY);
+          }
+        }
 
         canvas.addEventListener("wheel", function (e) {
           e.preventDefault();
@@ -216,14 +418,12 @@
           deviceQuat.multiply(q1);
           deviceQuat.multiply(q0.setFromAxisAngle(zee, -orient));
         }
-
         function enableGyro() {
           window.addEventListener("deviceorientation", onDeviceOrientation, true);
           gyroOn = true;
           gyroBtn.classList.add("is-on");
           gyroBtn.textContent = "📱 陀螺儀已開啟";
         }
-
         if (window.DeviceOrientationEvent) {
           gyroBtn.style.display = "block";
           gyroBtn.addEventListener("click", function () {
@@ -242,11 +442,9 @@
         var target = new THREE.Vector3();
         function animate() {
           requestAnimationFrame(animate);
-
           if (gyroOn && deviceQuat) {
             camera.quaternion.copy(deviceQuat);
           } else {
-            // 平滑追蹤目標朝向
             lon += (tLon - lon) * 0.12;
             lat += (tLat - lat) * 0.12;
             var phi = (90 - lat) * Math.PI / 180;
@@ -258,7 +456,6 @@
             );
             camera.lookAt(target);
           }
-
           renderer.render(scene, camera);
         }
         animate();
@@ -273,6 +470,9 @@
           var h = document.getElementById("hint");
           if (h) h.classList.add("is-gone");
         }, 4200);
+
+        // 起始場景:第一位畫家
+        loadScene(PAINTERS[0]);
       })();
     </script>
   </body>

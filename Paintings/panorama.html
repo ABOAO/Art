@@ -274,8 +274,282 @@
         // 一顆球,把貼圖貼在「內側」(scale.x = -1 翻面),相機在中心往外看
         var geometry = new THREE.SphereGeometry(50, 64, 48);
         geometry.scale(-1, 1, 1);
-        var material = new THREE.MeshBasicMaterial();
+
+        // ---- 環境特效著色器 ----------------------------------------------
+        // 不靠手動標記光源:著色器直接從全景圖裡「找出」溫暖且明亮的像素
+        //(火焰、油燈、燭火、亮著的窗戶),讓它們閃爍、向四周暈開暖光,
+        // 並讓整個空間隨火光輕輕「呼吸」。每個場景用 uniform 調整強弱。
+        var FX_VERT = [
+          "varying vec2 vUv;",
+          "void main(){",
+          "  vUv = uv;",
+          "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+          "}"
+        ].join("\n");
+
+        var MAX_LIGHTS = 6;
+        var FX_FRAG = [
+          "precision highp float;",
+          "varying vec2 vUv;",
+          "uniform sampler2D map;",
+          "uniform float uTime;",
+          "uniform float uAspect;",
+          "uniform float uFireGlow;",     // 自動偵測光源、暈開暖光的強度
+          "uniform float uFireFlicker;",  // 火焰/燈火本體的閃爍幅度
+          "uniform float uGlobalFlicker;",// 整個空間隨火光呼吸的幅度
+          "uniform float uTwinkle;",      // 星點/窗光的閃爍(星夜)
+          "uniform float uShimmer;",      // 日光透葉的緩慢波動(莫內)",
+          "uniform float uSwirl;",        // 漩渦狀的星空脈動(星夜畫作)
+          "uniform float uDebug;",        // 除錯:標出各錨定光源中心
+          "uniform int   uLightCount;",
+          "uniform vec2  uLightPos[" + MAX_LIGHTS + "];",   // 光源在全景 UV 的位置
+          "uniform vec3  uLightColor[" + MAX_LIGHTS + "];", // 暖光顏色
+          "uniform vec4  uLightParam[" + MAX_LIGHTS + "];", // x=半徑 y=強度 z=混亂度 w=種子
+          "",
+          "float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }",
+          "float hash21(vec2 p){",
+          "  p = fract(p * vec2(123.34, 456.21));",
+          "  p += dot(p, p + 34.56);",
+          "  return fract(p.x * p.y);",
+          "}",
+          // 一維 value noise + fbm:用來做自然的火光飄移(比純正弦更不規律)
+          "float vnoise(float x){",
+          "  float i = floor(x); float f = fract(x);",
+          "  f = f*f*(3.0-2.0*f);",
+          "  return mix(hash11(i), hash11(i+1.0), f);",
+          "}",
+          "float fbm(float x){",
+          "  float v = 0.0, a = 0.5;",
+          "  for(int i = 0; i < 4; i++){ v += a*vnoise(x); x *= 2.02; a *= 0.5; }",
+          "  return v;",                  // ~0..1
+          "}",
+          // 火光/燈火的閃爍倍率(~1.0):緩慢飄移 + 偶發竄燄,chaos 越大越狂野
+          "float fireFlicker(float seed, float t, float chaos){",
+          "  float wander = fbm(t*(1.4 + chaos*2.2) + seed*7.0) - 0.5;",  // -0.5..0.5
+          "  float spark  = pow(vnoise(t*(3.5 + chaos*7.0) + seed*3.7), 6.0);", // 罕見尖峰
+          "  return 1.0 + wander*(0.10 + chaos*0.22) + spark*(0.10 + chaos*0.35);",
+          "}",
+          "float warmth(vec3 c){ return clamp((c.r - c.b) + (c.g - c.b)*0.4, 0.0, 1.0); }",
+          // 把「明亮 + 偏暖」的像素判定為光源(火/燈/燭/窗光)
+          "float fireMask(vec3 c){",
+          "  float lum = dot(c, vec3(0.299, 0.587, 0.114));",
+          "  return smoothstep(0.34, 0.85, lum) * smoothstep(0.05, 0.30, warmth(c));",
+          "}",
+          // 全景 UV 的水平方向會繞一圈,且水平 1.0 = 360°、垂直 1.0 = 180°
+          "float panoDist(vec2 a, vec2 b){",
+          "  float dx = abs(a.x - b.x); dx = min(dx, 1.0 - dx) * 2.0;",  // 繞回 + 等角化
+          "  float dy = a.y - b.y;",
+          "  return length(vec2(dx, dy));",
+          "}",
+          "",
+          "void main(){",
+          "  vec3 base = texture2D(map, vUv).rgb;",
+          "  vec3 col = base;",
+          "  float t = uTime;",
+          "  float fm = fireMask(base);",
+          "",
+          "  // 0) 錨定光源:壁爐、油燈、燭火 —— 每盞自有閃爍相位與暖光池",
+          "  for(int i = 0; i < " + MAX_LIGHTS + "; i++){",
+          "    if(i >= uLightCount) break;",
+          "    vec2  lp = uLightPos[i];",
+          "    vec4  pr = uLightParam[i];",
+          "    float radius = pr.x, inten = pr.y, chaos = pr.z, seed = pr.w;",
+          "    float fl = fireFlicker(seed, t, chaos);",
+          "    float d  = panoDist(vUv, lp);",
+          // 暖光池:中心最亮,向外平滑衰減;半徑會隨火光輕微脹縮
+          "    float r  = radius * (0.85 + 0.15*fl);",
+          "    float pool = smoothstep(r, 0.0, d); pool *= pool;",
+          "    vec3  warm = uLightColor[i];",
+          "    col += warm * pool * inten * fl;",
+          // 光源核心:讓真正的火焰/燈芯像素更亮、更會跳
+          "    float core = smoothstep(r*0.30, 0.0, d);",
+          "    col += warm * core * (0.5 + fm) * inten * fl * 0.9;",
+          "  }",
+          "",
+          "  // 1) 火焰/燈火本體的閃爍(自動偵測,補強沒被錨定的小亮點)",
+          "  if(uFireFlicker > 0.0){",
+          "    float fSelf = (fireFlicker(vUv.x*9.0 + vUv.y*5.0, t, 0.8) - 1.0);",
+          "    col *= 1.0 + fm * fSelf * uFireFlicker * 3.0;",
+          "  }",
+          "",
+          "  // 2) 自動暖光暈開:沿兩圈取樣偵測鄰近光源,在牆面鋪一層會跳動的暖光",
+          "  if(uFireGlow > 0.0){",
+          "    float glow = 0.0;",
+          "    const int N = 12;",
+          "    for(int i = 0; i < N; i++){",
+          "      float a = 6.2831853 * float(i) / float(N);",
+          "      vec2 dir = vec2(cos(a)/uAspect, sin(a));",
+          "      glow += fireMask(texture2D(map, vUv + dir*0.013).rgb) * 0.7;",
+          "      glow += fireMask(texture2D(map, vUv + dir*0.030).rgb) * 0.4;",
+          "    }",
+          "    glow /= float(N);",
+          "    float fg = fireFlicker(99.0, t, 0.7);",
+          "    vec3 warmCol = vec3(1.0, 0.6, 0.26);",
+          "    col += warmCol * glow * uFireGlow * fg;",
+          "  }",
+          "",
+          "  // 3) 整個空間隨火光輕輕呼吸",
+          "  if(uGlobalFlicker > 0.0){",
+          "    col *= 1.0 + (fireFlicker(3.0, t, 0.5) - 1.0) * uGlobalFlicker * 4.0;",
+          "  }",
+          "",
+          "  // 4) 星點 / 窗光的閃爍(星夜):只作用在明亮且偏暖的小點上",
+          "  if(uTwinkle > 0.0){",
+          "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
+          "    float starMask = smoothstep(0.45, 0.82, lum) * smoothstep(0.04, 0.26, warmth(base));",
+          "    vec2 cell = floor(vUv * vec2(150.0, 75.0));",
+          "    float ph = hash21(cell) * 6.2831853;",
+          "    float tw = 0.45 + 0.55 * sin(t*2.6 + ph);",
+          "    col += base * starMask * uTwinkle * tw;",
+          "  }",
+          "",
+          "  // 5) 日光透葉的搖曳與水面閃光(莫內花園)",
+          "  if(uShimmer > 0.0){",
+          "    // 陽光透過柳條投下的斞斑光影(高對比、會流動)",
+          "    float d1 = sin(vUv.x*16.0 + t*0.8) * sin(vUv.y*12.0 - t*0.55);",
+          "    float d2 = sin((vUv.x*1.7 + vUv.y)*10.0 + t*1.2);",
+          "    float dapple = d1*0.6 + d2*0.4;",            // -1..1
+          "    col *= 1.0 + dapple * uShimmer * 0.17;",
+          "    // 陽光在枝葉間緩慢漂移的大片明暗(更明顯的流動感)",
+          "    float beam = sin(vUv.x*3.2 - t*0.28) * sin(vUv.y*2.6 + t*0.22);",
+          "    col *= 1.0 + beam * uShimmer * 0.07;",
+          "    // 暖陽光的緩慢呼吸",
+          "    col += vec3(0.07, 0.055, 0.02) * (0.5 + 0.5*sin(t*0.55)) * uShimmer;",
+          "    // 水面的點狀陽光閃爍 —— 只在地平線以下(池面)、且夠亮的反光上",
+          "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
+          "    float pond = smoothstep(0.55, 0.34, vUv.y);",        // 只取下半(水面)
+          "    float waterMask = smoothstep(0.42, 0.80, lum) * pond;",
+          "    vec2 g = vUv * vec2(150.0, 85.0);",
+          "    vec2 cid = floor(g);",
+          "    vec2 cuv = fract(g) - 0.5;",
+          "    float rnd = hash21(cid);",
+          "    vec2 jit = vec2(hash21(cid + 3.1), hash21(cid + 7.7)) - 0.5;",
+          "    float dotD = length(cuv - jit*0.6);",
+          "    float ph = 0.5 + 0.5*sin(t*(2.0 + rnd*2.5) + rnd*6.2831);",
+          "    float spark = smoothstep(0.16, 0.0, dotD) * pow(ph, 9.0);", // 小圓點、非整格
+          "    col += vec3(1.0, 0.97, 0.86) * waterMask * spark * uShimmer * 0.95;",
+          "  }",
+          "",
+          "  // 6) 漩渦狀的星空脈動(《星夜》畫作):星點狂跳 + 星雲順著漩渦波動",
+          "  if(uSwirl > 0.0){",
+          "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
+          "    float starMask = smoothstep(0.50, 0.92, lum) * smoothstep(0.05, 0.32, warmth(base));", // 黃星/月
+          "    float skyMask  = smoothstep(0.26, 0.78, lum) * (1.0 - smoothstep(0.05, 0.30, warmth(base)));", // 藍色星雲
+          "    vec2 q = vec2(vUv.x*uAspect, vUv.y);",
+          "    float sw = 0.0;",
+          "    { vec2 d = q - vec2(0.69*uAspect, 0.87); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*26.0 - t*3.2); }", // 月亮漩渦
+          "    { vec2 d = q - vec2(0.43*uAspect, 0.62); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*30.0 - t*2.5); }", // 中央大漩渦
+          "    { vec2 d = q - vec2(0.10*uAspect, 0.63); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*3.0 + r*24.0 + t*2.9); }", // 左側漩渦
+          "    sw /= 3.0;",                               // -1..1
+          "    // 星點:跟著漩渦波 + 自有相位狂跳",
+          "    vec2 cell = floor(vUv * vec2(140.0, 70.0));",
+          "    float ph = hash21(cell) * 6.2831853;",
+          "    float tw = 0.5 + 0.5*sin(t*3.4 + ph + sw*3.1416);",
+          "    col += base * starMask * uSwirl * (0.5 + 1.4*tw);",
+          "    // 星雲:順著螺旋波一圈圈明暗流動(加大對比)",
+          "    col += base * skyMask * uSwirl * 0.7 * (0.5 + 0.5*sw);",
+          "    col *= 1.0 + skyMask * sw * uSwirl * 0.32;",
+          "  }",
+          "",
+          "  // 除錯:標出各錨定光源中心(水蕩環 + 紫點)",
+          "  if(uDebug > 0.5){",
+          "    for(int i = 0; i < " + MAX_LIGHTS + "; i++){",
+          "      if(i >= uLightCount) break;",
+          "      float dd = panoDist(vUv, uLightPos[i]);",
+          "      col = mix(col, vec3(0.0,1.0,1.0), smoothstep(0.010, 0.0, abs(dd-0.025)));",
+          "      if(dd < 0.006) col = vec3(1.0,0.0,1.0);",
+          "    }",
+          "  }",
+          "",
+          "  gl_FragColor = vec4(col, 1.0);",
+          "}"
+        ].join("\n");
+
+        // 預先配置固定長度的光源陣列(GLSL 端是定長陣列)
+        var lightPos = [], lightColor = [], lightParam = [];
+        for (var li = 0; li < MAX_LIGHTS; li++) {
+          lightPos.push(new THREE.Vector2(0, 0));
+          lightColor.push(new THREE.Color(0, 0, 0));
+          lightParam.push(new THREE.Vector4(0.1, 0, 0, 0));
+        }
+
+        var material = new THREE.ShaderMaterial({
+          uniforms: {
+            map:            { value: null },
+            uTime:          { value: 0 },
+            uAspect:        { value: 2.0 },
+            uFireGlow:      { value: 0 },
+            uFireFlicker:   { value: 0 },
+            uGlobalFlicker: { value: 0 },
+            uTwinkle:       { value: 0 },
+            uShimmer:       { value: 0 },
+            uSwirl:         { value: 0 },
+            uDebug:         { value: 0 },
+            uLightCount:    { value: 0 },
+            uLightPos:      { value: lightPos },
+            uLightColor:    { value: lightColor },
+            uLightParam:    { value: lightParam }
+          },
+          vertexShader: FX_VERT,
+          fragmentShader: FX_FRAG
+        });
         scene.add(new THREE.Mesh(geometry, material));
+
+        // 每個場景的特效配方(依各畫面的光源量身調整)
+        // lights: 手動標定的火源/燈源 —— pos:[u,v](全景 UV,左0右1、下0上1)
+        //   color:暖光色  r:暖光池半徑  i:強度  chaos:混亂度(油燈低、爐火高)
+        var FX = {
+          // 莫內花園:白天 —— 陽光透葉的斞斑搖曳 + 水面閃光(加強、看得見)
+          ClaudeMonet: {
+            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 1.0, swirl: 0.0,
+            lights: []
+          },
+          // 達文西畫室:右側壁爐 + 模特兒旁燭燈 + 左側層架小燭火
+          LeonardodaVinci: {
+            fireGlow: 0.35, fireFlicker: 0.45, globalFlicker: 0.02, twinkle: 0.0, shimmer: 0.0, swirl: 0.0,
+            lights: [
+              { pos: [0.715, 0.435], color: [1.0, 0.52, 0.20], r: 0.16, i: 0.55, chaos: 0.85 }, // 壁爐火
+              { pos: [0.578, 0.500], color: [1.0, 0.68, 0.34], r: 0.07, i: 0.30, chaos: 0.45 }, // 模特兒旁燭燈
+              { pos: [0.137, 0.488], color: [1.0, 0.66, 0.32], r: 0.06, i: 0.24, chaos: 0.50 }  // 左側層架燭火
+            ]
+          },
+          // 梵谷臥房:夜晚 —— 左桌玻璃罩油燈(主角)+ 右下壁爐火
+          VincentvanGogh: {
+            fireGlow: 0.4, fireFlicker: 0.5, globalFlicker: 0.03, twinkle: 0.12, shimmer: 0.0, swirl: 0.0,
+            lights: [
+              { pos: [0.104, 0.500], color: [1.0, 0.74, 0.42], r: 0.20, i: 0.6,  chaos: 0.30 }, // 油燈(穩,暖黃)
+              { pos: [0.858, 0.415], color: [1.0, 0.48, 0.16], r: 0.11, i: 0.5,  chaos: 0.85 }  // 壁爐火(狂,橘紅)
+            ]
+          },
+          // 星夜:畫作 —— 漩渦狀的星空脈動 + 村莊窗光的燭火搖曳
+          TheStarryNight: {
+            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 1.0,
+            lights: [
+              { pos: [0.520, 0.180], color: [1.0, 0.78, 0.36], r: 0.06, i: 0.22, chaos: 0.45 }, // 村莊中央窗光
+              { pos: [0.800, 0.200], color: [1.0, 0.78, 0.36], r: 0.06, i: 0.20, chaos: 0.45 }  // 右側民房窗光
+            ]
+          }
+        };
+        function applyFX(id) {
+          var fx = FX[id] || { fireGlow: 0, fireFlicker: 0, globalFlicker: 0, twinkle: 0, shimmer: 0, swirl: 0, lights: [] };
+          var u = material.uniforms;
+          u.uFireGlow.value = fx.fireGlow;
+          u.uFireFlicker.value = fx.fireFlicker;
+          u.uGlobalFlicker.value = fx.globalFlicker;
+          u.uTwinkle.value = fx.twinkle;
+          u.uShimmer.value = fx.shimmer;
+          u.uSwirl.value = fx.swirl || 0;
+          // 寫入錨定光源(就地更新已配置的向量物件,維持陣列參照不變)
+          var ls = fx.lights || [];
+          var n = Math.min(ls.length, MAX_LIGHTS);
+          for (var i = 0; i < n; i++) {
+            var L = ls[i];
+            lightPos[i].set(L.pos[0], L.pos[1]);
+            lightColor[i].setRGB(L.color[0], L.color[1], L.color[2]);
+            lightParam[i].set(L.r, L.i, L.chaos, (i + 1) * 13.7);
+          }
+          u.uLightCount.value = n;
+        }
 
         // ---- 貼圖載入 + 快取 ----
         var loader = new THREE.TextureLoader();
@@ -307,7 +581,11 @@
           var ready = null, coverDone = false;
           function tryApply() {
             if (!ready || !coverDone) return;
-            material.map = ready;
+            material.uniforms.map.value = ready;
+            if (ready.image && ready.image.width && ready.image.height) {
+              material.uniforms.uAspect.value = ready.image.width / ready.image.height;
+            }
+            applyFX(sc.id);
             material.needsUpdate = true;
             loadingEl.classList.add("is-gone");
             fadeEl.classList.remove("is-on");
@@ -440,8 +718,10 @@
 
         // ---- 算出相機朝向 ----
         var target = new THREE.Vector3();
+        var clock = new THREE.Clock();
         function animate() {
           requestAnimationFrame(animate);
+          material.uniforms.uTime.value = clock.getElapsedTime();
           if (gyroOn && deviceQuat) {
             camera.quaternion.copy(deviceQuat);
           } else {
@@ -473,6 +753,16 @@
 
         // 起始場景:第一位畫家
         loadScene(PAINTERS[0]);
+
+        // 除錯/驗證用:可在主控台切換場景與視角(對最終體驗無影響)
+        window.__pano = {
+          go: function (id) {
+            var all = PAINTERS.concat([STARRY]);
+            for (var i = 0; i < all.length; i++) if (all[i].id === id) { loadScene(all[i]); return; }
+          },
+          look: function (lonDeg, latDeg) { tLon = lon = lonDeg; tLat = lat = (latDeg || 0); },
+          debugLights: function (on) { material.uniforms.uDebug.value = on ? 1 : 0; }
+        };
       })();
     </script>
   </body>

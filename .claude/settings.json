@@ -8,7 +8,13 @@
       "Bash(curl -sL -o starrynight.jpg -A \"Mozilla/5.0\" \"https://upload.wikimedia.org/wikipedia/commons/thumb/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg/2560px-Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg\")",
       "Bash(curl -sL -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\)\" -o sn2.jpg -w \"HTTP %{http_code} | type=%{content_type} | size=%{size_download}\\\\n\" \"https://upload.wikimedia.org/wikipedia/commons/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg\")",
       "Bash(pkill -f \"chrome-devtools-mcp/chrome-profile\")",
-      "WebFetch(domain:www.youtube.com)"
+      "WebFetch(domain:www.youtube.com)",
+      "Bash(\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --headless=new --remote-debugging-port=9222 --user-data-dir=/tmp/chrome-pano-verify --no-first-run)",
+      "Bash(curl -s http://127.0.0.1:9222/json/version)",
+      "Bash(ls /Applications/ | grep -i -E \"chrome|edge|brave|chromium\"; pgrep -fl \"remote-debugging\" | head -5)",
+      "Read(//Applications/**)",
+      "Bash(curl -sv http://127.0.0.1:9222/json/version)",
+      "Bash(lsof -nP -iTCP:9222 -sTCP:LISTEN)"
     ]
   }
 }

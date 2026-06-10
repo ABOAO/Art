@@ -677,6 +677,44 @@ const TEXTURE_BY_NAME = {
   Uranus: "uranus"
 };
 
+// Real planet/moon maps in assets/ — swapped in over the procedural canvas
+// fallbacks once loaded. Sources & licenses: assets/ATTRIBUTION.md.
+const REAL_TEXTURE_BY_TYPE = {
+  earthLike: { url: "./assets/earth_atmos_2048.jpg" },
+  moon: { url: "./assets/2k_moon.jpg" },
+  mercury: { url: "./assets/2k_mercury.jpg" },
+  venus: { url: "./assets/2k_venus_atmosphere.jpg" },
+  mars: { url: "./assets/2k_mars.jpg" },
+  jupiter: { url: "./assets/2k_jupiter.jpg" },
+  saturn: { url: "./assets/2k_saturn.jpg" },
+  neptune: { url: "./assets/2k_neptune.jpg" },
+  uranus: { url: "./assets/2k_uranus.jpg" }
+};
+
+const REAL_TEXTURE_BY_NAME = {
+  Pluto: { url: "./assets/pluto_2k.jpg" },
+  Ceres: { url: "./assets/2k_ceres_fictional.jpg" },
+  Eris: { url: "./assets/2k_eris_fictional.jpg" },
+  Haumea: { url: "./assets/2k_haumea_fictional.jpg" },
+  Makemake: { url: "./assets/2k_makemake_fictional.jpg" },
+  Io: { url: "./assets/io_2k.jpg" },
+  Ganymede: { url: "./assets/ganymede_2k.jpg" },
+  Enceladus: { url: "./assets/enceladus_2k.jpg" },
+  // Source mosaic leaves the poles unimaged — crop them off and smear instead.
+  Europa: {
+    url: "./assets/europa_1k.jpg",
+    crop: { x: 0, y: 0.05, width: 1, height: 0.89 }
+  },
+  // Grayscale source mosaics — tinted toward the body's real color.
+  Callisto: { url: "./assets/callisto_2k.jpg", tint: 0xb49d83 },
+  Titan: { url: "./assets/titan_2k.png", tint: 0xd9a55b },
+  // Map sheet with margins — crop down to the plain cylindrical map area.
+  Triton: {
+    url: "./assets/triton_map_sheet.jpg",
+    crop: { x: 0.0219, y: 0.044, width: 0.9583, height: 0.7374 }
+  }
+};
+
 const CATALOG_VIEWPOINT_BODY_DEFS = CATALOG_BODY_NAMES.map((name, index) => {
   const shell = Math.floor(index / 12);
   const angle = index * 1.61803398875;
@@ -778,6 +816,9 @@ let sunMesh;
 let sunGlowSprites = [];
 
 const clock = new THREE.Clock();
+// Several bodies share the same map file (legacy + catalog copies) — cache so
+// each file is fetched once.
+THREE.Cache.enabled = true;
 const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin("anonymous");
 
@@ -876,6 +917,16 @@ function setupSun() {
     map: createSunTexture(),
     color: 0xffe7b0
   });
+
+  loadTexture("./assets/2k_sun.jpg")
+    .then((texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      sunMaterial.map.dispose();
+      sunMaterial.map = texture;
+      sunMaterial.color.set(0xfff3da);
+      sunMaterial.needsUpdate = true;
+    })
+    .catch(() => {});
 
   sunMesh = new THREE.Mesh(
     new THREE.SphereGeometry(SUN_RADIUS, 96, 96),
@@ -981,6 +1032,7 @@ function setupViewpointBodies() {
       })
     );
     group.add(mesh);
+    applyRealBodyTexture(mesh, definition);
 
     let ring = null;
     if (definition.ring) {
@@ -1077,6 +1129,93 @@ function createBodyTexture(textureType) {
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
+}
+
+function getRealTextureConfig(definition) {
+  return (
+    REAL_TEXTURE_BY_NAME[definition.name] ||
+    REAL_TEXTURE_BY_TYPE[definition.textureType] ||
+    null
+  );
+}
+
+function applyRealBodyTexture(mesh, definition) {
+  const config = getRealTextureConfig(definition);
+
+  if (!config) {
+    return;
+  }
+
+  loadTexture(config.url)
+    .then((texture) => {
+      const previousMap = mesh.material.map;
+      mesh.material.map = prepareEquirectTexture(texture, config);
+
+      if (config.tint) {
+        mesh.material.color.set(config.tint);
+      }
+
+      mesh.material.needsUpdate = true;
+
+      if (previousMap) {
+        previousMap.dispose();
+      }
+    })
+    .catch(() => {
+      // Keep the procedural fallback when a map is missing or fails to load.
+    });
+}
+
+function prepareEquirectTexture(texture, config) {
+  const image = texture.image;
+  const crop = config.crop || { x: 0, y: 0, width: 1, height: 1 };
+  const sourceX = image.width * crop.x;
+  const sourceY = image.height * crop.y;
+  const sourceWidth = image.width * crop.width;
+  const sourceHeight = image.height * crop.height;
+  const aspect = sourceWidth / sourceHeight;
+
+  if (!config.crop && aspect <= 2.05) {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  // Redraw onto a 2:1 canvas: crop away map-sheet margins and, for maps that
+  // only cover an equatorial band, smear the edge rows toward the poles.
+  const canvas = document.createElement("canvas");
+  canvas.width = 2048;
+  canvas.height = 1024;
+  const context = canvas.getContext("2d");
+
+  const bandHeight = Math.min(canvas.height, Math.round(canvas.width / aspect));
+  const bandY = Math.round((canvas.height - bandHeight) / 2);
+
+  if (bandY > 0) {
+    context.drawImage(
+      image,
+      sourceX, sourceY, sourceWidth, 2,
+      0, 0, canvas.width, bandY + 1
+    );
+    context.drawImage(
+      image,
+      sourceX, sourceY + sourceHeight - 2, sourceWidth, 2,
+      0, bandY + bandHeight - 1, canvas.width, canvas.height - bandY - bandHeight + 1
+    );
+  }
+
+  context.drawImage(
+    image,
+    sourceX, sourceY, sourceWidth, sourceHeight,
+    0, bandY, canvas.width, bandHeight
+  );
+
+  texture.dispose();
+
+  const prepared = new THREE.CanvasTexture(canvas);
+  prepared.colorSpace = THREE.SRGBColorSpace;
+  prepared.wrapS = THREE.RepeatWrapping;
+  prepared.wrapT = THREE.ClampToEdgeWrapping;
+  return prepared;
 }
 
 function seededRandom(seed) {
@@ -1630,6 +1769,7 @@ function createRing(definition) {
     definition.ring.outerRadius,
     128
   );
+  remapRingUvsRadially(geometry, definition.ring);
   const material = new THREE.MeshBasicMaterial({
     map: ringTexture,
     transparent: true,
@@ -1640,7 +1780,32 @@ function createRing(definition) {
   const ring = new THREE.Mesh(geometry, material);
   ring.rotation.x = definition.ring.tiltX;
   ring.rotation.y = definition.ring.tiltY;
+
+  if (definition.textureType === "saturn") {
+    loadTexture("./assets/2k_saturn_ring_alpha.png")
+      .then((texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        material.map.dispose();
+        material.map = texture;
+        material.needsUpdate = true;
+      })
+      .catch(() => {});
+  }
+
   return ring;
+}
+
+function remapRingUvsRadially(geometry, ring) {
+  // RingGeometry UVs are planar by default; remap so U runs inner→outer edge,
+  // matching ring strip textures (and making the procedural bands concentric).
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const span = ring.outerRadius - ring.innerRadius;
+
+  for (let index = 0; index < position.count; index += 1) {
+    const radius = Math.hypot(position.getX(index), position.getY(index));
+    uv.setXY(index, (radius - ring.innerRadius) / span, 0.5);
+  }
 }
 
 function createRingTexture() {

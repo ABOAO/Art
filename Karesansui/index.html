@@ -1,24 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Karesansui Garden Editor</title>
+  <title>枯山水 — Karesansui</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&amp;display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: light;
       --ink: #282018;
-      --muted: rgba(40, 32, 24, 0.68);
+      --muted: rgba(40, 32, 24, 0.66);
       --line: rgba(52, 41, 31, 0.14);
-      --glass: rgba(255, 251, 242, 0.64);
-      --glass-strong: rgba(255, 251, 242, 0.82);
+      --glass: rgba(255, 251, 242, 0.66);
       --shadow: rgba(42, 29, 16, 0.18);
-      --accent: #51706a;
       --accent-ink: #213f3a;
-      --danger: #8c3d31;
-      --sky-top: #f6dcc2;
-      --sky-bottom: #cda87b;
-      --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font: "Noto Serif TC", Georgia, serif;
     }
 
     * {
@@ -42,17 +40,18 @@
 
     #viewport,
     #ambience,
-    #grain,
     .ui-layer {
       position: fixed;
       inset: 0;
     }
 
     #viewport {
+      --sky-top: #f6dcc2;
+      --sky-bottom: #cda87b;
       z-index: 1;
       background:
-        radial-gradient(circle at 47% 46%, rgba(255, 251, 236, 0.24), transparent 31%),
-        linear-gradient(145deg, var(--sky-top), var(--sky-bottom));
+        radial-gradient(circle at 47% 44%, rgba(255, 251, 236, 0.22), transparent 34%),
+        linear-gradient(160deg, var(--sky-top), var(--sky-bottom));
     }
 
     #viewport canvas {
@@ -63,7 +62,11 @@
       cursor: grab;
     }
 
-    #viewport canvas.dragging {
+    #viewport canvas.rake-cursor {
+      cursor: crosshair;
+    }
+
+    #viewport canvas.raking {
       cursor: grabbing;
     }
 
@@ -76,16 +79,6 @@
       mix-blend-mode: multiply;
     }
 
-    #grain {
-      z-index: 3;
-      pointer-events: none;
-      opacity: 0.1;
-      background-image:
-        linear-gradient(0deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px);
-      background-size: 3px 3px, 4px 4px;
-    }
-
     .ui-layer {
       z-index: 4;
       pointer-events: none;
@@ -95,66 +88,71 @@
       pointer-events: auto;
       background: var(--glass);
       border: 1px solid rgba(255, 255, 255, 0.56);
-      border-radius: 8px;
+      border-radius: 10px;
       box-shadow: 0 18px 42px var(--shadow);
-      backdrop-filter: blur(20px) saturate(1.2);
-      -webkit-backdrop-filter: blur(20px) saturate(1.2);
+      backdrop-filter: blur(18px) saturate(1.2);
+      -webkit-backdrop-filter: blur(18px) saturate(1.2);
     }
 
     .topbar {
       position: absolute;
-      top: 18px;
+      top: 16px;
       left: 50%;
       display: flex;
       align-items: center;
-      gap: 16px;
-      min-width: min(680px, calc(100vw - 32px));
-      padding: 10px 12px;
+      gap: 14px;
+      padding: 9px 14px;
       transform: translateX(-50%);
     }
 
     .wordmark {
       display: flex;
       align-items: baseline;
-      gap: 9px;
+      gap: 10px;
       white-space: nowrap;
       padding: 0 4px;
     }
 
     .wordmark strong {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 20px;
-      font-weight: 600;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
     }
 
     .wordmark span {
       color: var(--muted);
-      font-size: 12px;
+      font-size: 11px;
+      letter-spacing: 0.12em;
     }
 
-    .topbar .divider {
+    .divider {
       width: 1px;
       align-self: stretch;
-      min-height: 32px;
+      min-height: 30px;
       background: var(--line);
+    }
+
+    .segmented {
+      display: flex;
+      gap: 5px;
     }
 
     .panel {
       position: absolute;
       display: grid;
       gap: 12px;
-      width: 212px;
+      width: 196px;
       padding: 12px;
     }
 
     .panel.left {
-      top: 96px;
-      left: 18px;
+      top: 92px;
+      left: 16px;
     }
 
     .panel.right {
-      top: 96px;
-      right: 18px;
+      top: 92px;
+      right: 16px;
     }
 
     .section {
@@ -164,11 +162,10 @@
 
     .section-title {
       margin: 0;
-      color: rgba(38, 28, 19, 0.78);
+      color: rgba(38, 28, 19, 0.74);
       font-size: 11px;
       font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      letter-spacing: 0.22em;
     }
 
     .button-grid {
@@ -181,76 +178,20 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .segmented {
-      display: flex;
-      gap: 5px;
-      min-width: 0;
-    }
-
-    .segmented.wrap {
-      flex-wrap: wrap;
-    }
-
-    .tool-dock {
-      position: absolute;
-      right: 18px;
-      bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px;
-    }
-
-    .save-dock {
-      position: absolute;
-      left: 18px;
-      bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px;
-    }
-
-    .inspector {
-      position: absolute;
-      left: 50%;
-      bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      max-width: min(430px, calc(100vw - 36px));
-      padding: 10px 12px;
-      transform: translateX(-50%);
-    }
-
-    .selected-name {
-      min-width: 112px;
-      font-size: 13px;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .selected-meta {
-      color: var(--muted);
-      font-size: 12px;
-      white-space: nowrap;
-    }
-
     .control-button {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 7px;
-      min-width: 0;
-      min-height: 34px;
-      padding: 7px 9px;
+      min-height: 36px;
+      padding: 7px 10px;
       border: 1px solid rgba(56, 43, 32, 0.12);
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.42);
       color: var(--ink);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
       cursor: pointer;
-      font-size: 12px;
+      font-size: 13px;
       line-height: 1.1;
       transition: transform 160ms ease, background 160ms ease, border-color 160ms ease, color 160ms ease;
     }
@@ -266,42 +207,62 @@
 
     .control-button.active {
       border-color: rgba(43, 91, 84, 0.42);
-      background: rgba(213, 232, 222, 0.82);
+      background: rgba(213, 232, 222, 0.85);
       color: var(--accent-ink);
     }
 
-    .control-button.danger {
-      color: var(--danger);
-    }
-
-    .control-button.danger:hover,
-    .control-button.danger:focus-visible {
-      border-color: rgba(140, 61, 49, 0.34);
-      background: rgba(255, 238, 232, 0.78);
-    }
-
-    .icon {
+    .glyph {
       display: grid;
       flex: 0 0 auto;
       place-items: center;
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       border-radius: 999px;
       background: rgba(33, 63, 58, 0.1);
       color: var(--accent-ink);
-      font-size: 10px;
-      font-weight: 800;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .slider-row {
+      display: grid;
+      gap: 6px;
+    }
+
+    .slider-row label {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .slider-row input[type="range"] {
+      width: 100%;
+      accent-color: #51706a;
+    }
+
+    .hint-bar {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      padding: 9px 16px;
+      transform: translateX(-50%);
+      color: var(--muted);
+      font-size: 12.5px;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
     }
 
     .toast {
       position: absolute;
       left: 50%;
-      top: 78px;
+      top: 76px;
       max-width: min(420px, calc(100vw - 36px));
-      padding: 9px 13px;
+      padding: 9px 16px;
       color: var(--accent-ink);
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 700;
+      letter-spacing: 0.1em;
       opacity: 0;
       pointer-events: none;
       transform: translate(-50%, -8px);
@@ -313,47 +274,16 @@
       transform: translate(-50%, 0);
     }
 
-    @media (max-width: 980px) {
-      .panel {
-        width: 190px;
-      }
-
+    @media (max-width: 880px) {
       .wordmark span {
         display: none;
       }
 
-      .inspector {
-        display: none;
-      }
-    }
-
-    @media (max-width: 720px) {
-      .topbar {
-        left: 12px;
-        right: 12px;
-        top: 12px;
-        min-width: 0;
-        transform: none;
-      }
-
-      .topbar .divider,
-      .wordmark {
-        display: none;
-      }
-
-      .topbar .segmented {
-        width: 100%;
-      }
-
-      .topbar .control-button {
-        flex: 1 1 0;
-      }
-
       .panel {
         top: auto;
-        bottom: 78px;
-        width: calc(50vw - 18px);
-        max-height: 38vh;
+        bottom: 64px;
+        width: calc(50vw - 22px);
+        max-height: 42vh;
         overflow: auto;
         padding: 10px;
       }
@@ -366,1160 +296,73 @@
         right: 12px;
       }
 
-      .tool-dock,
-      .save-dock {
-        bottom: 12px;
-        padding: 8px;
-      }
-
-      .tool-dock {
-        right: 12px;
-      }
-
-      .save-dock {
-        left: 12px;
-      }
-
-      .button-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .control-button {
-        min-height: 32px;
-        padding: 6px 7px;
-        font-size: 11px;
-      }
-    }
-
-    @media (max-width: 460px) {
-      .panel {
-        width: calc(50vw - 15px);
-      }
-
-      .icon {
+      .hint-bar {
         display: none;
       }
 
-      .save-dock .control-button span:last-child,
-      .tool-dock .control-button span:last-child {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
-        white-space: nowrap;
-      }
-
-      .save-dock,
-      .tool-dock {
-        gap: 5px;
+      .control-button {
+        min-height: 34px;
+        padding: 6px 8px;
+        font-size: 12px;
       }
     }
   </style>
 </head>
 <body>
-  <main id="viewport" aria-label="Editable miniature Japanese zen garden"></main>
+  <main id="viewport" aria-label="可互動的枯山水庭園"></main>
   <div id="ambience"></div>
-  <div id="grain"></div>
 
-  <div class="ui-layer" aria-label="Garden editor controls">
+  <div class="ui-layer" aria-label="庭園控制">
     <header class="topbar glass">
       <div class="wordmark">
-        <strong>Karesansui</strong>
-        <span>miniature garden editor</span>
+        <strong>枯山水</strong>
+        <span>KARESANSUI</span>
       </div>
       <div class="divider"></div>
-      <div class="segmented" aria-label="Time of day">
-        <button class="control-button active" type="button" data-time="morning" title="Morning light"><span class="icon">AM</span><span>Morning</span></button>
-        <button class="control-button" type="button" data-time="evening" title="Evening light"><span class="icon">PM</span><span>Evening</span></button>
-        <button class="control-button" type="button" data-time="night" title="Night light"><span class="icon">NT</span><span>Night</span></button>
+      <div class="segmented" aria-label="時辰">
+        <button class="control-button active" type="button" data-time="morning"><span class="glyph">朝</span><span>早晨</span></button>
+        <button class="control-button" type="button" data-time="evening"><span class="glyph">夕</span><span>黃昏</span></button>
+        <button class="control-button" type="button" data-time="night"><span class="glyph">夜</span><span>夜晚</span></button>
       </div>
     </header>
 
-    <aside class="panel left glass" aria-label="Seasons">
+    <aside class="panel left glass" aria-label="季節">
       <section class="section">
-        <h2 class="section-title">Season</h2>
+        <h2 class="section-title">季節</h2>
         <div class="button-grid">
-          <button class="control-button" type="button" data-season="spring"><span class="icon">SP</span><span>Spring</span></button>
-          <button class="control-button active" type="button" data-season="summer"><span class="icon">SU</span><span>Summer</span></button>
-          <button class="control-button" type="button" data-season="autumn"><span class="icon">AU</span><span>Autumn</span></button>
-          <button class="control-button" type="button" data-season="winter"><span class="icon">WI</span><span>Winter</span></button>
+          <button class="control-button" type="button" data-season="spring"><span class="glyph">春</span><span>櫻</span></button>
+          <button class="control-button active" type="button" data-season="summer"><span class="glyph">夏</span><span>綠</span></button>
+          <button class="control-button" type="button" data-season="autumn"><span class="glyph">秋</span><span>楓</span></button>
+          <button class="control-button" type="button" data-season="winter"><span class="glyph">冬</span><span>雪</span></button>
         </div>
       </section>
     </aside>
 
-    <aside class="panel right glass" aria-label="Add garden objects">
+    <aside class="panel right glass" aria-label="沙紋工具">
       <section class="section">
-        <h2 class="section-title">Add</h2>
+        <h2 class="section-title">道具</h2>
         <div class="button-grid">
-          <button class="control-button" type="button" data-add="stone"><span class="icon">ST</span><span>Stone</span></button>
-          <button class="control-button" type="button" data-add="pond"><span class="icon">PD</span><span>Pond</span></button>
-          <button class="control-button" type="button" data-add="tree"><span class="icon">TR</span><span>Tree</span></button>
-          <button class="control-button" type="button" data-add="moss"><span class="icon">MS</span><span>Moss</span></button>
-          <button class="control-button" type="button" data-add="bridge"><span class="icon">BR</span><span>Bridge</span></button>
-          <button class="control-button" type="button" data-add="lantern"><span class="icon">LT</span><span>Lantern</span></button>
+          <button class="control-button active" type="button" data-tool="rake"><span class="glyph">耙</span><span>耙沙</span></button>
+          <button class="control-button" type="button" data-tool="view"><span class="glyph">觀</span><span>觀景</span></button>
+        </div>
+      </section>
+      <section class="section">
+        <h2 class="section-title">沙紋</h2>
+        <div class="button-grid single">
+          <button class="control-button" type="button" id="classicSand"><span class="glyph">紋</span><span>古典紋樣</span></button>
+          <button class="control-button" type="button" id="smoothSand"><span class="glyph">平</span><span>撫平沙面</span></button>
+        </div>
+        <div class="slider-row">
+          <label for="tineRange"><span>耙齒數</span><span>3 – 7</span></label>
+          <input type="range" id="tineRange" min="3" max="7" step="1" value="5">
         </div>
       </section>
     </aside>
 
-    <div class="save-dock glass" aria-label="Garden actions">
-      <button class="control-button" type="button" id="saveGarden" title="Save garden"><span class="icon">SV</span><span>Save</span></button>
-      <button class="control-button" type="button" id="shareGarden" title="Share garden"><span class="icon">SH</span><span>Share</span></button>
-    </div>
-
-    <div class="inspector glass" aria-live="polite">
-      <div>
-        <div class="selected-name" id="selectedName">Stone selected</div>
-        <div class="selected-meta" id="selectedMeta">drag to move, rotate, or scale</div>
-      </div>
-    </div>
-
-    <div class="tool-dock glass" aria-label="Edit tools">
-      <button class="control-button active" type="button" data-mode="move" title="Move selected object"><span class="icon">MV</span><span>Move</span></button>
-      <button class="control-button" type="button" data-mode="rotate" title="Rotate selected object"><span class="icon">RT</span><span>Rotate</span></button>
-      <button class="control-button" type="button" data-mode="scale" title="Scale selected object"><span class="icon">SC</span><span>Scale</span></button>
-      <button class="control-button danger" type="button" id="deleteSelected" title="Delete selected object"><span class="icon">DL</span><span>Delete</span></button>
-    </div>
-
+    <div class="hint-bar glass" id="hint">在沙面上拖曳即可耙出沙紋 ・ 右鍵拖曳旋轉視角 ・ 滾輪縮放</div>
     <div class="toast glass" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module">
-    import * as THREE from "../Fish/vendor/three.module.js";
-    import { OrbitControls } from "../Fish/vendor/OrbitControls.module.js";
-
-    const viewport = document.querySelector("#viewport");
-    const ambience = document.querySelector("#ambience");
-    const toast = document.querySelector("#toast");
-    const selectedName = document.querySelector("#selectedName");
-    const selectedMeta = document.querySelector("#selectedMeta");
-
-    const trayInnerSize = 5.48;
-    const trayOuterSize = 6.18;
-    const sandY = 0.205;
-    const clampLimit = trayInnerSize / 2 - 0.33;
-    const pointer = new THREE.Vector2();
-    const raycaster = new THREE.Raycaster();
-    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -sandY);
-    const tempVec = new THREE.Vector3();
-    const tempBox = new THREE.Box3();
-
-    const state = {
-      mode: "move",
-      season: "summer",
-      time: "morning",
-      selected: null,
-      dragging: false,
-      dragStartX: 0,
-      dragStartY: 0,
-      dragOffset: new THREE.Vector3(),
-      dragStartRotation: 0,
-      dragStartScale: 1,
-      toastTimer: null
-    };
-
-    const editableObjects = [];
-    const foliageMeshes = [];
-    const mossMeshes = [];
-    const lanternLights = [];
-
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xf7dfbf, 10, 22);
-
-    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 80);
-    camera.position.set(5.8, 4.55, 5.85);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.03;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    viewport.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.065;
-    controls.enablePan = false;
-    controls.minDistance = 5.6;
-    controls.maxDistance = 10.4;
-    controls.minPolarAngle = 0.54;
-    controls.maxPolarAngle = 1.23;
-    controls.target.set(0, 0.36, 0);
-
-    const hemiLight = new THREE.HemisphereLight(0xffefd5, 0x514436, 1.55);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xffdfad, 4.3);
-    keyLight.position.set(-4.7, 7.7, 4.3);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.left = -8;
-    keyLight.shadow.camera.right = 8;
-    keyLight.shadow.camera.top = 8;
-    keyLight.shadow.camera.bottom = -8;
-    keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 22;
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0xbfd7ff, 0.92);
-    rimLight.position.set(5.6, 4.4, -4.6);
-    scene.add(rimLight);
-
-    const materials = {
-      tray: new THREE.MeshStandardMaterial({ color: 0x11100e, roughness: 0.52, metalness: 0.05 }),
-      trayEdge: new THREE.MeshStandardMaterial({ color: 0x090807, roughness: 0.44, metalness: 0.09 }),
-      sand: new THREE.MeshStandardMaterial({ color: 0xf1ecdf, roughness: 0.96, bumpScale: 0.018 }),
-      stone: new THREE.MeshStandardMaterial({ color: 0x777a77, roughness: 0.86, metalness: 0.02 }),
-      stoneDark: new THREE.MeshStandardMaterial({ color: 0x535753, roughness: 0.9 }),
-      bark: new THREE.MeshStandardMaterial({ color: 0x6a4329, roughness: 0.72 }),
-      bridge: new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.68 }),
-      bridgeDark: new THREE.MeshStandardMaterial({ color: 0x5f3b22, roughness: 0.76 }),
-      water: new THREE.MeshPhysicalMaterial({
-        color: 0x6f9ea8,
-        roughness: 0.12,
-        metalness: 0,
-        transparent: true,
-        opacity: 0.78,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.12
-      }),
-      selection: new THREE.MeshBasicMaterial({ color: 0x6e9c93, transparent: true, opacity: 0.62, depthWrite: false }),
-      handle: new THREE.MeshBasicMaterial({ color: 0xfff7e6, transparent: true, opacity: 0.92, depthWrite: false })
-    };
-
-    const gardenRoot = new THREE.Group();
-    gardenRoot.name = "Editable garden objects";
-    scene.add(gardenRoot);
-
-    const tray = new THREE.Group();
-    tray.name = "Black square tray";
-    scene.add(tray);
-
-    const trayBase = new THREE.Mesh(new THREE.BoxGeometry(trayOuterSize, 0.18, trayOuterSize), materials.tray);
-    trayBase.position.y = 0.075;
-    trayBase.castShadow = true;
-    trayBase.receiveShadow = true;
-    tray.add(trayBase);
-
-    const railHeight = 0.46;
-    const railWidth = 0.32;
-    const railY = 0.28;
-    const railNorth = new THREE.Mesh(new THREE.BoxGeometry(trayOuterSize, railHeight, railWidth), materials.trayEdge);
-    railNorth.position.set(0, railY, trayOuterSize / 2 - railWidth / 2);
-    const railSouth = railNorth.clone();
-    railSouth.position.z = -railNorth.position.z;
-    const railEast = new THREE.Mesh(new THREE.BoxGeometry(railWidth, railHeight, trayOuterSize), materials.trayEdge);
-    railEast.position.set(trayOuterSize / 2 - railWidth / 2, railY, 0);
-    const railWest = railEast.clone();
-    railWest.position.x = -railEast.position.x;
-    [railNorth, railSouth, railEast, railWest].forEach((mesh) => {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      tray.add(mesh);
-    });
-
-    const sandMesh = new THREE.Mesh(new THREE.PlaneGeometry(trayInnerSize, trayInnerSize, 72, 72), materials.sand);
-    sandMesh.rotation.x = -Math.PI / 2;
-    sandMesh.position.y = sandY;
-    sandMesh.receiveShadow = true;
-    sandMesh.name = "Raked white sand";
-    tray.add(sandMesh);
-
-    const selectionGroup = makeSelectionGroup();
-    selectionGroup.visible = false;
-    scene.add(selectionGroup);
-
-    buildInitialGarden();
-    refreshSandTexture();
-    selectObject(editableObjects.find((object) => object.userData.type === "stone") || editableObjects[0]);
-    applySeason(state.season, true);
-    applyTime(state.time, true);
-
-    renderer.domElement.addEventListener("pointerdown", onPointerDown);
-    renderer.domElement.addEventListener("pointermove", onPointerMove);
-    renderer.domElement.addEventListener("pointerup", onPointerUp);
-    renderer.domElement.addEventListener("pointercancel", onPointerUp);
-    window.addEventListener("resize", onResize);
-    window.addEventListener("keydown", onKeyDown);
-
-    document.querySelectorAll("[data-mode]").forEach((button) => {
-      button.addEventListener("click", () => setMode(button.dataset.mode));
-    });
-
-    document.querySelectorAll("[data-add]").forEach((button) => {
-      button.addEventListener("click", () => addObject(button.dataset.add));
-    });
-
-    document.querySelectorAll("[data-season]").forEach((button) => {
-      button.addEventListener("click", () => applySeason(button.dataset.season));
-    });
-
-    document.querySelectorAll("[data-time]").forEach((button) => {
-      button.addEventListener("click", () => applyTime(button.dataset.time));
-    });
-
-    document.querySelector("#deleteSelected").addEventListener("click", deleteSelected);
-    document.querySelector("#saveGarden").addEventListener("click", saveGarden);
-    document.querySelector("#shareGarden").addEventListener("click", shareGarden);
-
-    requestAnimationFrame(animate);
-
-    function animate(time) {
-      requestAnimationFrame(animate);
-      controls.update();
-      selectionGroup.rotation.y = Math.sin(time * 0.0016) * 0.015;
-      renderer.render(scene, camera);
-    }
-
-    function buildInitialGarden() {
-      const loaded = loadSharedOrSavedGarden();
-      if (loaded) {
-        return;
-      }
-
-      addEditable(createStone(-1.65, -0.58, 0.38, 1.08));
-      addEditable(createStone(0.32, 1.18, 0.3, 0.86));
-      addEditable(createStone(1.73, -1.18, 0.34, 1.0));
-      addEditable(createMoss(-2.06, 1.38, 0.9));
-      addEditable(createPond(0.98, 0.58, 1.04));
-      addEditable(createBridge(0.98, 0.58, 0.98));
-      addEditable(createTree(-0.92, -1.55, 0.95));
-      addEditable(createTree(1.62, 1.52, 0.72));
-      addEditable(createLantern(2.13, -0.12, 0.72));
-      addEditable(createRake(-1.5, 1.78, 0.82));
-    }
-
-    function addEditable(group) {
-      markSelectable(group);
-      gardenRoot.add(group);
-      editableObjects.push(group);
-      return group;
-    }
-
-    function markSelectable(group) {
-      group.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
-          child.userData.editRoot = group;
-        }
-      });
-    }
-
-    function addObject(type) {
-      const position = getOpenPosition();
-      let object;
-
-      if (type === "stone") object = createStone(position.x, position.z, 0.28 + Math.random() * 0.14, 0.86 + Math.random() * 0.26);
-      if (type === "pond") object = createPond(position.x, position.z, 0.82 + Math.random() * 0.24);
-      if (type === "tree") object = createTree(position.x, position.z, 0.7 + Math.random() * 0.26);
-      if (type === "moss") object = createMoss(position.x, position.z, 0.72 + Math.random() * 0.22);
-      if (type === "bridge") object = createBridge(position.x, position.z, 0.78 + Math.random() * 0.24);
-      if (type === "lantern") object = createLantern(position.x, position.z, 0.62 + Math.random() * 0.2);
-
-      if (!object) {
-        return;
-      }
-
-      addEditable(object);
-      selectObject(object);
-      refreshSandTexture();
-      showToast(`${object.userData.label} added`);
-    }
-
-    function createStone(x, z, radius, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY, z);
-      group.scale.setScalar(scale);
-      group.userData = { type: "stone", label: "Stone", baseY: sandY };
-
-      const geometry = new THREE.IcosahedronGeometry(radius, 4);
-      roughenGeometry(geometry, 0.14);
-      const material = materials.stone.clone();
-      material.color.offsetHSL((Math.random() - 0.5) * 0.045, 0, (Math.random() - 0.5) * 0.06);
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.scale.set(1.18 + Math.random() * 0.28, 0.6 + Math.random() * 0.18, 0.82 + Math.random() * 0.24);
-      mesh.rotation.set(Math.random() * 0.16, Math.random() * Math.PI, Math.random() * 0.14);
-      mesh.position.y = radius * 0.38;
-      group.add(mesh);
-
-      const foot = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.98, 42), new THREE.MeshBasicMaterial({
-        color: 0x695f55,
-        transparent: true,
-        opacity: 0.13,
-        depthWrite: false
-      }));
-      foot.rotation.x = -Math.PI / 2;
-      foot.position.y = 0.004;
-      group.add(foot);
-
-      return group;
-    }
-
-    function createMoss(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY + 0.012, z);
-      group.scale.setScalar(scale);
-      group.userData = { type: "moss", label: "Moss patch", baseY: sandY + 0.012 };
-
-      const count = 14;
-      for (let i = 0; i < count; i += 1) {
-        const angle = Math.random() * Math.PI * 2;
-        const distance = Math.sqrt(Math.random()) * 0.44;
-        const mat = new THREE.MeshStandardMaterial({ color: 0x496b3d, roughness: 0.96 });
-        const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.11 + Math.random() * 0.08, 10, 8), mat);
-        tuft.position.set(Math.cos(angle) * distance, 0.045 + Math.random() * 0.03, Math.sin(angle) * distance * 0.66);
-        tuft.scale.set(1.2 + Math.random() * 0.8, 0.25 + Math.random() * 0.18, 0.8 + Math.random() * 0.45);
-        mossMeshes.push(tuft);
-        group.add(tuft);
-      }
-
-      return group;
-    }
-
-    function createTree(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY, z);
-      group.scale.setScalar(scale);
-      group.rotation.y = -0.45 + Math.random() * 0.9;
-      group.userData = { type: "tree", label: "Bonsai tree", baseY: sandY };
-
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.12, 0.74, 10), materials.bark.clone());
-      trunk.position.y = 0.37;
-      trunk.rotation.z = -0.16;
-      group.add(trunk);
-
-      addBranch(group, 0.58, 0.043, new THREE.Vector3(0.12, 0.66, 0.02), -0.78, -0.2);
-      addBranch(group, 0.45, 0.034, new THREE.Vector3(-0.12, 0.55, 0.05), 0.82, 1.0);
-      addBranch(group, 0.36, 0.028, new THREE.Vector3(0.06, 0.84, -0.04), -0.45, 2.4);
-
-      const foliagePositions = [
-        [-0.3, 0.92, 0.02, 0.27],
-        [0.12, 1.05, 0.07, 0.34],
-        [0.42, 0.83, -0.06, 0.24],
-        [-0.04, 1.23, -0.12, 0.22],
-        [0.2, 0.72, 0.22, 0.2]
-      ];
-
-      foliagePositions.forEach(([fx, fy, fz, radius]) => {
-        const material = new THREE.MeshStandardMaterial({ color: 0x315f39, roughness: 0.84 });
-        const leaf = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), material);
-        leaf.position.set(fx, fy, fz);
-        leaf.scale.set(1.32, 0.72, 1.05);
-        foliageMeshes.push(leaf);
-        group.add(leaf);
-      });
-
-      return group;
-    }
-
-    function addBranch(group, length, radius, position, rotationZ, rotationY) {
-      const branch = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.72, radius, length, 8), materials.bark.clone());
-      branch.position.copy(position);
-      branch.rotation.y = rotationY;
-      branch.rotation.z = rotationZ;
-      group.add(branch);
-    }
-
-    function createPond(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY + 0.006, z);
-      group.scale.setScalar(scale);
-      group.userData = { type: "pond", label: "Pond", baseY: sandY + 0.006 };
-
-      const shape = new THREE.Shape();
-      const points = [];
-      const count = 36;
-      for (let i = 0; i < count; i += 1) {
-        const angle = (i / count) * Math.PI * 2;
-        const wave = 1 + Math.sin(angle * 3.1) * 0.08 + Math.cos(angle * 5.3) * 0.045;
-        points.push(new THREE.Vector2(Math.cos(angle) * 0.62 * wave, Math.sin(angle) * 0.42 * wave));
-      }
-      shape.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i += 1) {
-        shape.lineTo(points[i].x, points[i].y);
-      }
-      shape.closePath();
-
-      const waterGeometry = new THREE.ShapeGeometry(shape, 24);
-      waterGeometry.rotateX(-Math.PI / 2);
-      const water = new THREE.Mesh(waterGeometry, materials.water.clone());
-      water.position.y = 0.014;
-      group.add(water);
-
-      const shore = new THREE.Mesh(waterGeometry.clone(), new THREE.MeshBasicMaterial({
-        color: 0x5d6156,
-        transparent: true,
-        opacity: 0.18,
-        depthWrite: false
-      }));
-      shore.scale.set(1.11, 1, 1.11);
-      shore.position.y = 0.005;
-      group.add(shore);
-
-      for (let i = 0; i < 14; i += 1) {
-        const angle = (i / 14) * Math.PI * 2 + Math.sin(i) * 0.08;
-        const pebble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055 + Math.random() * 0.035, 1), materials.stoneDark.clone());
-        pebble.position.set(Math.cos(angle) * 0.72, 0.042, Math.sin(angle) * 0.51);
-        pebble.scale.set(1.2, 0.52, 0.82);
-        group.add(pebble);
-      }
-
-      return group;
-    }
-
-    function createBridge(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY + 0.078, z);
-      group.scale.setScalar(scale);
-      group.rotation.y = Math.PI * 0.5;
-      group.userData = { type: "bridge", label: "Wood bridge", baseY: sandY + 0.078 };
-
-      for (let i = -3; i <= 3; i += 1) {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.86), materials.bridge.clone());
-        plank.position.set(i * 0.17, 0.12 + (1 - Math.abs(i) / 3.4) * 0.13, 0);
-        plank.rotation.z = -i * 0.035;
-        group.add(plank);
-      }
-
-      const railA = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.052, 0.052), materials.bridgeDark.clone());
-      railA.position.set(0, 0.39, 0.46);
-      railA.rotation.z = 0.08;
-      const railB = railA.clone();
-      railB.position.z = -0.46;
-      group.add(railA, railB);
-
-      [-0.48, 0.48].forEach((xPos) => {
-        [-0.42, 0.42].forEach((zPos) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.06), materials.bridgeDark.clone());
-          post.position.set(xPos, 0.26, zPos);
-          group.add(post);
-        });
-      });
-
-      return group;
-    }
-
-    function createLantern(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY, z);
-      group.scale.setScalar(scale);
-      group.userData = { type: "lantern", label: "Stone lantern", baseY: sandY };
-
-      const stone = materials.stoneDark.clone();
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 0.14, 8), stone);
-      base.position.y = 0.07;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.13, 0.48, 10), stone.clone());
-      post.position.y = 0.38;
-      const house = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.38), stone.clone());
-      house.position.y = 0.78;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.25, 0.16, 4), stone.clone());
-      cap.position.y = 1.02;
-      cap.rotation.y = Math.PI * 0.25;
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), stone.clone());
-      finial.position.y = 1.16;
-      group.add(base, post, house, cap, finial);
-
-      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.16, 0.25), new THREE.MeshBasicMaterial({
-        color: 0xffc36f,
-        transparent: true,
-        opacity: 0.18
-      }));
-      glow.position.y = 0.78;
-      group.add(glow);
-
-      const light = new THREE.PointLight(0xffb66d, 0.0, 2.4, 2);
-      light.position.y = 0.8;
-      lanternLights.push(light);
-      group.add(light);
-
-      return group;
-    }
-
-    function createRake(x, z, scale) {
-      const group = new THREE.Group();
-      group.position.set(x, sandY + 0.04, z);
-      group.scale.setScalar(scale);
-      group.rotation.y = -0.58;
-      group.userData = { type: "rake", label: "Wood rake", baseY: sandY + 0.04 };
-
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 1.18, 10), materials.bridgeDark.clone());
-      handle.rotation.z = Math.PI / 2;
-      handle.position.x = -0.08;
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.052, 0.064), materials.bridge.clone());
-      head.position.x = 0.56;
-      group.add(handle, head);
-
-      for (let i = -2; i <= 2; i += 1) {
-        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, 0.035), materials.bridge.clone());
-        tooth.position.set(0.56, -0.075, i * 0.075);
-        group.add(tooth);
-      }
-
-      return group;
-    }
-
-    function makeSelectionGroup() {
-      const group = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.014, 8, 96), materials.selection);
-      ring.rotation.x = Math.PI / 2;
-      ring.name = "selection-ring";
-      group.add(ring);
-
-      const handleGeometry = new THREE.SphereGeometry(0.055, 12, 8);
-      const handlePositions = [
-        [1, 0, 0],
-        [-1, 0, 0],
-        [0, 0, 1],
-        [0, 0, -1]
-      ];
-      handlePositions.forEach((position) => {
-        const handle = new THREE.Mesh(handleGeometry, materials.handle);
-        handle.position.set(position[0], 0.025, position[2]);
-        handle.name = "selection-handle";
-        group.add(handle);
-      });
-
-      return group;
-    }
-
-    function selectObject(object) {
-      state.selected = object || null;
-
-      if (!state.selected) {
-        selectionGroup.visible = false;
-        selectedName.textContent = "Nothing selected";
-        selectedMeta.textContent = "select a garden object";
-        return;
-      }
-
-      selectedName.textContent = `${state.selected.userData.label} selected`;
-      selectedMeta.textContent = modeHint();
-      updateSelectionIndicator();
-    }
-
-    function updateSelectionIndicator() {
-      if (!state.selected) {
-        selectionGroup.visible = false;
-        return;
-      }
-
-      tempBox.setFromObject(state.selected);
-      const size = tempBox.getSize(tempVec);
-      const radius = Math.max(size.x, size.z) * 0.62 + 0.16;
-      const y = Math.max(sandY + 0.035, tempBox.min.y + 0.035);
-
-      selectionGroup.visible = true;
-      selectionGroup.position.set(state.selected.position.x, y, state.selected.position.z);
-
-      selectionGroup.children.forEach((child) => {
-        if (child.name === "selection-ring") {
-          child.scale.set(radius, radius, radius);
-        }
-
-        if (child.name === "selection-handle") {
-          const dirX = Math.sign(child.position.x);
-          const dirZ = Math.sign(child.position.z);
-          child.position.x = dirX * radius;
-          child.position.z = dirZ * radius;
-        }
-      });
-    }
-
-    function onPointerDown(event) {
-      pointerFromEvent(event);
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(gardenRoot.children, true);
-      const root = hits.length ? hits[0].object.userData.editRoot : null;
-
-      if (root) {
-        selectObject(root);
-        state.dragging = true;
-        state.dragStartX = event.clientX;
-        state.dragStartY = event.clientY;
-        state.dragStartRotation = root.rotation.y;
-        state.dragStartScale = root.scale.x;
-        controls.enabled = false;
-        renderer.domElement.setPointerCapture(event.pointerId);
-        renderer.domElement.classList.add("dragging");
-
-        if (getSandIntersection(tempVec)) {
-          state.dragOffset.copy(tempVec).sub(root.position);
-        }
-      } else {
-        state.dragging = false;
-      }
-    }
-
-    function onPointerMove(event) {
-      if (!state.dragging || !state.selected) {
-        return;
-      }
-
-      pointerFromEvent(event);
-
-      if (state.mode === "move") {
-        if (getSandIntersection(tempVec)) {
-          state.selected.position.x = clamp(tempVec.x - state.dragOffset.x, -clampLimit, clampLimit);
-          state.selected.position.z = clamp(tempVec.z - state.dragOffset.z, -clampLimit, clampLimit);
-          state.selected.position.y = state.selected.userData.baseY;
-        }
-      }
-
-      if (state.mode === "rotate") {
-        const dx = event.clientX - state.dragStartX;
-        state.selected.rotation.y = state.dragStartRotation + dx * 0.012;
-      }
-
-      if (state.mode === "scale") {
-        const dy = state.dragStartY - event.clientY;
-        const nextScale = clamp(state.dragStartScale * (1 + dy * 0.006), 0.45, 1.8);
-        state.selected.scale.setScalar(nextScale);
-      }
-
-      updateSelectionIndicator();
-    }
-
-    function onPointerUp(event) {
-      if (!state.dragging) {
-        return;
-      }
-
-      state.dragging = false;
-      controls.enabled = true;
-      renderer.domElement.classList.remove("dragging");
-      if (renderer.domElement.hasPointerCapture(event.pointerId)) {
-        renderer.domElement.releasePointerCapture(event.pointerId);
-      }
-      refreshSandTexture();
-    }
-
-    function onKeyDown(event) {
-      if (event.key === "Delete" || event.key === "Backspace") {
-        deleteSelected();
-      }
-      if (event.key.toLowerCase() === "m") setMode("move");
-      if (event.key.toLowerCase() === "r") setMode("rotate");
-      if (event.key.toLowerCase() === "s") setMode("scale");
-    }
-
-    function getSandIntersection(target) {
-      raycaster.ray.intersectPlane(dragPlane, target);
-      return Number.isFinite(target.x) && Number.isFinite(target.z);
-    }
-
-    function pointerFromEvent(event) {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    }
-
-    function setMode(mode) {
-      state.mode = mode;
-      setActive("[data-mode]", mode);
-      selectedMeta.textContent = modeHint();
-      showToast(`${capitalize(mode)} tool`);
-    }
-
-    function deleteSelected() {
-      if (!state.selected) {
-        showToast("Select an object first");
-        return;
-      }
-
-      const object = state.selected;
-      const index = editableObjects.indexOf(object);
-      if (index >= 0) {
-        editableObjects.splice(index, 1);
-      }
-
-      gardenRoot.remove(object);
-      removeTrackedMeshes(object);
-      disposeTree(object);
-      selectObject(editableObjects[0] || null);
-      refreshSandTexture();
-      showToast(`${object.userData.label} deleted`);
-    }
-
-    function removeTrackedMeshes(root) {
-      root.traverse((child) => {
-        const foliageIndex = foliageMeshes.indexOf(child);
-        if (foliageIndex >= 0) foliageMeshes.splice(foliageIndex, 1);
-        const mossIndex = mossMeshes.indexOf(child);
-        if (mossIndex >= 0) mossMeshes.splice(mossIndex, 1);
-        const lightIndex = lanternLights.indexOf(child);
-        if (lightIndex >= 0) lanternLights.splice(lightIndex, 1);
-      });
-    }
-
-    function saveGarden() {
-      const saved = safeStorageSet("karesansui-garden", JSON.stringify(serializeGarden()));
-      showToast(saved ? "Garden saved" : "Storage unavailable");
-    }
-
-    async function shareGarden() {
-      const encoded = encodeURIComponent(btoa(JSON.stringify(serializeGarden())));
-      const url = `${location.origin}${location.pathname}#garden=${encoded}`;
-
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast("Share link copied");
-      } catch (error) {
-        window.location.hash = `garden=${encoded}`;
-        showToast("Share link added to address bar");
-      }
-    }
-
-    function serializeGarden() {
-      return {
-        season: state.season,
-        time: state.time,
-        objects: editableObjects.map((object) => ({
-          type: object.userData.type,
-          x: round(object.position.x),
-          z: round(object.position.z),
-          rotationY: round(object.rotation.y),
-          scale: round(object.scale.x)
-        }))
-      };
-    }
-
-    function loadSharedOrSavedGarden() {
-      const fromHash = new URLSearchParams(location.hash.replace(/^#/, "")).get("garden");
-      const saved = safeStorageGet("karesansui-garden");
-      const raw = fromHash ? atob(decodeURIComponent(fromHash)) : saved;
-
-      if (!raw) {
-        return false;
-      }
-
-      try {
-        const data = JSON.parse(raw);
-        if (!data || !Array.isArray(data.objects)) {
-          return false;
-        }
-
-        data.objects.forEach((item) => {
-          const object = createFromSerialized(item);
-          if (object) {
-            object.position.x = clamp(item.x || 0, -clampLimit, clampLimit);
-            object.position.z = clamp(item.z || 0, -clampLimit, clampLimit);
-            object.rotation.y = item.rotationY || 0;
-            object.scale.setScalar(clamp(item.scale || 1, 0.45, 1.8));
-            addEditable(object);
-          }
-        });
-
-        if (["spring", "summer", "autumn", "winter"].includes(data.season)) applySeason(data.season, true);
-        if (["morning", "evening", "night"].includes(data.time)) applyTime(data.time, true);
-        return editableObjects.length > 0;
-      } catch (error) {
-        return false;
-      }
-    }
-
-    function createFromSerialized(item) {
-      const x = item.x || 0;
-      const z = item.z || 0;
-      if (item.type === "stone") return createStone(x, z, 0.34, 1);
-      if (item.type === "pond") return createPond(x, z, 1);
-      if (item.type === "tree") return createTree(x, z, 1);
-      if (item.type === "moss") return createMoss(x, z, 1);
-      if (item.type === "bridge") return createBridge(x, z, 1);
-      if (item.type === "lantern") return createLantern(x, z, 1);
-      if (item.type === "rake") return createRake(x, z, 1);
-      return null;
-    }
-
-    function safeStorageGet(key) {
-      try {
-        return localStorage.getItem(key);
-      } catch (error) {
-        return null;
-      }
-    }
-
-    function safeStorageSet(key, value) {
-      try {
-        localStorage.setItem(key, value);
-        return true;
-      } catch (error) {
-        return false;
-      }
-    }
-
-    function applySeason(season, silent = false) {
-      state.season = season;
-      const palette = {
-        spring: { foliage: 0xe3a9b2, moss: 0x5b8a49, sand: 0xf3edde, fog: 0xf8dccc },
-        summer: { foliage: 0x335f39, moss: 0x496b3d, sand: 0xf1ecdf, fog: 0xf7dfbf },
-        autumn: { foliage: 0xb86334, moss: 0x6f6a36, sand: 0xf0e5d2, fog: 0xf2c89f },
-        winter: { foliage: 0xdfe7df, moss: 0x7f8a72, sand: 0xf4f3ee, fog: 0xe7edf1 }
-      }[season];
-
-      foliageMeshes.forEach((mesh, index) => {
-        mesh.material.color.set(palette.foliage);
-        mesh.material.color.offsetHSL(index % 2 ? -0.015 : 0.015, 0, index % 3 ? -0.025 : 0.02);
-      });
-      mossMeshes.forEach((mesh, index) => {
-        mesh.material.color.set(palette.moss);
-        mesh.material.color.offsetHSL(index % 2 ? 0.025 : -0.015, 0, index % 3 ? -0.02 : 0.024);
-      });
-      materials.sand.color.set(palette.sand);
-      scene.fog.color.set(palette.fog);
-      setActive("[data-season]", season);
-      refreshSandTexture();
-      if (!silent) showToast(`${capitalize(season)} season`);
-    }
-
-    function applyTime(time, silent = false) {
-      state.time = time;
-      const settings = {
-        morning: {
-          key: 4.35,
-          keyColor: 0xffdfad,
-          hemi: 1.55,
-          rim: 0.92,
-          exposure: 1.04,
-          top: "#f6dcc2",
-          bottom: "#cda87b",
-          overlay: "radial-gradient(circle at 48% 42%, rgba(255,255,255,0), rgba(18,12,8,0.16) 72%), linear-gradient(180deg, rgba(255,246,228,0.16), rgba(78,48,24,0.18))",
-          lantern: 0.0
-        },
-        evening: {
-          key: 3.6,
-          keyColor: 0xffb071,
-          hemi: 1.12,
-          rim: 0.55,
-          exposure: 1.0,
-          top: "#e9ad79",
-          bottom: "#6d4935",
-          overlay: "radial-gradient(circle at 44% 42%, rgba(255,196,132,0.02), rgba(40,18,10,0.27) 74%), linear-gradient(180deg, rgba(255,177,105,0.18), rgba(45,22,14,0.32))",
-          lantern: 0.65
-        },
-        night: {
-          key: 1.05,
-          keyColor: 0xaec3ff,
-          hemi: 0.54,
-          rim: 1.18,
-          exposure: 0.86,
-          top: "#59657d",
-          bottom: "#171a23",
-          overlay: "radial-gradient(circle at 52% 46%, rgba(180,205,255,0.02), rgba(3,5,12,0.44) 76%), linear-gradient(180deg, rgba(56,68,96,0.22), rgba(4,6,11,0.48))",
-          lantern: 1.6
-        }
-      }[time];
-
-      keyLight.intensity = settings.key;
-      keyLight.color.set(settings.keyColor);
-      hemiLight.intensity = settings.hemi;
-      rimLight.intensity = settings.rim;
-      renderer.toneMappingExposure = settings.exposure;
-      viewport.style.setProperty("--sky-top", settings.top);
-      viewport.style.setProperty("--sky-bottom", settings.bottom);
-      ambience.style.background = settings.overlay;
-      lanternLights.forEach((light) => {
-        light.intensity = settings.lantern;
-      });
-      setActive("[data-time]", time);
-      if (!silent) showToast(`${capitalize(time)} light`);
-    }
-
-    function refreshSandTexture() {
-      const texture = makeSandTexture();
-      const old = materials.sand.map;
-      materials.sand.map = texture;
-      materials.sand.bumpMap = texture;
-      materials.sand.needsUpdate = true;
-      if (old) old.dispose();
-    }
-
-    function makeSandTexture() {
-      const size = 1536;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      const palette = {
-        spring: ["#f5efdf", "#d3c7af", "#fff9ea"],
-        summer: ["#f1ecdf", "#cfc4ab", "#fff8e7"],
-        autumn: ["#f0e5d2", "#cdb897", "#fff2d6"],
-        winter: ["#f5f3ee", "#cfd1c9", "#ffffff"]
-      }[state.season] || ["#f1ecdf", "#cfc4ab", "#fff8e7"];
-
-      ctx.fillStyle = palette[0];
-      ctx.fillRect(0, 0, size, size);
-
-      for (let i = 0; i < 18000; i += 1) {
-        const alpha = Math.random() * 0.06;
-        ctx.fillStyle = `rgba(82, 69, 50, ${alpha})`;
-        ctx.fillRect(Math.random() * size, Math.random() * size, 1, 1);
-      }
-
-      drawFlowLines(ctx, size, palette);
-      drawStoneRings(ctx, size, palette);
-
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.wrapS = THREE.ClampToEdgeWrapping;
-      texture.wrapT = THREE.ClampToEdgeWrapping;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
-      texture.needsUpdate = true;
-      return texture;
-    }
-
-    function drawFlowLines(ctx, size, palette) {
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      for (let y = 130; y < size - 110; y += 38) {
-        const phase = y * 0.017;
-        drawRakePath(ctx, size, (x) => y + Math.sin(x * 0.012 + phase) * 17 + Math.sin(x * 0.027 + phase) * 4, palette);
-      }
-
-      for (let x = 140; x < size - 120; x += 212) {
-        ctx.save();
-        ctx.globalAlpha = 0.48;
-        ctx.beginPath();
-        for (let y = 90; y < size - 100; y += 10) {
-          const nx = x + Math.sin(y * 0.013) * 26 + Math.cos(y * 0.035) * 6;
-          if (y === 90) ctx.moveTo(nx, y);
-          else ctx.lineTo(nx, y);
-        }
-        ctx.strokeStyle = palette[1];
-        ctx.lineWidth = 3.2;
-        ctx.stroke();
-        ctx.globalAlpha = 0.3;
-        ctx.translate(4, -2);
-        ctx.strokeStyle = palette[2];
-        ctx.lineWidth = 1.7;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    function drawRakePath(ctx, size, fn, palette) {
-      ctx.save();
-      ctx.beginPath();
-      for (let x = 84; x <= size - 84; x += 12) {
-        const y = fn(x);
-        if (x === 84) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = palette[1];
-      ctx.lineWidth = 4.2;
-      ctx.globalAlpha = 0.48;
-      ctx.stroke();
-      ctx.translate(3, -2);
-      ctx.strokeStyle = palette[2];
-      ctx.lineWidth = 1.6;
-      ctx.globalAlpha = 0.38;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    function drawStoneRings(ctx, size, palette) {
-      const stones = editableObjects.filter((object) => object.userData.type === "stone");
-      stones.forEach((stone) => {
-        const cx = ((stone.position.x / trayInnerSize) + 0.5) * size;
-        const cy = ((stone.position.z / trayInnerSize) + 0.5) * size;
-        const base = 78 * stone.scale.x;
-        for (let r = base; r < base + 120; r += 24) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.ellipse(cx, cy, r * 1.12, r * 0.82, stone.rotation.y * 0.2, 0, Math.PI * 2);
-          ctx.strokeStyle = palette[1];
-          ctx.lineWidth = 4.5;
-          ctx.globalAlpha = 0.58;
-          ctx.stroke();
-          ctx.translate(3, -2);
-          ctx.strokeStyle = palette[2];
-          ctx.lineWidth = 1.6;
-          ctx.globalAlpha = 0.42;
-          ctx.stroke();
-          ctx.restore();
-        }
-      });
-    }
-
-    function roughenGeometry(geometry, amount) {
-      const positions = geometry.attributes.position;
-      const vector = new THREE.Vector3();
-      for (let i = 0; i < positions.count; i += 1) {
-        vector.fromBufferAttribute(positions, i);
-        const noise = 1 + (Math.random() - 0.5) * amount;
-        vector.multiplyScalar(noise);
-        positions.setXYZ(i, vector.x, vector.y, vector.z);
-      }
-      positions.needsUpdate = true;
-      geometry.computeVertexNormals();
-      return geometry;
-    }
-
-    function getOpenPosition() {
-      for (let i = 0; i < 40; i += 1) {
-        const x = (Math.random() - 0.5) * trayInnerSize * 0.78;
-        const z = (Math.random() - 0.5) * trayInnerSize * 0.78;
-        const tooClose = editableObjects.some((object) => object.position.distanceTo(new THREE.Vector3(x, object.position.y, z)) < 0.72);
-        if (!tooClose) return { x, z };
-      }
-
-      return {
-        x: (Math.random() - 0.5) * trayInnerSize * 0.62,
-        z: (Math.random() - 0.5) * trayInnerSize * 0.62
-      };
-    }
-
-    function setActive(selector, value) {
-      document.querySelectorAll(selector).forEach((button) => {
-        const isActive = Object.values(button.dataset).includes(value);
-        button.classList.toggle("active", isActive);
-      });
-    }
-
-    function showToast(message) {
-      toast.textContent = message;
-      toast.classList.add("visible");
-      clearTimeout(state.toastTimer);
-      state.toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 1500);
-    }
-
-    function modeHint() {
-      if (state.mode === "rotate") return "drag sideways to rotate";
-      if (state.mode === "scale") return "drag upward to scale";
-      return "drag across the sand to move";
-    }
-
-    function disposeTree(root) {
-      root.traverse((child) => {
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) {
-          const materialsToDispose = Array.isArray(child.material) ? child.material : [child.material];
-          materialsToDispose.forEach((material) => material.dispose());
-        }
-      });
-    }
-
-    function onResize() {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    }
-
-    function clamp(value, min, max) {
-      return Math.min(max, Math.max(min, value));
-    }
-
-    function round(value) {
-      return Math.round(value * 1000) / 1000;
-    }
-
-    function capitalize(value) {
-      return value.charAt(0).toUpperCase() + value.slice(1);
-    }
-  </script>
+  <script type="module" src="./main.js"></script>
 </body>
 </html>

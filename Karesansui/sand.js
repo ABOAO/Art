@@ -22,23 +22,75 @@ export function createSand() {
 
   // ---- fine grain color map (tiled) ----
   const grain = document.createElement("canvas");
-  grain.width = 256;
-  grain.height = 256;
+  grain.width = 512;
+  grain.height = 512;
   const gctx = grain.getContext("2d");
   gctx.fillStyle = "#ffffff";
-  gctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 14000; i += 1) {
+  gctx.fillRect(0, 0, 512, 512);
+  // base speckle
+  for (let i = 0; i < 52000; i += 1) {
     const v = Math.random();
     gctx.fillStyle = v < 0.5
-      ? `rgba(96, 82, 60, ${0.03 + Math.random() * 0.07})`
-      : `rgba(255, 255, 244, ${0.04 + Math.random() * 0.08})`;
-    gctx.fillRect(Math.random() * 256, Math.random() * 256, 1, 1);
+      ? `rgba(96, 82, 60, ${0.03 + Math.random() * 0.08})`
+      : `rgba(255, 255, 244, ${0.04 + Math.random() * 0.09})`;
+    gctx.fillRect(Math.random() * 512, Math.random() * 512, 1, 1);
+  }
+  // individual pebbles with a lit edge and a shadow edge
+  for (let i = 0; i < 2600; i += 1) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 0.7 + Math.random() * 1.5;
+    gctx.fillStyle = `rgba(70, 58, 42, ${0.1 + Math.random() * 0.14})`;
+    gctx.beginPath();
+    gctx.ellipse(x, y + r * 0.4, r, r * 0.75, Math.random() * Math.PI, 0, Math.PI * 2);
+    gctx.fill();
+    gctx.fillStyle = `rgba(255, 252, 240, ${0.12 + Math.random() * 0.16})`;
+    gctx.beginPath();
+    gctx.ellipse(x, y - r * 0.22, r * 0.8, r * 0.55, Math.random() * Math.PI, 0, Math.PI * 2);
+    gctx.fill();
+  }
+  // soft tonal patches so the field is not uniform
+  for (let i = 0; i < 60; i += 1) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 24 + Math.random() * 60;
+    const dark = Math.random() < 0.5;
+    const grd = gctx.createRadialGradient(x, y, 1, x, y, r);
+    grd.addColorStop(0, dark ? "rgba(88, 74, 54, 0.05)" : "rgba(255, 253, 244, 0.06)");
+    grd.addColorStop(1, "rgba(0,0,0,0)");
+    gctx.fillStyle = grd;
+    gctx.fillRect(0, 0, 512, 512);
   }
   const grainTex = new THREE.CanvasTexture(grain);
   grainTex.wrapS = THREE.RepeatWrapping;
   grainTex.wrapT = THREE.RepeatWrapping;
-  grainTex.repeat.set(10, 6.4);
+  grainTex.repeat.set(7, 4.5);
+  grainTex.anisotropy = 8;
   grainTex.colorSpace = THREE.SRGBColorSpace;
+
+  // ---- micro bump (gravel relief, tiled) ----
+  const micro = document.createElement("canvas");
+  micro.width = 256;
+  micro.height = 256;
+  const mctx = micro.getContext("2d");
+  mctx.fillStyle = "rgb(128,128,128)";
+  mctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5200; i += 1) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const r = 0.5 + Math.random() * 1.1;
+    const up = Math.random() < 0.55;
+    mctx.fillStyle = up
+      ? `rgba(220,220,220,${0.3 + Math.random() * 0.4})`
+      : `rgba(40,40,40,${0.25 + Math.random() * 0.35})`;
+    mctx.beginPath();
+    mctx.arc(x, y, r, 0, Math.PI * 2);
+    mctx.fill();
+  }
+  const microTex = new THREE.CanvasTexture(micro);
+  microTex.wrapS = THREE.RepeatWrapping;
+  microTex.wrapT = THREE.RepeatWrapping;
+  microTex.repeat.set(26, 16.7);
 
   // ---- mesh ----
   const geometry = new THREE.PlaneGeometry(FIELD.w, FIELD.d, 420, 270);
@@ -50,11 +102,25 @@ export function createSand() {
     roughness: 1,
     metalness: 0,
     bumpMap: heightTex,
-    bumpScale: 0.6,
+    bumpScale: 0.78,
     displacementMap: heightTex,
-    displacementScale: 0.11,
-    displacementBias: -0.055
+    displacementScale: 0.125,
+    displacementBias: -0.0625
   });
+
+  // layer the micro gravel relief on top of the rake heightmap bump
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uMicroMap = { value: microTex };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <bumpmap_pars_fragment>",
+        "uniform sampler2D uMicroMap;\n#include <bumpmap_pars_fragment>"
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>\n        {\n          vec2 mUv = vBumpMapUv * vec2(26.0, 16.7);\n          float mh = texture2D(uMicroMap, mUv).r - 0.5;\n          vec2 dxy = vec2(dFdx(mh), dFdy(mh)) * 14.0;\n          normal = normalize(normal + vec3(-dxy.x, -dxy.y, 0.0) * 0.55);\n        }`
+      );
+  };
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
@@ -64,6 +130,7 @@ export function createSand() {
   let tines = 5;
   const spacing = 12;   // px between tines (= 12.5 cm)
   let last = null;
+  const hooks = { stroke: null };
 
   function toPx(point) {
     return {
@@ -126,10 +193,12 @@ export function createSand() {
   function move(worldPoint) {
     if (!last) return false;
     const p = toPx(worldPoint);
-    if (Math.hypot(p.x - last.x, p.y - last.y) < 3) return false;
+    const dist = Math.hypot(p.x - last.x, p.y - last.y);
+    if (dist < 3) return false;
     segment(last, p);
     last = p;
     heightTex.needsUpdate = true;
+    if (hooks.stroke) hooks.stroke(Math.min(dist / 14, 2.2));
     return true;
   }
 
@@ -252,6 +321,9 @@ export function createSand() {
     },
     getTines() {
       return tines;
+    },
+    onStroke(fn) {
+      hooks.stroke = fn;
     }
   };
 }

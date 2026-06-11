@@ -46,12 +46,8 @@
     }
 
     #viewport {
-      --sky-top: #f6dcc2;
-      --sky-bottom: #cda87b;
       z-index: 1;
-      background:
-        radial-gradient(circle at 47% 44%, rgba(255, 251, 236, 0.22), transparent 34%),
-        linear-gradient(160deg, var(--sky-top), var(--sky-bottom));
+      background: linear-gradient(160deg, #f6dcc2, #cda87b);
     }
 
     #viewport canvas {
@@ -73,9 +69,7 @@
     #ambience {
       z-index: 2;
       pointer-events: none;
-      background:
-        radial-gradient(circle at 48% 42%, rgba(255, 255, 255, 0), rgba(18, 12, 8, 0.16) 72%),
-        linear-gradient(180deg, rgba(255, 246, 228, 0.16), rgba(78, 48, 24, 0.18));
+      background: radial-gradient(circle at 49% 44%, rgba(255, 255, 255, 0), rgba(18, 12, 8, 0.17) 78%);
       mix-blend-mode: multiply;
     }
 
@@ -141,7 +135,7 @@
       position: absolute;
       display: grid;
       gap: 12px;
-      width: 196px;
+      width: 200px;
       padding: 12px;
     }
 
@@ -283,7 +277,7 @@
         top: auto;
         bottom: 64px;
         width: calc(50vw - 22px);
-        max-height: 42vh;
+        max-height: 46vh;
         overflow: auto;
         padding: 10px;
       }
@@ -321,12 +315,21 @@
       <div class="divider"></div>
       <div class="segmented" aria-label="時辰">
         <button class="control-button active" type="button" data-time="morning"><span class="glyph">朝</span><span>早晨</span></button>
+        <button class="control-button" type="button" data-time="noon"><span class="glyph">午</span><span>正午</span></button>
         <button class="control-button" type="button" data-time="evening"><span class="glyph">夕</span><span>黃昏</span></button>
         <button class="control-button" type="button" data-time="night"><span class="glyph">夜</span><span>夜晚</span></button>
       </div>
     </header>
 
-    <aside class="panel left glass" aria-label="季節">
+    <aside class="panel left glass" aria-label="佈景與天候">
+      <section class="section">
+        <h2 class="section-title">佈景</h2>
+        <div class="button-grid single">
+          <button class="control-button active" type="button" data-scene="island"><span class="glyph">島</span><span>島庭・瀑石</span></button>
+          <button class="control-button" type="button" data-scene="stone"><span class="glyph">石</span><span>石庭・十五石</span></button>
+          <button class="control-button" type="button" data-scene="moon"><span class="glyph">月</span><span>月庭・竹影</span></button>
+        </div>
+      </section>
       <section class="section">
         <h2 class="section-title">季節</h2>
         <div class="button-grid">
@@ -336,9 +339,17 @@
           <button class="control-button" type="button" data-season="winter"><span class="glyph">冬</span><span>雪</span></button>
         </div>
       </section>
+      <section class="section">
+        <h2 class="section-title">天候</h2>
+        <div class="button-grid">
+          <button class="control-button active" type="button" data-weather="clear"><span class="glyph">晴</span><span>晴</span></button>
+          <button class="control-button" type="button" data-weather="rain"><span class="glyph">雨</span><span>雨</span></button>
+          <button class="control-button" type="button" data-weather="fog"><span class="glyph">霧</span><span>霧</span></button>
+        </div>
+      </section>
     </aside>
 
-    <aside class="panel right glass" aria-label="沙紋工具">
+    <aside class="panel right glass" aria-label="沙紋工具與環境音">
       <section class="section">
         <h2 class="section-title">道具</h2>
         <div class="button-grid">
@@ -355,6 +366,16 @@
         <div class="slider-row">
           <label for="tineRange"><span>耙齒數</span><span>3 – 7</span></label>
           <input type="range" id="tineRange" min="3" max="7" step="1" value="5">
+        </div>
+      </section>
+      <section class="section">
+        <h2 class="section-title">環境音</h2>
+        <div class="button-grid single">
+          <button class="control-button active" type="button" id="soundToggle"><span class="glyph">音</span><span>環境音 開</span></button>
+        </div>
+        <div class="slider-row">
+          <label for="volumeRange"><span>音量</span><span>靜 – 響</span></label>
+          <input type="range" id="volumeRange" min="0" max="100" step="1" value="70">
         </div>
       </section>
     </aside>

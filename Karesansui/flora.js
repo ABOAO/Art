@@ -300,6 +300,94 @@ export class FallingParticles {
   }
 }
 
+// ---------- bamboo grove (instanced, used as backdrop) ----------
+export function buildBambooGrove({ seed = 21, count = 46, width = 14, depth = 2.6 } = {}) {
+  const rng = mulberry32(seed);
+  const group = new THREE.Group();
+
+  const stalkGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
+  stalkGeo.translate(0, 0.5, 0);
+  const stalkMat = new THREE.MeshStandardMaterial({ color: 0x7c9a55, roughness: 0.72 });
+  const stalks = new THREE.InstancedMesh(stalkGeo, stalkMat, count);
+  stalks.castShadow = true;
+
+  const ringGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x55703c, roughness: 0.8 });
+  const ringsPer = 7;
+  const rings = new THREE.InstancedMesh(ringGeo, ringMat, count * ringsPer);
+
+  const leafGeo = new THREE.PlaneGeometry(0.46, 0.085);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x5d7f42, roughness: 0.9, side: THREE.DoubleSide });
+  const leavesPer = 26;
+  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, count * leavesPer);
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const c = new THREE.Color();
+
+  let ringI = 0;
+  let leafI = 0;
+  for (let i = 0; i < count; i += 1) {
+    const x = (rng() - 0.5) * width;
+    const z = (rng() - 0.5) * depth;
+    const h = 4.2 + rng() * 2.2;
+    const r = 0.038 + rng() * 0.03;
+    const leanX = (rng() - 0.5) * 0.09;
+    const leanZ = (rng() - 0.5) * 0.07;
+
+    e.set(leanZ, rng() * Math.PI, leanX);
+    q.setFromEuler(e);
+    p.set(x, 0, z);
+    s.set(r, h, r);
+    m.compose(p, q, s);
+    stalks.setMatrixAt(i, m);
+    c.set(0x7c9a55).offsetHSL((rng() - 0.5) * 0.03, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.1);
+    stalks.setColorAt(i, c);
+
+    // node rings along the stalk
+    for (let k = 0; k < ringsPer; k += 1) {
+      const hy = (k + 0.6) * (h / (ringsPer + 0.5));
+      p.set(x + leanX * hy * 0.8, hy, z + leanZ * hy * 0.8);
+      s.set(r * 1.12, 0.022, r * 1.12);
+      e.set(leanZ, 0, leanX);
+      q.setFromEuler(e);
+      m.compose(p, q, s);
+      rings.setMatrixAt(ringI, m);
+      ringI += 1;
+    }
+
+    // leaves near the top
+    for (let k = 0; k < leavesPer; k += 1) {
+      const hy = h * (0.55 + rng() * 0.45);
+      const a = rng() * Math.PI * 2;
+      const rr = 0.12 + rng() * 0.55;
+      p.set(
+        x + leanX * hy * 0.8 + Math.cos(a) * rr,
+        hy,
+        z + leanZ * hy * 0.8 + Math.sin(a) * rr
+      );
+      e.set((rng() - 0.5) * 1.1, rng() * Math.PI * 2, -0.5 - rng() * 0.7);
+      q.setFromEuler(e);
+      const sc = 0.75 + rng() * 0.65;
+      s.set(sc, sc, sc);
+      m.compose(p, q, s);
+      leaves.setMatrixAt(leafI, m);
+      c.set(0x5d7f42).offsetHSL((rng() - 0.5) * 0.04, (rng() - 0.5) * 0.1, (rng() - 0.5) * 0.12);
+      leaves.setColorAt(leafI, c);
+      leafI += 1;
+    }
+  }
+  stalks.instanceMatrix.needsUpdate = true;
+  rings.instanceMatrix.needsUpdate = true;
+  leaves.instanceMatrix.needsUpdate = true;
+
+  group.add(stalks, rings, leaves);
+  return { group, leaves };
+}
+
 // ---------- season palettes ----------
 export const SEASON_FLORA = {
   spring: {

@@ -1,29 +1,32 @@
-// Karesansui — realistic dry-landscape garden.
-// Rakeable gravel, waterfall corner, seasonal trees, day/night light.
+// Karesansui v2 — three gardens, four times of day, weather, synthesized ambience.
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.module.js";
 import { createSand, FIELD } from "./sand.js";
-import { createWaterfall } from "./waterfall.js";
-import {
-  buildDeciduousTree, buildPine, buildMossMound,
-  setLeafPalette, FallingParticles, SEASON_FLORA
-} from "./flora.js";
+import { FallingParticles } from "./flora.js";
+import { createSky } from "./sky.js";
+import { Weather } from "./weather.js";
+import { GardenAudio } from "./audio.js";
+import { buildIslandGarden } from "./garden-island.js";
+import { buildStoneGarden } from "./garden-stone.js";
+import { buildMoonGarden } from "./garden-moon.js";
 
 const viewport = document.querySelector("#viewport");
-const ambience = document.querySelector("#ambience");
 const toast = document.querySelector("#toast");
 const hint = document.querySelector("#hint");
 
-const SETTINGS_KEY = "karesansui-real";
-const SAND_KEY = "karesansui-real-sand";
+const SETTINGS_KEY = "karesansui-v2";
+const sandKey = (g) => `karesansui-v2-sand-${g}`;
 
-const state = { season: "summer", time: "morning", tool: "rake", raking: false, saveTimer: 0 };
+const state = {
+  garden: "island", season: "summer", time: "morning", weather: "clear",
+  tool: "rake", raking: false, saveTimer: 0
+};
 
 // ---------- renderer / scene ----------
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xf2dcc0, 15, 34);
+scene.fog = new THREE.Fog(0xf2dcc0, 15, 38);
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 90);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 160);
 camera.position.set(4.6, 5.6, 10.8);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -52,7 +55,7 @@ const hemiLight = new THREE.HemisphereLight(0xffefd5, 0x4d4234, 1.45);
 scene.add(hemiLight);
 
 const keyLight = new THREE.DirectionalLight(0xffdfad, 4.0);
-keyLight.position.set(-6.5, 10.5, 6.5);
+keyLight.position.set(6.5, 5.2, 6.0);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.camera.left = -11;
@@ -60,19 +63,26 @@ keyLight.shadow.camera.right = 11;
 keyLight.shadow.camera.top = 11;
 keyLight.shadow.camera.bottom = -11;
 keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 32;
+keyLight.shadow.camera.far = 60;
 keyLight.shadow.bias = -0.0004;
 scene.add(keyLight);
+scene.add(keyLight.target);
 
 const rimLight = new THREE.DirectionalLight(0xbfd7ff, 0.8);
 rimLight.position.set(8, 5, -7);
 scene.add(rimLight);
 
-// ---------- gravel field ----------
+// ---------- sky / weather / audio ----------
+const sky = createSky();
+scene.add(sky.group);
+const weatherFx = new Weather(scene);
+const audio = new GardenAudio();
+
+// ---------- gravel field + frame + veranda (shared) ----------
 const sand = createSand();
 scene.add(sand.mesh);
+sand.onStroke((speed) => audio.rake(speed));
 
-// dark stone border frame
 const frameMat = new THREE.MeshStandardMaterial({ color: 0x46413a, roughness: 0.85 });
 const frameH = 0.16;
 [
@@ -85,10 +95,7 @@ const frameH = 0.16;
   bar.receiveShadow = true;
   scene.add(bar);
 });
-[
-  [-FIELD.w / 2 - 0.11, 0],
-  [FIELD.w / 2 + 0.11, 0]
-].forEach(([x, z]) => {
+[[-FIELD.w / 2 - 0.11, 0], [FIELD.w / 2 + 0.11, 0]].forEach(([x, z]) => {
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, frameH, FIELD.d + 0.5), frameMat);
   bar.position.set(x, frameH / 2 - 0.02, z);
   bar.castShadow = true;
@@ -96,46 +103,6 @@ const frameH = 0.16;
   scene.add(bar);
 });
 
-// ---------- walls (earthen, tiled cap) ----------
-const plasterMat = new THREE.MeshStandardMaterial({ color: 0xd9cfb8, roughness: 0.96 });
-const tileMat = new THREE.MeshStandardMaterial({ color: 0x3c4146, roughness: 0.6 });
-const woodMat = new THREE.MeshStandardMaterial({ color: 0x4f3a28, roughness: 0.88 });
-
-function buildWall(length) {
-  const wall = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(length, 1.42, 0.3), plasterMat);
-  body.position.y = 0.78;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  wall.add(body);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(length, 0.18, 0.4), woodMat);
-  base.position.y = 0.09;
-  wall.add(base);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(length + 0.3, 0.12, 0.56), tileMat);
-  cap.position.y = 1.55;
-  cap.castShadow = true;
-  wall.add(cap);
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(length + 0.34, 0.07, 0.16), tileMat);
-  ridge.position.y = 1.64;
-  wall.add(ridge);
-  for (let x = -length / 2 + 1.4; x < length / 2; x += 2.8) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.42, 0.36), woodMat);
-    post.position.set(x, 0.78, 0);
-    wall.add(post);
-  }
-  return wall;
-}
-
-const backWall = buildWall(15.8);
-backWall.position.set(0, 0, -5.05);
-scene.add(backWall);
-
-const leftWall = buildWall(10.6);
-leftWall.rotation.y = Math.PI / 2;
-leftWall.position.set(-7.55, 0, 0.1);
-scene.add(leftWall);
-
-// ---------- veranda (viewing deck, front edge) ----------
 const veranda = new THREE.Group();
 const deckBase = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.5, 1.9), new THREE.MeshStandardMaterial({ color: 0x3a2c1e, roughness: 0.9 }));
 deckBase.position.set(0, 0.05, 5.62);
@@ -152,235 +119,185 @@ for (let i = 0; i < 14; i += 1) {
 }
 scene.add(veranda);
 
-// ---------- backdrop: forest blobs + hedge ----------
-const forestMat = new THREE.MeshStandardMaterial({ color: 0x4a6b3c, roughness: 1 });
-[
-  [-5.5, 1.9, -7.2, 2.6], [-1.5, 2.3, -7.8, 3.1], [2.8, 1.7, -7.0, 2.4],
-  [6.4, 2.1, -7.6, 2.8], [-8.8, 1.8, -3.5, 2.5], [-8.4, 2.2, 1.5, 2.9]
-].forEach(([x, y, z, s], i) => {
-  const blob = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), forestMat.clone());
-  blob.material.color.offsetHSL((i % 3 - 1) * 0.015, 0, (i % 2 ? 0.03 : -0.04));
-  blob.position.set(x, y, z);
-  blob.scale.set(s, s * 0.72, s * 0.9);
-  scene.add(blob);
-});
-const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x32502f, roughness: 1 });
-for (let z = -3.6; z <= 4.2; z += 1.55) {
-  const bush = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), hedgeMat.clone());
-  bush.material.color.offsetHSL(0, 0, (Math.sin(z * 7.3) * 0.04));
-  bush.position.set(7.95, 0.55, z);
-  bush.scale.set(0.95, 0.8, 0.98);
-  bush.castShadow = true;
-  scene.add(bush);
-}
-
-// ---------- rocks ----------
-const snowGroup = new THREE.Group();
-snowGroup.visible = false;
-scene.add(snowGroup);
-const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.9 });
-
-function createRock(seed, sx, sy, sz, x, z, ry) {
-  const geo = new THREE.IcosahedronGeometry(1, 4);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i += 1) {
-    v.fromBufferAttribute(pos, i);
-    const n = 1
-      + Math.sin(v.x * 3.1 + seed) * 0.07
-      + Math.cos(v.y * 4.2 - seed * 1.7) * 0.06
-      + Math.sin(v.z * 5.1 + seed * 0.6) * 0.04
-      + Math.sin(v.x * 11.3 - v.z * 9.1 + seed) * 0.016
-      + Math.cos(v.y * 13.7 + v.x * 8.3 - seed) * 0.012;
-    v.multiplyScalar(n);
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x6e6f68, roughness: 0.93 });
-  mat.color.offsetHSL((Math.sin(seed * 3.1) * 0.5) * 0.03, 0, Math.cos(seed * 2.3) * 0.05);
-  const rock = new THREE.Mesh(geo, mat);
-  rock.scale.set(sx, sy, sz);
-  rock.position.set(x, sy * 0.62, z);
-  rock.rotation.y = ry;
-  rock.castShadow = true;
-  rock.receiveShadow = true;
-  scene.add(rock);
-
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), snowMat);
-  cap.scale.set(sx * 0.82, sy * 0.3, sz * 0.82);
-  cap.position.set(x, sy * 0.62 + sy * 0.82, z);
-  cap.rotation.y = ry;
-  snowGroup.add(cap);
-  return rock;
-}
-
-// stone triad on moss island
-createRock(11, 0.6, 1.3, 0.52, 2.55, -1.15, 0.4);
-createRock(23, 0.56, 0.55, 0.5, 1.6, -0.6, 1.8);
-createRock(37, 0.72, 0.32, 0.6, 2.95, -0.3, -0.7);
-// pair, front-left, directly on the sand
-createRock(51, 0.5, 0.46, 0.44, -2.85, 1.85, 0.9);
-createRock(67, 0.32, 0.24, 0.3, -2.25, 2.2, 2.1);
-
-// ---------- moss islands ----------
-const mossMats = [];
-function placeMoss(seed, radius, x, z) {
-  const moss = buildMossMound({ seed, radius });
-  moss.group.position.set(x, 0.045, z);
-  scene.add(moss.group);
-  mossMats.push(moss.material);
-  return moss;
-}
-placeMoss(5, 1.65, 2.3, -0.85);   // under triad
-placeMoss(9, 1.3, -1.7, -3.35);   // under cherry
-placeMoss(13, 1.5, 5.2, -2.65);   // under maple
-placeMoss(17, 1.0, -5.9, 0.75);   // under pine
-
-// ---------- trees ----------
-const cherry = buildDeciduousTree({ seed: 101, height: 3.0, lean: 0.2, barkColor: 0x5a4434, leafCount: 950, leafSize: 0.1, spread: 1.05 });
-cherry.group.position.set(-1.7, 0.16, -3.35);
-cherry.group.rotation.y = 0.7;
-scene.add(cherry.group);
-
-const maple = buildDeciduousTree({ seed: 202, height: 2.7, lean: -0.24, barkColor: 0x46362a, leafCount: 1050, leafSize: 0.108, spread: 1.2 });
-maple.group.position.set(5.2, 0.18, -2.65);
-maple.group.rotation.y = -0.4;
-scene.add(maple.group);
-
-const pine = buildPine({ seed: 303, height: 2.4 });
-pine.group.position.set(-5.9, 0.12, 0.75);
-pine.group.rotation.y = 1.9;
-scene.add(pine.group);
-
-// snow pads above pine foliage
-pine.pads.forEach((pad) => {
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), snowMat);
-  const wp = pad.getWorldPosition(new THREE.Vector3());
-  cap.scale.set(pad.scale.x * pad.geometry.parameters.radius * 0.92, 0.07, pad.scale.z * pad.geometry.parameters.radius * 0.88);
-  cap.position.set(wp.x, wp.y + pad.scale.y * pad.geometry.parameters.radius * 0.7, wp.z);
-  snowGroup.add(cap);
-});
-
-// ---------- stone lantern ----------
-const lanternLights = [];
-function createLantern(x, z, scale) {
-  const group = new THREE.Group();
-  group.position.set(x, 0.02, z);
-  group.scale.setScalar(scale);
-  const granite = new THREE.MeshStandardMaterial({ color: 0x797a72, roughness: 0.9 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.16, 8), granite);
-  base.position.y = 0.08;
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.6, 10), granite.clone());
-  post.position.y = 0.46;
-  const shelf = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.18, 0.1, 8), granite.clone());
-  shelf.position.y = 0.81;
-  const house = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.4), granite.clone());
-  house.position.y = 1.01;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.46, 0.24, 4), granite.clone());
-  cap.position.y = 1.28;
-  cap.rotation.y = Math.PI / 4;
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), granite.clone());
-  finial.position.y = 1.44;
-  group.add(base, post, shelf, house, cap, finial);
-  group.children.forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
-
-  const glow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.18, 0.28),
-    new THREE.MeshBasicMaterial({ color: 0xffc36f, transparent: true, opacity: 0.16 })
-  );
-  glow.position.y = 1.01;
-  group.add(glow);
-  const light = new THREE.PointLight(0xffb66d, 0, 3.4, 2);
-  light.position.y = 1.05;
-  lanternLights.push(light);
-  group.add(light);
-
-  const capSnow = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), snowMat);
-  capSnow.scale.set(0.42 * scale, 0.07 * scale, 0.42 * scale);
-  capSnow.position.set(x, 0.02 + 1.4 * scale, z);
-  snowGroup.add(capSnow);
-  scene.add(group);
-}
-createLantern(-3.15, -3.7, 0.95);
-
-// ---------- waterfall ----------
-const waterfall = createWaterfall();
-scene.add(waterfall.group);
-
-// ---------- particles ----------
-const particles = new FallingParticles(scene);
-scene.updateMatrixWorld(true);
-
-const cherryCanopy = cherry.group.localToWorld(cherry.canopy.center.clone());
-const mapleCanopy = maple.group.localToWorld(maple.canopy.center.clone());
-
-function particleConfig(season) {
-  if (season === "spring") {
-    const r = cherry.canopy.r + 0.5;
-    return {
-      count: 80, colors: ["#f4bcca", "#f0aabd", "#fad2dc"], size: 0.85, fall: 0.3, sway: 0.3,
-      region: {
-        min: new THREE.Vector3(cherryCanopy.x - r, 0.6, cherryCanopy.z - r),
-        max: new THREE.Vector3(cherryCanopy.x + r, cherryCanopy.y + cherry.canopy.r, cherryCanopy.z + r)
-      }
-    };
-  }
-  if (season === "autumn") {
-    const r = maple.canopy.r + 0.5;
-    return {
-      count: 60, colors: ["#c2422c", "#d95f31", "#a93226", "#dd8a3e"], size: 1.25, fall: 0.5, sway: 0.35,
-      region: {
-        min: new THREE.Vector3(mapleCanopy.x - r, 0.6, mapleCanopy.z - r),
-        max: new THREE.Vector3(mapleCanopy.x + r, mapleCanopy.y + maple.canopy.r, mapleCanopy.z + r)
-      }
-    };
-  }
-  if (season === "winter") {
-    return {
-      count: 170, colors: ["#ffffff", "#f2f6fa"], size: 0.6, fall: 0.55, sway: 0.14,
-      region: {
-        min: new THREE.Vector3(-7.6, 3.2, -5.2),
-        max: new THREE.Vector3(7.6, 6.0, 5.2)
-      }
-    };
-  }
-  return null;
-}
-
-// ---------- sand pattern features ----------
-const sandFeatures = [
-  ...waterfall.sandFeatures,
-  { x: 2.3, z: -0.85, r: 1.7 },
-  { x: -1.7, z: -3.35, r: 1.35 },
-  { x: 5.2, z: -2.65, r: 1.55 },
-  { x: -5.9, z: 0.75, r: 1.05 },
-  { x: -2.65, z: 1.95, r: 0.95 },
-  { x: -3.15, z: -3.7, r: 0.55 }
-];
-
-// ---------- seasons ----------
-const SEASONS = {
-  spring: { sand: "#efe7d2", fogTint: 1 },
-  summer: { sand: "#ece5d3", fogTint: 1 },
-  autumn: { sand: "#e9dcc2", fogTint: 1 },
-  winter: { sand: "#f3f2ec", fogTint: 1 }
+// ---------- gardens ----------
+const gardens = {
+  island: buildIslandGarden(),
+  stone: buildStoneGarden(),
+  moon: buildMoonGarden()
 };
+Object.values(gardens).forEach((g) => {
+  g.group.visible = false;
+  scene.add(g.group);
+});
+const particles = new FallingParticles(scene);
+const activeGarden = () => gardens[state.garden];
+
+// ---------- environment (time × weather × season) ----------
+const C = (hex) => new THREE.Color(hex);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function makeEnv(o) {
+  return {
+    keyI: o.keyI, keyColor: C(o.keyColor), keyPos: o.keyPos,
+    hemiI: o.hemiI, hemiSky: C(o.hemiSky), hemiGround: C(o.hemiGround),
+    rimI: o.rimI, exposure: o.exposure,
+    fogColor: C(o.fogColor), fogNear: o.fogNear, fogFar: o.fogFar,
+    skyTop: C(o.skyTop), skyHorizon: C(o.skyHorizon), skyBottom: C(o.skyBottom),
+    sunGlow: o.sunGlow, starAlpha: o.starAlpha, moonAlpha: o.moonAlpha,
+    cloudAlpha: o.cloudAlpha, cloudTint: C(o.cloudTint), lantern: o.lantern
+  };
+}
+
+const TIMES = {
+  morning: makeEnv({
+    keyI: 3.6, keyColor: "#ffe2b0", keyPos: V(6.5, 5.2, 6.0),
+    hemiI: 1.35, hemiSky: "#ffefd5", hemiGround: "#4d4234", rimI: 0.7, exposure: 1.04,
+    fogColor: "#f2dcc0", fogNear: 15, fogFar: 38,
+    skyTop: "#8fb8dd", skyHorizon: "#f4dcba", skyBottom: "#d9bb90",
+    sunGlow: 1, starAlpha: 0, moonAlpha: 0, cloudAlpha: 0.5, cloudTint: "#ffffff", lantern: 0
+  }),
+  noon: makeEnv({
+    keyI: 4.4, keyColor: "#fff3de", keyPos: V(1.2, 12, 3.4),
+    hemiI: 1.6, hemiSky: "#fdf6e8", hemiGround: "#55503f", rimI: 0.6, exposure: 1.06,
+    fogColor: "#e8e0cd", fogNear: 16, fogFar: 44,
+    skyTop: "#6fa3d8", skyHorizon: "#dfe9ec", skyBottom: "#cabb9b",
+    sunGlow: 0.85, starAlpha: 0, moonAlpha: 0, cloudAlpha: 0.55, cloudTint: "#ffffff", lantern: 0
+  }),
+  evening: makeEnv({
+    keyI: 2.9, keyColor: "#ffa468", keyPos: V(-8, 2.8, 4.6),
+    hemiI: 0.95, hemiSky: "#ffd9b3", hemiGround: "#3e3329", rimI: 0.5, exposure: 1.0,
+    fogColor: "#e2b183", fogNear: 13, fogFar: 36,
+    skyTop: "#7a7aa8", skyHorizon: "#f2a868", skyBottom: "#b97a4e",
+    sunGlow: 1, starAlpha: 0.12, moonAlpha: 0.15, cloudAlpha: 0.6, cloudTint: "#ffd9b0", lantern: 0.85
+  }),
+  night: makeEnv({
+    keyI: 0.85, keyColor: "#b8ccf5", keyPos: V(-9, 14, -18),
+    hemiI: 0.42, hemiSky: "#6f82b5", hemiGround: "#1d2230", rimI: 0.9, exposure: 0.86,
+    fogColor: "#2c3550", fogNear: 12, fogFar: 36,
+    skyTop: "#101a30", skyHorizon: "#2c3a55", skyBottom: "#11151f",
+    sunGlow: 0, starAlpha: 1, moonAlpha: 1, cloudAlpha: 0.16, cloudTint: "#93a3c4", lantern: 1.8
+  })
+};
+
+function computeTarget() {
+  const base = TIMES[state.time];
+  const e = makeEnv({
+    keyI: base.keyI, keyColor: "#ffffff", keyPos: base.keyPos.clone(),
+    hemiI: base.hemiI, hemiSky: "#ffffff", hemiGround: "#000000", rimI: base.rimI, exposure: base.exposure,
+    fogColor: "#ffffff", fogNear: base.fogNear, fogFar: base.fogFar,
+    skyTop: "#ffffff", skyHorizon: "#ffffff", skyBottom: "#ffffff",
+    sunGlow: base.sunGlow, starAlpha: base.starAlpha, moonAlpha: base.moonAlpha,
+    cloudAlpha: base.cloudAlpha, cloudTint: "#ffffff", lantern: base.lantern
+  });
+  e.keyColor.copy(base.keyColor);
+  e.hemiSky.copy(base.hemiSky);
+  e.hemiGround.copy(base.hemiGround);
+  e.fogColor.copy(base.fogColor);
+  e.skyTop.copy(base.skyTop);
+  e.skyHorizon.copy(base.skyHorizon);
+  e.skyBottom.copy(base.skyBottom);
+  e.cloudTint.copy(base.cloudTint);
+
+  if (state.season === "winter") {
+    const pale = C("#dfe7ee");
+    e.skyTop.lerp(pale, 0.2);
+    e.skyHorizon.lerp(pale, 0.2);
+    e.skyBottom.lerp(pale, 0.25);
+    e.fogColor.lerp(pale, 0.3);
+    e.keyColor.lerp(C("#ffffff"), 0.3);
+  }
+
+  if (state.weather === "rain") {
+    const grey = state.time === "night" ? C("#1f2530") : C("#9aa4ad");
+    e.keyI *= 0.32;
+    e.hemiI *= 0.85;
+    e.sunGlow = 0;
+    e.cloudAlpha = 1;
+    e.cloudTint.lerp(grey, 0.7);
+    e.skyTop.lerp(grey, 0.55);
+    e.skyHorizon.lerp(grey, 0.55);
+    e.skyBottom.lerp(grey, 0.5);
+    e.fogColor.lerp(grey, 0.55);
+    e.fogNear = 11;
+    e.fogFar = 30;
+    e.starAlpha *= 0.05;
+    e.moonAlpha *= 0.15;
+    e.exposure -= 0.04;
+  } else if (state.weather === "fog") {
+    const milk = state.time === "night" ? C("#39414f") : C("#d9dcd6");
+    e.keyI *= 0.55;
+    e.sunGlow *= 0.2;
+    e.cloudAlpha = Math.max(e.cloudAlpha, 0.8);
+    e.cloudTint.lerp(milk, 0.6);
+    e.skyTop.lerp(milk, 0.45);
+    e.skyHorizon.lerp(milk, 0.6);
+    e.skyBottom.lerp(milk, 0.55);
+    e.fogColor.lerp(milk, 0.7);
+    e.fogNear = 5.5;
+    e.fogFar = 17;
+    e.starAlpha *= 0.12;
+    e.moonAlpha *= 0.35;
+  }
+  return e;
+}
+
+let envTarget = computeTarget();
+const env = computeTarget(); // current (lerped) values
+
+function lerpEnv(dt) {
+  const k = 1 - Math.exp(-dt * 2.0);
+  Object.keys(env).forEach((key) => {
+    const cur = env[key];
+    const tgt = envTarget[key];
+    if (typeof cur === "number") env[key] = cur + (tgt - cur) * k;
+    else cur.lerp(tgt, k); // Color and Vector3 both have lerp
+  });
+}
+
+function applyEnv() {
+  keyLight.intensity = env.keyI;
+  keyLight.color.copy(env.keyColor);
+  keyLight.position.copy(env.keyPos);
+  hemiLight.intensity = env.hemiI;
+  hemiLight.color.copy(env.hemiSky);
+  hemiLight.groundColor.copy(env.hemiGround);
+  rimLight.intensity = env.rimI;
+  renderer.toneMappingExposure = env.exposure;
+  scene.fog.color.copy(env.fogColor);
+  scene.fog.near = env.fogNear;
+  scene.fog.far = env.fogFar;
+  sky.apply(env);
+  Object.values(gardens).forEach((g) => {
+    g.lanternLights.forEach((l) => { l.intensity = env.lantern; });
+  });
+}
+
+// ---------- seasons / sand tones ----------
+const SEASONS = {
+  spring: { sand: "#efe7d2" }, summer: { sand: "#ece5d3" },
+  autumn: { sand: "#e9dcc2" }, winter: { sand: "#f3f2ec" }
+};
+
+function audioState() {
+  const g = activeGarden();
+  return {
+    time: state.time, season: state.season, weather: state.weather,
+    waterfall: g.audio.waterfall, frozen: state.season === "winter", shishi: g.audio.shishi
+  };
+}
+
+function refreshAtmosphere() {
+  envTarget = computeTarget();
+  weatherFx.set(state.weather, state.season);
+  audio.update(audioState());
+}
 
 function applySeason(season, silent) {
   state.season = season;
-  const flora = SEASON_FLORA[season];
-  setLeafPalette(cherry.leaves, flora.cherry, 11);
-  setLeafPalette(maple.leaves, flora.maple, 23);
-  cherry.leaves.visible = flora.deciduousVisible;
-  maple.leaves.visible = flora.deciduousVisible;
-  mossMats.forEach((m, i) => {
-    m.color.set(flora.moss);
-    m.color.offsetHSL((i % 3 - 1) * 0.012, 0, (i % 2 ? 0.02 : -0.025));
-  });
+  Object.values(gardens).forEach((g) => g.applySeason(season));
   sand.setTone(SEASONS[season].sand);
-  waterfall.setWinter(season === "winter");
-  snowGroup.visible = season === "winter";
-  particles.configure(particleConfig(season));
+  particles.configure(activeGarden().particleConfig(season));
+  refreshAtmosphere();
   setActive("[data-season]", season);
   saveSettings();
   if (!silent) showToast({
@@ -388,44 +305,39 @@ function applySeason(season, silent) {
   }[season]);
 }
 
-// ---------- time of day ----------
-const TIMES = {
-  morning: {
-    key: 4.0, keyColor: 0xffdfad, hemi: 1.45, rim: 0.8, exposure: 1.04,
-    fog: 0xf2dcc0, top: "#f6dcc2", bottom: "#cda87b", lantern: 0,
-    overlay: "radial-gradient(circle at 48% 42%, rgba(255,255,255,0), rgba(18,12,8,0.16) 72%), linear-gradient(180deg, rgba(255,246,228,0.16), rgba(78,48,24,0.18))"
-  },
-  evening: {
-    key: 3.2, keyColor: 0xffa468, hemi: 1.0, rim: 0.5, exposure: 1.0,
-    fog: 0xe2b183, top: "#e9ad79", bottom: "#6d4935", lantern: 0.8,
-    overlay: "radial-gradient(circle at 44% 42%, rgba(255,196,132,0.02), rgba(40,18,10,0.27) 74%), linear-gradient(180deg, rgba(255,177,105,0.18), rgba(45,22,14,0.32))"
-  },
-  night: {
-    key: 0.9, keyColor: 0xaec3ff, hemi: 0.5, rim: 1.1, exposure: 0.85,
-    fog: 0x3c4660, top: "#59657d", bottom: "#171a23", lantern: 1.8,
-    overlay: "radial-gradient(circle at 52% 46%, rgba(180,205,255,0.02), rgba(3,5,12,0.44) 76%), linear-gradient(180deg, rgba(56,68,96,0.22), rgba(4,6,11,0.48))"
-  }
-};
-
 function applyTime(time, silent) {
   state.time = time;
-  const t = TIMES[time];
-  keyLight.intensity = t.key;
-  keyLight.color.set(t.keyColor);
-  hemiLight.intensity = t.hemi;
-  rimLight.intensity = t.rim;
-  renderer.toneMappingExposure = t.exposure;
-  scene.fog.color.set(t.fog);
-  viewport.style.setProperty("--sky-top", t.top);
-  viewport.style.setProperty("--sky-bottom", t.bottom);
-  ambience.style.background = t.overlay;
-  lanternLights.forEach((l) => { l.intensity = t.lantern; });
+  refreshAtmosphere();
   setActive("[data-time]", time);
   saveSettings();
-  if (!silent) showToast({ morning: "朝", evening: "夕暮", night: "夜" }[time]);
+  if (!silent) showToast({ morning: "朝 — 晨光", noon: "午 — 日盛", evening: "夕 — 暮色", night: "夜 — 月明" }[time]);
 }
 
-// ---------- raking interaction ----------
+function applyWeather(weather, silent) {
+  state.weather = weather;
+  refreshAtmosphere();
+  setActive("[data-weather]", weather);
+  saveSettings();
+  if (!silent) showToast({
+    clear: "晴 — 天朗氣清",
+    rain: state.season === "winter" ? "雪 — 紛紛揚揚" : "雨 — 細雨敲沙",
+    fog: "霧 — 山色朦朧"
+  }[weather]);
+}
+
+function applyGarden(garden, silent) {
+  state.garden = garden;
+  Object.entries(gardens).forEach(([name, g]) => { g.group.visible = name === garden; });
+  const g = activeGarden();
+  if (!sand.load(sandKey(garden))) sand.classic(g.sandFeatures);
+  particles.configure(g.particleConfig(state.season));
+  refreshAtmosphere();
+  setActive("[data-scene]", garden);
+  saveSettings();
+  if (!silent) showToast({ island: "島庭 — 瀑石之景", stone: "石庭 — 十五石", moon: "月庭 — 竹影向月" }[garden]);
+}
+
+// ---------- raking ----------
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -474,7 +386,7 @@ function endRake(event) {
     renderer.domElement.releasePointerCapture(event.pointerId);
   }
   clearTimeout(state.saveTimer);
-  state.saveTimer = setTimeout(() => sand.save(SAND_KEY), 700);
+  state.saveTimer = setTimeout(() => sand.save(sandKey(state.garden)), 700);
 }
 renderer.domElement.addEventListener("pointerup", endRake);
 renderer.domElement.addEventListener("pointercancel", endRake);
@@ -502,36 +414,74 @@ function setTool(tool) {
     : "拖曳旋轉視角 ・ 滾輪縮放";
 }
 
+document.querySelectorAll("[data-scene]").forEach((b) => b.addEventListener("click", () => applyGarden(b.dataset.scene)));
 document.querySelectorAll("[data-season]").forEach((b) => b.addEventListener("click", () => applySeason(b.dataset.season)));
 document.querySelectorAll("[data-time]").forEach((b) => b.addEventListener("click", () => applyTime(b.dataset.time)));
+document.querySelectorAll("[data-weather]").forEach((b) => b.addEventListener("click", () => applyWeather(b.dataset.weather)));
 document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
 
 document.querySelector("#smoothSand").addEventListener("click", () => {
   sand.smooth();
-  sand.save(SAND_KEY);
+  sand.save(sandKey(state.garden));
   showToast("沙面已撫平");
 });
 document.querySelector("#classicSand").addEventListener("click", () => {
-  sand.classic(sandFeatures);
-  sand.save(SAND_KEY);
+  sand.classic(activeGarden().sandFeatures);
+  sand.save(sandKey(state.garden));
   showToast("已鋪上古典紋樣");
 });
 document.querySelector("#tineRange").addEventListener("input", (event) => {
   sand.setTines(Number(event.target.value));
 });
 
+// ---------- sound UI ----------
+const soundToggle = document.querySelector("#soundToggle");
+const soundGlyph = soundToggle.querySelector(".glyph");
+const soundLabel = soundToggle.querySelector("span:last-child");
+const volumeRange = document.querySelector("#volumeRange");
+
+function reflectSound() {
+  const on = !audio.muted;
+  soundToggle.classList.toggle("active", on);
+  soundGlyph.textContent = on ? "音" : "默";
+  soundLabel.textContent = on ? "環境音 開" : "環境音 關";
+}
+
+soundToggle.addEventListener("click", () => {
+  audio.ensure();
+  audio.setMuted(!audio.muted);
+  reflectSound();
+  saveSettings();
+  showToast(audio.muted ? "靜默" : "傾聽庭園");
+});
+
+volumeRange.addEventListener("input", (event) => {
+  audio.ensure();
+  audio.setVolume(Number(event.target.value) / 100);
+  saveSettings();
+});
+
+// audio can only start after a user gesture
+["pointerdown", "keydown"].forEach((evt) => {
+  window.addEventListener(evt, () => {
+    audio.ensure();
+    audio.update(audioState());
+  }, { once: true });
+});
+
 // ---------- persistence ----------
 function saveSettings() {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ season: state.season, time: state.time }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      garden: state.garden, season: state.season, time: state.time, weather: state.weather,
+      volume: Math.round(audio.volume * 100), muted: audio.muted
+    }));
   } catch (error) { /* unavailable */ }
 }
 
 function loadSettings() {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) || {};
+    return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
   } catch (error) {
     return {};
   }
@@ -539,12 +489,22 @@ function loadSettings() {
 
 // ---------- boot ----------
 const saved = loadSettings();
+if (typeof saved.volume === "number") audio.volume = Math.max(0, Math.min(1, saved.volume / 100));
+if (typeof saved.muted === "boolean") audio.muted = saved.muted;
+volumeRange.value = Math.round(audio.volume * 100);
+reflectSound();
+
+applyGarden(["island", "stone", "moon"].includes(saved.garden) ? saved.garden : "island", true);
 applySeason(["spring", "summer", "autumn", "winter"].includes(saved.season) ? saved.season : "summer", true);
-applyTime(["morning", "evening", "night"].includes(saved.time) ? saved.time : "morning", true);
+applyTime(["morning", "noon", "evening", "night"].includes(saved.time) ? saved.time : "morning", true);
+applyWeather(["clear", "rain", "fog"].includes(saved.weather) ? saved.weather : "clear", true);
 setTool("rake");
-if (!sand.load(SAND_KEY)) {
-  sand.classic(sandFeatures);
-}
+
+// jump the env to its target on first load (no slow fade-in)
+Object.keys(env).forEach((key) => {
+  if (typeof env[key] === "number") env[key] = envTarget[key];
+  else env[key].copy(envTarget[key]);
+});
 
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -552,13 +512,19 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const shishiHooks = { onClack: () => audio.shishiClack() };
 const clock = new THREE.Clock();
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
   controls.update();
-  waterfall.update(t);
+  lerpEnv(dt);
+  applyEnv();
+  sky.update(dt, t);
+  weatherFx.update(dt, t);
+  activeGarden().update(t, dt, shishiHooks);
   particles.update(dt, t);
   renderer.render(scene, camera);
 }

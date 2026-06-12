@@ -1,5 +1,6 @@
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.module.js";
+import { createB612Decor, paintB612Texture } from "./b612.js";
 
 const sceneMount = document.getElementById("scene");
 const randomButton = document.getElementById("randomButton");
@@ -250,6 +251,15 @@ const CURATED_BODY_INFO = {
     dayHours: 22.8,
     fact: "鳥神星表面極為明亮，反照率高，代表冰面相當新鮮。"
   },
+  "B612": {
+    type: "童話小行星",
+    summary: "小王子的家鄉，一顆只比房子大一點的小行星，住著一朵獨一無二的玫瑰。",
+    composition: "兩座活火山、一座休火山、猴麵包樹幼苗，以及一朵戴玻璃罩的玫瑰",
+    gravity: "小到只要挪一挪椅子，就能再看一次日落",
+    dayHours: null,
+    timeNote: "B612 的時間不照地球走——想看日落的話，把椅子往後挪幾步就行。",
+    fact: "小王子曾在這裡一天看了四十三次日落，也每天疏通火山、拔掉猴麵包樹幼苗。"
+  },
   "Adrian": {
     type: "系外行星（假想宜居帶）",
     summary: "以《Project Hail Mary》氣質為靈感的遠方世界，設計成帶有宜居帶想像感。",
@@ -434,6 +444,10 @@ function formatPlanetDayLength(dayHours) {
 }
 
 function buildTimeConversionText(bodyName, info) {
+  if (info.timeNote) {
+    return info.timeNote;
+  }
+
   const now = new Date();
   const earthTimeText = formatEarthClock(now);
 
@@ -482,6 +496,7 @@ const LEGACY_VIEWPOINT_BODY_DEFS = [
     textureType: "erid",
     rotationSpeed: 0.012,
     cluster: "distant",
+    menuPinLast: true,
     hostStar: {
       name: "40 Eridani A",
       offset: new THREE.Vector3(8.5, 5.6, -6.8),
@@ -489,6 +504,16 @@ const LEGACY_VIEWPOINT_BODY_DEFS = [
       color: "#ffe7c8",
       glow: "#ffd48a"
     }
+  },
+  {
+    name: "B612",
+    label: "B612 · 小王子的星球",
+    radius: 1.0,
+    position: new THREE.Vector3(96, 58, -150),
+    textureType: "b612",
+    rotationSpeed: 0.01,
+    cluster: "tale",
+    decor: "b612"
   },
   {
     name: "水星",
@@ -714,6 +739,79 @@ const REAL_TEXTURE_BY_NAME = {
     crop: { x: 0.0219, y: 0.044, width: 0.9583, height: 0.7374 }
   }
 };
+
+// Per-surface material tuning — rocky bodies pick up bump relief from their
+// color map, icy worlds get a cool specular sheen, gas giants stay matte.
+const SURFACE_STYLE_BY_TYPE = {
+  moon: { kind: "rocky", bumpScale: 0.06 },
+  mercury: { kind: "rocky", bumpScale: 0.06 },
+  mars: { kind: "rocky", bumpScale: 0.055 },
+  earthLike: { kind: "ocean" },
+  venus: { kind: "cloudy" },
+  jupiter: { kind: "gas" },
+  saturn: { kind: "gas" },
+  neptune: { kind: "ice-giant" },
+  uranus: { kind: "ice-giant" },
+  b612: { kind: "rocky", bumpScale: 0.035 },
+  adrian: { kind: "cloudy" },
+  erid: { kind: "rocky", bumpScale: 0.04 },
+  exoplanet: { kind: "rocky", bumpScale: 0.04 }
+};
+
+const SURFACE_STYLE_BY_NAME = {
+  Pluto: { kind: "icy", bumpScale: 0.05 },
+  Ceres: { kind: "rocky", bumpScale: 0.06 },
+  Io: { kind: "rocky", bumpScale: 0.05 },
+  Europa: { kind: "icy", bumpScale: 0.03 },
+  Ganymede: { kind: "rocky", bumpScale: 0.05 },
+  Callisto: { kind: "rocky", bumpScale: 0.06 },
+  Titan: { kind: "cloudy" },
+  Enceladus: { kind: "icy", bumpScale: 0.025 },
+  Triton: { kind: "icy", bumpScale: 0.04 },
+  Eris: { kind: "icy", bumpScale: 0.04 },
+  Haumea: { kind: "icy", bumpScale: 0.03 },
+  Makemake: { kind: "icy", bumpScale: 0.04 }
+};
+
+const SURFACE_KIND_SETTINGS = {
+  rocky: { shininess: 4, specular: 0x16181c },
+  icy: { shininess: 34, specular: 0x3a4a5c },
+  gas: { shininess: 6, specular: 0x1a1714 },
+  "ice-giant": { shininess: 18, specular: 0x274058 },
+  cloudy: { shininess: 10, specular: 0x2a2620 },
+  ocean: { shininess: 26, specular: 0x2c4a78 }
+};
+
+function getSurfaceStyle(definition) {
+  return (
+    SURFACE_STYLE_BY_NAME[definition.name] ||
+    SURFACE_STYLE_BY_TYPE[definition.textureType] ||
+    SURFACE_STYLE_BY_TYPE.exoplanet
+  );
+}
+
+function applySurfaceStyle(mesh, definition) {
+  const style = getSurfaceStyle(definition);
+  const settings = SURFACE_KIND_SETTINGS[style.kind];
+
+  mesh.material.shininess = settings.shininess;
+  mesh.material.specular = new THREE.Color(settings.specular);
+
+  if (style.bumpScale) {
+    mesh.material.bumpMap = mesh.material.map;
+    mesh.material.bumpScale = style.bumpScale;
+  } else {
+    mesh.material.bumpMap = null;
+  }
+
+  mesh.material.needsUpdate = true;
+}
+
+function applyTextureQuality(texture) {
+  // Sharper at grazing angles — the biggest single win for sphere maps.
+  texture.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
+  return texture;
+}
 
 const CATALOG_VIEWPOINT_BODY_DEFS = CATALOG_BODY_NAMES.map((name, index) => {
   const shell = Math.floor(index / 12);
@@ -1024,15 +1122,20 @@ function setupViewpointBodies() {
     group.position.copy(definition.position);
 
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(definition.radius, 48, 48),
+      new THREE.SphereGeometry(definition.radius, 64, 64),
       new THREE.MeshPhongMaterial({
         map: createBodyTexture(definition.textureType),
         shininess: 12,
         specular: new THREE.Color(0x1c2338)
       })
     );
+    applySurfaceStyle(mesh, definition);
     group.add(mesh);
     applyRealBodyTexture(mesh, definition);
+
+    if (definition.decor === "b612") {
+      mesh.add(createB612Decor(definition.radius));
+    }
 
     let ring = null;
     if (definition.ring) {
@@ -1111,6 +1214,9 @@ function createBodyTexture(textureType) {
     case "uranus":
       paintUranusTexture(context, width, height);
       break;
+    case "b612":
+      paintB612Texture(context, width, height);
+      break;
     case "exoplanet":
       paintStripedTexture(context, width, height, {
         base: "#5d6587",
@@ -1128,7 +1234,7 @@ function createBodyTexture(textureType) {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  return texture;
+  return applyTextureQuality(texture);
 }
 
 function getRealTextureConfig(definition) {
@@ -1155,6 +1261,7 @@ function applyRealBodyTexture(mesh, definition) {
         mesh.material.color.set(config.tint);
       }
 
+      applySurfaceStyle(mesh, definition);
       mesh.material.needsUpdate = true;
 
       if (previousMap) {
@@ -1177,7 +1284,7 @@ function prepareEquirectTexture(texture, config) {
 
   if (!config.crop && aspect <= 2.05) {
     texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
+    return applyTextureQuality(texture);
   }
 
   // Redraw onto a 2:1 canvas: crop away map-sheet margins and, for maps that
@@ -1215,7 +1322,7 @@ function prepareEquirectTexture(texture, config) {
   prepared.colorSpace = THREE.SRGBColorSpace;
   prepared.wrapS = THREE.RepeatWrapping;
   prepared.wrapT = THREE.ClampToEdgeWrapping;
-  return prepared;
+  return applyTextureQuality(prepared);
 }
 
 function seededRandom(seed) {
@@ -2449,11 +2556,25 @@ function populateSelectorMenu() {
   const groups = [
     {
       title: "遠方系統",
-      bodies: uniqueBodies.filter((body) => body.cluster === "distant")
+      bodies: uniqueBodies.filter(
+        (body) => body.cluster === "distant" && !body.menuPinLast
+      )
     },
     {
       title: "太陽系",
-      bodies: uniqueBodies.filter((body) => body.cluster !== "distant")
+      bodies: uniqueBodies.filter(
+        (body) => body.cluster !== "distant" && body.cluster !== "tale" && !body.menuPinLast
+      )
+    },
+    {
+      title: "童話星球",
+      bodies: uniqueBodies.filter(
+        (body) => body.cluster === "tale" && !body.menuPinLast
+      )
+    },
+    {
+      title: "最後一站",
+      bodies: uniqueBodies.filter((body) => body.menuPinLast)
     }
   ].filter((group) => group.bodies.length > 0);
 
@@ -2542,6 +2663,10 @@ function buildSelectorItemLabel(body, menuIndex) {
 }
 
 function buildBodyMeta(body) {
+  if (body.cluster === "tale") {
+    return "出自《小王子》· 玫瑰與三座火山";
+  }
+
   if (body.hostStar) {
     return `主星：${body.hostStar.name}`;
   }
@@ -2642,6 +2767,10 @@ async function loadEarthTextures() {
   if (colorTexture.status === "fulfilled") {
     colorTexture.value.colorSpace = THREE.SRGBColorSpace;
     earthMesh.material.map = colorTexture.value;
+    // Subtle terrain relief from the color map — reads as coastline/mountain
+    // texture without needing a separate elevation map.
+    earthMesh.material.bumpMap = colorTexture.value;
+    earthMesh.material.bumpScale = 0.03;
   }
 
   if (specularTexture.status === "fulfilled") {
@@ -2669,7 +2798,12 @@ async function loadEarthTextures() {
 
 function loadTexture(url) {
   return new Promise((resolve, reject) => {
-    textureLoader.load(url, resolve, undefined, reject);
+    textureLoader.load(
+      url,
+      (texture) => resolve(applyTextureQuality(texture)),
+      undefined,
+      reject
+    );
   });
 }
 

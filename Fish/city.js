@@ -466,30 +466,48 @@ function drawRealBuildingFootprints(g, buildings, w2t) {
   }
 }
 
-function buildRealBuildingMesh(THREE, buildings) {
+export function buildRealBuildingMesh(THREE, buildings) {
   const positions = [];
   const colors = [];
   const indices = [];
 
   for (const b of buildings) {
-    const contour = b.points.map((p) => new THREE.Vector2(p[0], p[1]));
+    // OSM footprints arrive with mixed winding; normalize to clockwise in the
+    // (x, z) plane so the shared wall index pattern always faces outward and
+    // the mesh can render single-sided.
+    let pts = b.points;
+    let area = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      area += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    }
+    if (area > 0) pts = pts.slice().reverse();
+
+    const contour = pts.map((p) => new THREE.Vector2(p[0], p[1]));
     const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
     if (!triangles.length) continue;
     const base = positions.length / 3;
-    const n = b.points.length;
+    const n = pts.length;
     const color = b.color;
 
-    for (const p of b.points) {
+    for (const p of pts) {
       positions.push(p[0], 0, p[1]);
       colors.push(color[0] * 0.62, color[1] * 0.62, color[2] * 0.62);
     }
-    for (const p of b.points) {
+    for (const p of pts) {
       positions.push(p[0], b.height, p[1]);
       colors.push(color[0], color[1], color[2]);
     }
 
     for (const tri of triangles) {
-      indices.push(base + n + tri[2], base + n + tri[1], base + n + tri[0]);
+      let i0 = tri[0], i1 = tri[1], i2 = tri[2];
+      const ax = pts[i0][0], az = pts[i0][1];
+      const bx = pts[i1][0], bz = pts[i1][1];
+      const cx = pts[i2][0], cz = pts[i2][1];
+      // flip any roof triangle that would face down instead of up (+Y)
+      if ((bz - az) * (cx - ax) - (bx - ax) * (cz - az) < 0) {
+        const t = i1; i1 = i2; i2 = t;
+      }
+      indices.push(base + n + i0, base + n + i1, base + n + i2);
     }
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
@@ -510,7 +528,6 @@ function buildRealBuildingMesh(THREE, buildings) {
     metalness: 0.12,
     emissive: 0x111923,
     emissiveIntensity: 0.72,
-    side: THREE.DoubleSide,
   }));
 }
 
@@ -1025,7 +1042,7 @@ function addTrafficLightThreads(THREE, group, edges, theta) {
   group.add(pts);
 }
 
-function buildTower101(THREE, node, theta) {
+export function buildTower101(THREE, node, theta) {
   const t = new THREE.Group();
   t.position.set(node.x, 0, node.z);
   t.rotation.y = theta;
@@ -1039,9 +1056,13 @@ function buildTower101(THREE, node, theta) {
     emissive: 0x2fae9a, emissiveIntensity: 0.7,
   });
 
+  // The tower is static, so collapse all glass parts and all trim parts into
+  // one merged geometry each (2 draw calls instead of 19).
+  const glassParts = [];
+  const trimParts = [];
+
   // base / podium
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(70, 40, 70), glassMat);
-  podium.position.y = 20; podium.castShadow = true; t.add(podium);
+  glassParts.push(new THREE.BoxGeometry(70, 40, 70).translate(0, 20, 0));
 
   // 8 stacked trapezoid segments (the signature pagoda flare)
   const segH = 42, segGap = 0;
@@ -1051,23 +1072,20 @@ function buildTower101(THREE, node, theta) {
     // trapezoid: slightly narrower at the bottom, flaring out to the top edge
     const bottom = segW * 0.92;
     const top = segW * 1.06;
-    const geo = trapezoidBox(THREE, bottom, segH, top);
-    const seg = new THREE.Mesh(geo, glassMat);
-    seg.position.y = y + segH / 2;
-    seg.castShadow = true;
-    t.add(seg);
+    glassParts.push(trapezoidBox(THREE, bottom, segH, top).translate(0, y + segH / 2, 0));
     // bright trim ring at each flare
-    const ring = new THREE.Mesh(new THREE.BoxGeometry(top + 3, 3, top + 3), trimMat);
-    ring.position.y = y + segH;
-    t.add(ring);
+    trimParts.push(new THREE.BoxGeometry(top + 3, 3, top + 3).translate(0, y + segH, 0));
     y += segH + segGap;
   }
 
   // tapered top + spire
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(segW * 0.5, 34, 4), glassMat);
-  cap.position.y = y + 17; cap.rotation.y = Math.PI / 4; t.add(cap);
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 60, 8), trimMat);
-  spire.position.y = y + 34 + 30; t.add(spire);
+  glassParts.push(new THREE.ConeGeometry(segW * 0.5, 34, 4).rotateY(Math.PI / 4).translate(0, y + 17, 0));
+  trimParts.push(new THREE.CylinderGeometry(1.2, 2.2, 60, 8).translate(0, y + 34 + 30, 0));
+
+  const glass = new THREE.Mesh(mergeGeometries(THREE, glassParts), glassMat);
+  glass.castShadow = true;
+  t.add(glass);
+  t.add(new THREE.Mesh(mergeGeometries(THREE, trimParts), trimMat));
 
   // beacon
   const beacon = new THREE.PointLight(0x9af0ff, 2.2, 300, 2);
@@ -1091,14 +1109,16 @@ function makeOfficeTower(THREE, { w, d, h, color, emissive, taper = 0, crown = n
   const mat = new THREE.MeshStandardMaterial({
     color, roughness: 0.34, metalness: 0.55, emissive, emissiveIntensity: 0.5,
   });
+  // merge all floor slabs into one geometry — one mesh per tower, not per floor
+  const slabs = [];
   for (let f = 0; f < floors; f++) {
     const t = f / floors;
     const sw = w * (1 - taper * t), sd = d * (1 - taper * t);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(sw, pitch * 0.84, sd), mat);
-    slab.position.y = f * pitch + pitch / 2;
-    slab.castShadow = true; slab.receiveShadow = true;
-    grp.add(slab);
+    slabs.push(new THREE.BoxGeometry(sw, pitch * 0.84, sd).translate(0, f * pitch + pitch / 2, 0));
   }
+  const body = new THREE.Mesh(mergeGeometries(THREE, slabs), mat);
+  body.castShadow = true; body.receiveShadow = true;
+  grp.add(body);
   if (crown) {
     const cmat = new THREE.MeshStandardMaterial({
       color: crown.color, emissive: crown.color, emissiveIntensity: 0.85,
@@ -1129,10 +1149,11 @@ function makeMall(THREE, { w, d, h }) {
     color: 0xffca73, transparent: true, opacity: 0.5,
     blending: THREE.AdditiveBlending, depthWrite: false,
   });
+  const bandGeos = [];
   for (let k = 1; k <= 3; k++) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 2.4, d + 0.8), bandMat);
-    band.position.y = (h / 4) * k; grp.add(band);
+    bandGeos.push(new THREE.BoxGeometry(w + 0.8, 2.4, d + 0.8).translate(0, (h / 4) * k, 0));
   }
+  grp.add(new THREE.Mesh(mergeGeometries(THREE, bandGeos), bandMat));
 
   const roof = new THREE.Mesh(
     new THREE.BoxGeometry(w * 0.96, 1.6, d * 0.96),
@@ -1237,6 +1258,44 @@ function buildElephantMountain(THREE, n, U, V) {
     sizeAttenuation: true, depthWrite: false,
   })));
   return g;
+}
+
+// Merge static BufferGeometries (position/normal/index) into one geometry so
+// a multi-part model that shares a material renders as a single draw call.
+export function mergeGeometries(THREE, geometries) {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const geo of geometries) {
+    vertexCount += geo.attributes.position.count;
+    indexCount += geo.index ? geo.index.count : geo.attributes.position.count;
+  }
+
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (const geo of geometries) {
+    const pos = geo.attributes.position;
+    positions.set(pos.array, vOffset * 3);
+    normals.set(geo.attributes.normal.array, vOffset * 3);
+    if (geo.index) {
+      const idx = geo.index.array;
+      for (let i = 0; i < idx.length; i++) indices[iOffset + i] = idx[i] + vOffset;
+      iOffset += idx.length;
+    } else {
+      for (let i = 0; i < pos.count; i++) indices[iOffset + i] = i + vOffset;
+      iOffset += pos.count;
+    }
+    vOffset += pos.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
 }
 
 function trapezoidBox(THREE, bottom, height, top) {

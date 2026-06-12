@@ -71,7 +71,11 @@ function init() {
   camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 1, 7000);
   camera.position.set(620, 1580, 700);
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    preserveDrawingBuffer: true,
+    powerPreference: "high-performance",
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -85,6 +89,10 @@ function init() {
 
   // ---- city -------------------------------------------------------------
   city = buildCity(THREE);
+  // clamp the ground texture's anisotropy to what the GPU actually supports
+  if (city.groundTex) {
+    city.groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  }
   scene.add(city.group);
   mapCenter.set(
     city.bounds ? (city.bounds.minX + city.bounds.maxX) / 2 : (city.tower101?.x ?? 0),

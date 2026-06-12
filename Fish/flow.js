@@ -182,6 +182,10 @@ export class FlowSystem {
 
     this.scares = [];
     this.dummy = new THREE.Object3D();
+    this._prevScratch = { x: 0, z: 0 };
+    // spatial hash for fish-fish neighbor lookups (head map + linked indices)
+    this._fishGridHead = new Map();
+    this._fishGridNext = new Int32Array(this.fishes.length);
 
     this._initFishRender(THREE, scene);
     this._initPredatorRender(THREE, scene);
@@ -292,12 +296,15 @@ export class FlowSystem {
           cx += p.x;
           cz += p.z;
         }
-        return { points, minX, maxX, minZ, maxZ, cx: cx / points.length, cz: cz / points.length };
+        return { points, minX, maxX, minZ, maxZ, cx: cx / points.length, cz: cz / points.length, stamp: 0 };
       })
       .filter(Boolean);
 
     this.obstacleGridSize = gridSize;
+    // numeric cell keys (ix * 65536 + iz) avoid per-query string building
     this.obstacleGrid = new Map();
+    this._obstacleQueryStamp = 0;
+    this._obstacleScratch = [];
     for (const obstacle of this.obstacles) {
       const minCellX = Math.floor(obstacle.minX / gridSize);
       const maxCellX = Math.floor(obstacle.maxX / gridSize);
@@ -305,7 +312,7 @@ export class FlowSystem {
       const maxCellZ = Math.floor(obstacle.maxZ / gridSize);
       for (let ix = minCellX; ix <= maxCellX; ix++) {
         for (let iz = minCellZ; iz <= maxCellZ; iz++) {
-          const key = `${ix},${iz}`;
+          const key = ix * 65536 + iz;
           if (!this.obstacleGrid.has(key)) this.obstacleGrid.set(key, []);
           this.obstacleGrid.get(key).push(obstacle);
         }
@@ -313,22 +320,26 @@ export class FlowSystem {
     }
   }
 
+  // Returns a shared scratch array, valid until the next call. Dedup uses a
+  // per-query stamp on each obstacle instead of allocating a Set every call —
+  // this runs several times per fish per frame.
   _obstacleCandidates(x, z, radius) {
-    if (!this.obstacles.length) return [];
+    const out = this._obstacleScratch;
+    out.length = 0;
+    if (!this.obstacles.length) return out;
     const gridSize = this.obstacleGridSize || 120;
+    const stamp = ++this._obstacleQueryStamp;
     const minCellX = Math.floor((x - radius) / gridSize);
     const maxCellX = Math.floor((x + radius) / gridSize);
     const minCellZ = Math.floor((z - radius) / gridSize);
     const maxCellZ = Math.floor((z + radius) / gridSize);
-    const seen = new Set();
-    const out = [];
     for (let ix = minCellX; ix <= maxCellX; ix++) {
       for (let iz = minCellZ; iz <= maxCellZ; iz++) {
-        const bucket = this.obstacleGrid.get(`${ix},${iz}`);
+        const bucket = this.obstacleGrid.get(ix * 65536 + iz);
         if (!bucket) continue;
         for (const obstacle of bucket) {
-          if (seen.has(obstacle)) continue;
-          seen.add(obstacle);
+          if (obstacle.stamp === stamp) continue;
+          obstacle.stamp = stamp;
           out.push(obstacle);
         }
       }
@@ -395,11 +406,11 @@ export class FlowSystem {
       const nearest = this._nearestObstacleEdge(x, z, obstacle.points);
       let dx = x - nearest.x;
       let dz = z - nearest.z;
-      let dist = Math.hypot(dx, dz);
+      let dist = Math.sqrt(dx * dx + dz * dz);
       if (dist < 1e-6) {
         dx = x - obstacle.cx;
         dz = z - obstacle.cz;
-        dist = Math.hypot(dx, dz) || 1;
+        dist = Math.sqrt(dx * dx + dz * dz) || 1;
       }
 
       let nx = dx / dist;
@@ -435,7 +446,7 @@ export class FlowSystem {
       }
     }
 
-    const fl = Math.hypot(fx, fz);
+    const fl = Math.sqrt(fx * fx + fz * fz);
     if (fl > 1) {
       fx /= fl;
       fz /= fl;
@@ -1095,7 +1106,9 @@ export class FlowSystem {
       p.vz = (p.vz / vl) * maxSpeed;
     }
 
-    const prevPredator = { x: p.x, z: p.z };
+    const prevPredator = this._prevScratch;
+    prevPredator.x = p.x;
+    prevPredator.z = p.z;
     p.x += p.vx * dt;
     p.z += p.vz * dt;
     const collision = cfg.freeSwim
@@ -1246,6 +1259,21 @@ export class FlowSystem {
     const neighbor2 = cfg.neighborRadius * cfg.neighborRadius;
     const separation2 = cfg.separationRadius * cfg.separationRadius;
 
+    // Rebuild the neighbor hash once per frame so each fish only scans its
+    // 3x3 surrounding cells instead of every other fish (O(N·k) vs O(N²)).
+    const cellSize = cfg.neighborRadius;
+    const gridHead = this._fishGridHead;
+    const gridNext = this._fishGridNext;
+    gridHead.clear();
+    for (let i = 0; i < fishes.length; i++) {
+      const f = fishes[i];
+      if (f.caught > 0) continue;
+      const key = Math.floor(f.x / cellSize) * 65536 + Math.floor(f.z / cellSize);
+      const prev = gridHead.get(key);
+      gridNext[i] = prev === undefined ? -1 : prev;
+      gridHead.set(key, i);
+    }
+
     for (let i = 0; i < fishes.length; i++) {
       const f = fishes[i];
 
@@ -1261,17 +1289,25 @@ export class FlowSystem {
       let nearestDanger = Infinity;
       let strongestDanger = 0;
       let safeDistance = cfg.safeRadius;
+      let escx = 0;
+      let escz = 0;
       for (const d of dangers) {
         const dx = f.x - d.x;
         const dz = f.z - d.z;
-        const dist = Math.hypot(dx, dz);
+        const dist = Math.sqrt(dx * dx + dz * dz);
         if (dist < nearestDanger) {
           nearestDanger = dist;
           safeDistance = d.safeRadius || cfg.safeRadius;
         }
         if (dist < d.radius) {
           const s = (1 - dist / d.radius) * d.weight;
-          strongestDanger = Math.max(strongestDanger, s);
+          if (s > strongestDanger) strongestDanger = s;
+          if (dist > 1e-6) {
+            const e = Math.pow(1 - dist / d.radius, 1.35) * d.weight;
+            const inv = 1 / dist;
+            escx += dx * inv * e - dz * inv * e * cfg.tangentEscapeWeight * f.side;
+            escz += dz * inv * e + dx * inv * e * cfg.tangentEscapeWeight * f.side;
+          }
         }
       }
 
@@ -1287,24 +1323,31 @@ export class FlowSystem {
       let avz = 0;
       let sepx = 0;
       let sepz = 0;
-      for (let j = 0; j < fishes.length; j++) {
-        if (j === i) continue;
-        const g = fishes[j];
-        if (g.caught > 0) continue;
-        const dx = f.x - g.x;
-        const dz = f.z - g.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < neighbor2) {
-          cnt++;
-          cx += g.x;
-          cz += g.z;
-          avx += g.vx;
-          avz += g.vz;
-        }
-        if (d2 < separation2 && d2 > 1e-6) {
-          const inv = 1 / d2;
-          sepx += dx * inv;
-          sepz += dz * inv;
+      const cellX = Math.floor(f.x / cellSize);
+      const cellZ = Math.floor(f.z / cellSize);
+      for (let gx = cellX - 1; gx <= cellX + 1; gx++) {
+        for (let gz = cellZ - 1; gz <= cellZ + 1; gz++) {
+          let j = gridHead.get(gx * 65536 + gz);
+          if (j === undefined) continue;
+          for (; j !== -1; j = gridNext[j]) {
+            if (j === i) continue;
+            const g = fishes[j];
+            const dx = f.x - g.x;
+            const dz = f.z - g.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < neighbor2) {
+              cnt++;
+              cx += g.x;
+              cz += g.z;
+              avx += g.vx;
+              avz += g.vz;
+            }
+            if (d2 < separation2 && d2 > 1e-6) {
+              const inv = 1 / d2;
+              sepx += dx * inv;
+              sepz += dz * inv;
+            }
+          }
         }
       }
 
@@ -1313,7 +1356,7 @@ export class FlowSystem {
       if (cnt > 0) {
         const tx = cx / cnt - f.x;
         const tz = cz / cnt - f.z;
-        const l = Math.hypot(tx, tz) || 1;
+        const l = Math.sqrt(tx * tx + tz * tz) || 1;
         cohx = tx / l;
         cohz = tz / l;
       }
@@ -1323,24 +1366,9 @@ export class FlowSystem {
       if (cnt > 0) {
         const ax = avx / cnt;
         const az = avz / cnt;
-        const l = Math.hypot(ax, az) || 1;
+        const l = Math.sqrt(ax * ax + az * az) || 1;
         alx = ax / l;
         alz = az / l;
-      }
-
-      let escx = 0;
-      let escz = 0;
-      for (const d of dangers) {
-        const dx = f.x - d.x;
-        const dz = f.z - d.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < d.radius && dist > 1e-6) {
-          const s = Math.pow(1 - dist / d.radius, 1.35) * d.weight;
-          escx += (dx / dist) * s;
-          escz += (dz / dist) * s;
-          escx += (-dz / dist) * s * cfg.tangentEscapeWeight * f.side;
-          escz += (dx / dist) * s * cfg.tangentEscapeWeight * f.side;
-        }
       }
 
       let rx = Math.random() * 2 - 1;
@@ -1399,13 +1427,15 @@ export class FlowSystem {
       f.vx += f.ax * dt;
       f.vz += f.az * dt;
       const maxSpeed = cfg.normalMaxSpeed * (1 - f.panic) + cfg.escapeMaxSpeed * f.panic;
-      const sp = Math.hypot(f.vx, f.vz);
+      const sp = Math.sqrt(f.vx * f.vx + f.vz * f.vz);
       if (sp > maxSpeed) {
         f.vx = (f.vx / sp) * maxSpeed;
         f.vz = (f.vz / sp) * maxSpeed;
       }
 
-      const prevFish = { x: f.x, z: f.z };
+      const prevFish = this._prevScratch;
+      prevFish.x = f.x;
+      prevFish.z = f.z;
       f.x += f.vx * dt;
       f.z += f.vz * dt;
       if (cfg.freeSwim) this._constrainToOpenMap(f, cfg.buildingCollisionRadius, prevFish);

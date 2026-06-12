@@ -471,19 +471,41 @@ function drawRealBuildingFootprints(g, buildings, w2t) {
   }
 }
 
+// 立面貼圖庫 —— ambientCG.com 的實拍 PBR 建築立面(CC0 授權,檔案已收進
+// repo 的 textures/,離線可用):Color 當牆面 map、Emission 當夜窗發光。
+// repeatW / repeatH 是一張貼圖鋪上牆面後涵蓋的公尺數,依貼圖內的
+// 開間 × 樓層數估算,讓窗寬 ~3m、樓高 ~3.2m,跟信義區實際尺度一致。
+const FACADE_VARIANTS = [
+  { file: "Facade007", repeatW: 78, repeatH: 125, emissive: 1.2 },  // 夜間玻璃帷幕辦公塔
+  { file: "Facade009", repeatW: 96, repeatH: 56, emissive: 1.15 },  // 落地窗辦公塔(夜)
+  { file: "Facade017", repeatW: 60, repeatH: 54, emissive: 1.0 },   // 暖光辦公樓板
+  { file: "Facade013", repeatW: 72, repeatH: 90, emissive: 0.95 },  // 高密度住商混合
+  { file: "Facade012", repeatW: 66, repeatH: 80, emissive: 0.9 },   // 公寓窗格
+];
+
+function loadFacadeTexture(THREE, file, anisotropy = 8) {
+  const tex = new THREE.TextureLoader().load(`textures/${file}`);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
 export function buildRealBuildingMesh(THREE, buildings) {
-  // 兩層渲染:牆面用「開間 × 樓層」鋪排的立面窗格貼圖(map + emissiveMap,
-  // 夜裡亮窗會發光),屋頂維持頂點色平頂。樓高/欄寬取台灣常見尺寸,
+  // 兩層渲染:牆面依建物高度分組,鋪上實拍立面貼圖(map + emissiveMap,
+  // 夜裡亮窗會發光),屋頂維持頂點色平頂。UV 以公尺為單位換算,
   // 窗格數量自然跟著 OSM 的真實樓高走。
-  const FLOOR_H = 3.2;   // 一層樓高(公尺)
-  const BAY_W = 3.0;     // 一個窗開間寬(公尺)
-  const ATLAS = 16;      // 貼圖上的開間/樓層格數
-  const facade = makeFacadeTextures(THREE, ATLAS);
-
-  const wallPos = [], wallCol = [], wallUV = [], wallIdx = [];
-  const roofPos = [], roofCol = [], roofIdx = [];
-
   const hash01 = (v) => { const s = Math.sin(v * 12.9898) * 43758.5453; return s - Math.floor(s); };
+
+  // 高層配夜間帷幕塔、中層配辦公樓、低層配住商混合/公寓
+  const pickVariant = (b, k) => {
+    if (b.height >= 90) return k < 0.5 ? 0 : 1;
+    if (b.height >= 35) return k < 0.42 ? 2 : k < 0.72 ? 1 : 0;
+    return k < 0.5 ? 3 : 4;
+  };
+
+  const buckets = FACADE_VARIANTS.map(() => ({ pos: [], col: [], uv: [], idx: [] }));
+  const roofPos = [], roofCol = [], roofIdx = [];
 
   for (const b of buildings) {
     // OSM footprints arrive with mixed winding; normalize to clockwise in the
@@ -520,52 +542,67 @@ export function buildRealBuildingMesh(THREE, buildings) {
     }
 
     // ---- walls -----------------------------------------------------------
-    // 每道牆獨立四個頂點,U 沿牆面周長累計(開間數)、V 是樓層數;
-    // 每棟以足跡 id 決定貼圖起始格,亮窗分布才不會棟棟相同。
-    const uo = Math.floor(hash01(b.id) * ATLAS);
-    const vo = Math.floor(hash01(b.id * 1.7 + 3.1) * ATLAS);
-    const vTop = vo + b.height / FLOOR_H;
+    // 每道牆獨立四個頂點,U 沿牆面周長累計、V 沿樓高,皆以公尺除以
+    // 該立面貼圖的涵蓋尺寸;每棟以足跡 id 決定貼圖起始偏移,
+    // 亮窗分布才不會棟棟相同。
+    const variant = pickVariant(b, hash01(b.id * 3.7 + 1.9));
+    const fv = FACADE_VARIANTS[variant];
+    const bucket = buckets[variant];
+    const uo = hash01(b.id) * 8;
+    const vo = hash01(b.id * 1.7 + 3.1) * 8;
+    const vTop = vo + b.height / fv.repeatH;
+    // 實拍貼圖自帶色彩,頂點色只做每棟明暗差與底部陰影,避免染色失真
+    const tint = 0.74 + hash01(b.id * 2.3 + 0.7) * 0.32;
+    const r = tint * (0.85 + color[0] * 0.15);
+    const gC = tint * (0.85 + color[1] * 0.15);
+    const bC = tint * (0.85 + color[2] * 0.15);
     let uDist = 0;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const ax = pts[i][0], az = pts[i][1];
       const bx = pts[j][0], bz = pts[j][1];
       const len = Math.hypot(bx - ax, bz - az);
-      const u0 = uo + uDist / BAY_W;
-      const u1 = uo + (uDist + len) / BAY_W;
+      const u0 = uo + uDist / fv.repeatW;
+      const u1 = uo + (uDist + len) / fv.repeatW;
       uDist += len;
-      const base = wallPos.length / 3;
-      wallPos.push(ax, 0, az, bx, 0, bz, bx, b.height, bz, ax, b.height, az);
-      wallUV.push(u0, vo, u1, vo, u1, vTop, u0, vTop);
+      const base = bucket.pos.length / 3;
+      bucket.pos.push(ax, 0, az, bx, 0, bz, bx, b.height, bz, ax, b.height, az);
+      bucket.uv.push(u0, vo, u1, vo, u1, vTop, u0, vTop);
       const dim = 0.62;
-      wallCol.push(
-        color[0] * dim, color[1] * dim, color[2] * dim,
-        color[0] * dim, color[1] * dim, color[2] * dim,
-        color[0], color[1], color[2],
-        color[0], color[1], color[2]
+      bucket.col.push(
+        r * dim, gC * dim, bC * dim,
+        r * dim, gC * dim, bC * dim,
+        r, gC, bC,
+        r, gC, bC
       );
-      wallIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      bucket.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
 
-  const wallGeo = new THREE.BufferGeometry();
-  wallGeo.setAttribute("position", new THREE.Float32BufferAttribute(wallPos, 3));
-  wallGeo.setAttribute("color", new THREE.Float32BufferAttribute(wallCol, 3));
-  wallGeo.setAttribute("uv", new THREE.Float32BufferAttribute(wallUV, 2));
-  wallGeo.setIndex(wallIdx);
-  wallGeo.computeVertexNormals();
-  const walls = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    color: 0xb2b9c2, // 整體再壓一級,夜窗才有對比
-    map: facade.albedo,
-    emissive: 0xffffff,
-    emissiveMap: facade.emissive,
-    emissiveIntensity: 1.05,
-    roughness: 0.74,
-    metalness: 0.12,
-  }));
-  walls.castShadow = true;
-  walls.receiveShadow = true;
+  const walls = new THREE.Group();
+  for (let v = 0; v < buckets.length; v++) {
+    const bucket = buckets[v];
+    if (!bucket.idx.length) continue;
+    const fv = FACADE_VARIANTS[v];
+    const wallGeo = new THREE.BufferGeometry();
+    wallGeo.setAttribute("position", new THREE.Float32BufferAttribute(bucket.pos, 3));
+    wallGeo.setAttribute("color", new THREE.Float32BufferAttribute(bucket.col, 3));
+    wallGeo.setAttribute("uv", new THREE.Float32BufferAttribute(bucket.uv, 2));
+    wallGeo.setIndex(bucket.idx);
+    wallGeo.computeVertexNormals();
+    const mesh = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: loadFacadeTexture(THREE, `${fv.file}_Color.jpg`),
+      emissive: 0xffffff,
+      emissiveMap: loadFacadeTexture(THREE, `${fv.file}_Emission.jpg`),
+      emissiveIntensity: fv.emissive,
+      roughness: 0.78,
+      metalness: 0.1,
+    }));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    walls.add(mesh);
+  }
 
   const roofGeo = new THREE.BufferGeometry();
   roofGeo.setAttribute("position", new THREE.Float32BufferAttribute(roofPos, 3));
@@ -587,71 +624,6 @@ export function buildRealBuildingMesh(THREE, buildings) {
   group.add(walls);
   group.add(roofs);
   return group;
-}
-
-// 立面窗格貼圖:一張 albedo(牆身 + 窗)與一張 emissive(只有亮窗)。
-// 16×16 個窗格為一個重複單元,搭配每棟的 UV 起始格錯開,
-// 整個城市的夜窗分布看起來就不會規律重複。
-function makeFacadeTextures(THREE, ATLAS) {
-  const C = 24;
-  const size = ATLAS * C;
-  const albedoCv = document.createElement("canvas");
-  albedoCv.width = albedoCv.height = size;
-  const ag = albedoCv.getContext("2d");
-  const emitCv = document.createElement("canvas");
-  emitCv.width = emitCv.height = size;
-  const eg = emitCv.getContext("2d");
-
-  const rand = (seed) => { const s = Math.sin(seed * 12.9898) * 43758.5453; return s - Math.floor(s); };
-
-  // 牆身基底(中灰,讓頂點色決定每棟的色相;偏暗才壓得出夜景的窗光對比)
-  ag.fillStyle = "#9ba1a9";
-  ag.fillRect(0, 0, size, size);
-  eg.fillStyle = "#000";
-  eg.fillRect(0, 0, size, size);
-
-  // 每個直欄一點明暗變化,模擬帷幕分割
-  for (let c = 0; c < ATLAS; c++) {
-    const v = (rand(c * 9.7) - 0.5) * 22;
-    ag.fillStyle = `rgba(${v > 0 ? 255 : 30},${v > 0 ? 255 : 36},${v > 0 ? 255 : 44},${Math.abs(v) / 255})`;
-    ag.fillRect(c * C, 0, C, size);
-  }
-
-  for (let r = 0; r < ATLAS; r++) {
-    for (let c = 0; c < ATLAS; c++) {
-      const x = c * C, y = r * C;
-      const k = rand(r * 37.7 + c * 5.3 + 11.3);
-      const wx = x + 4, wy = y + 6, ww = C - 8, wh = C - 11;
-      if (k < 0.26) {
-        // 亮窗:暖光為主、偶有冷白
-        const warm = k > 0.05;
-        const aA = 0.55 + rand(k * 91) * 0.45;
-        ag.fillStyle = warm ? `rgba(255,224,170,${aA})` : `rgba(214,236,255,${aA})`;
-        ag.fillRect(wx, wy, ww, wh);
-        eg.fillStyle = warm
-          ? `rgba(255,206,140,${(0.5 + rand(k * 53) * 0.5).toFixed(2)})`
-          : `rgba(190,225,255,${(0.45 + rand(k * 53) * 0.5).toFixed(2)})`;
-        eg.fillRect(wx, wy, ww, wh);
-      } else {
-        // 暗窗玻璃:深一點、帶些許夜空反光的層次
-        const g = 28 + Math.floor(rand(k * 17) * 22);
-        ag.fillStyle = `rgb(${g - 6},${g},${g + 9})`;
-        ag.fillRect(wx, wy, ww, wh);
-      }
-    }
-    // 樓板分隔線
-    ag.fillStyle = "rgba(60,66,74,0.55)";
-    ag.fillRect(0, r * C, size, 2);
-  }
-
-  const albedo = new THREE.CanvasTexture(albedoCv);
-  const emissive = new THREE.CanvasTexture(emitCv);
-  for (const tex of [albedo, emissive]) {
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-  }
-  return { albedo, emissive };
 }
 
 function addRealWindowLights(THREE, group, buildings) {
@@ -1170,10 +1142,12 @@ export function buildTower101(THREE, node, theta) {
   t.position.set(node.x, 0, node.z);
   t.rotation.y = theta;
 
-  // 帷幕牆窗格貼圖:同時當 map 與 emissiveMap,夜裡透出藍綠玻璃與零星亮窗
+  // 帷幕牆:map 用 ambientCG Facade005 實拍藍綠玻璃帷幕(CC0,
+  // 最接近 101 的雙層隔熱玻璃),emissiveMap 維持程序化零星亮窗
+  const glassTex = loadFacadeTexture(THREE, "Facade005_Color.jpg", 4);
   const winTex = makeCurtainWallTexture(THREE);
   const glassMat = new THREE.MeshStandardMaterial({
-    map: winTex,
+    map: glassTex,
     color: 0xc4ece1,
     roughness: 0.34, metalness: 0.5,
     emissive: 0x9fe6d6, emissiveMap: winTex, emissiveIntensity: 1.05,
@@ -1490,11 +1464,17 @@ function makeOfficeTower(THREE, { w, d, h, color, emissive, taper = 0, crown = n
 // a wide low shopping-mall block with warm LED facade bands (信義商圈)
 function makeMall(THREE, { w, d, h }) {
   const grp = new THREE.Group();
+  // 實拍暖光辦公/百貨立面(ambientCG Facade017, CC0);
+  // r152 起 map / emissiveMap 各自支援 repeat,以牆面公尺數換算
+  const mallMap = loadFacadeTexture(THREE, "Facade017_Color.jpg");
+  const mallEmissive = loadFacadeTexture(THREE, "Facade017_Emission.jpg");
+  for (const t of [mallMap, mallEmissive]) t.repeat.set(Math.max(1, w / 60), Math.max(0.5, h / 54));
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshStandardMaterial({
-      color: 0x2a2620, roughness: 0.5, metalness: 0.3,
-      emissive: 0x3a2410, emissiveIntensity: 0.7,
+      color: 0x8a8076, roughness: 0.5, metalness: 0.3,
+      map: mallMap,
+      emissive: 0xffd9a6, emissiveMap: mallEmissive, emissiveIntensity: 0.85,
     })
   );
   body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true;

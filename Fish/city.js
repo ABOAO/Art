@@ -294,8 +294,17 @@ function buildRealCity(THREE) {
   addRealWindowLights(THREE, group, map.buildings);
   addRealTrafficLightThreads(THREE, group, map.roads);
 
-  const tower = buildTower101(THREE, map.tower101, map.tower101.rot || 0.72);
+  const towerRot = map.tower101.rot ?? 0.02;
+  const tower = buildTower101(THREE, map.tower101, towerRot);
   group.add(tower);
+
+  // 台北101購物中心裙樓 —— OSM 來源裡 101 同名足跡被塔樓判定吸收,
+  // 先以近似量體補上(實體約 5-6 層,接在塔樓東北側、松智路以西)。
+  const MALL = { x: 25, z: -80, w: 130, d: 140, h: 36 };
+  const mall = makeMall(THREE, { w: MALL.w, d: MALL.d, h: MALL.h });
+  mall.position.set(MALL.x, 0, MALL.z);
+  mall.rotation.y = towerRot;
+  group.add(mall);
 
   const edges = realRoadEdges(map.roads);
   return {
@@ -308,20 +317,19 @@ function buildRealCity(THREE) {
     bounds,
     obstacles: [
       ...map.buildings.map((b) => ({ id: b.id, points: b.points, height: b.height })),
-      realTowerObstacle(map.tower101),
+      rectObstacle("taipei-101", map.tower101.x, map.tower101.z, 40, 40, towerRot, 508),
+      rectObstacle("taipei-101-mall", MALL.x, MALL.z, MALL.w / 2 + 4, MALL.d / 2 + 4, towerRot, MALL.h),
     ],
     groundTex,
     roadHalf,
+    setTowerText: tower.userData.setText,
     source: map.source,
   };
 }
 
-function realTowerObstacle(tower) {
-  const rot = tower.rot || 0;
+function rectObstacle(id, cx, cz, hw, hd, rot, height) {
   const c = Math.cos(rot);
   const s = Math.sin(rot);
-  const hw = 48;
-  const hd = 48;
   const corners = [
     [-hw, -hd],
     [hw, -hd],
@@ -329,11 +337,11 @@ function realTowerObstacle(tower) {
     [-hw, hd],
   ];
   return {
-    id: "taipei-101",
-    height: 508,
+    id,
+    height,
     points: corners.map(([x, z]) => [
-      tower.x + x * c - z * s,
-      tower.z + x * s + z * c,
+      cx + x * c - z * s,
+      cz + x * s + z * c,
     ]),
   };
 }
@@ -1047,57 +1055,288 @@ export function buildTower101(THREE, node, theta) {
   t.position.set(node.x, 0, node.z);
   t.rotation.y = theta;
 
+  // 帷幕牆窗格貼圖:同時當 map 與 emissiveMap,夜裡透出藍綠玻璃與零星亮窗
+  const winTex = makeCurtainWallTexture(THREE);
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x2f5a52, roughness: 0.32, metalness: 0.6,
-    emissive: 0x123a36, emissiveIntensity: 0.55,
+    map: winTex,
+    color: 0xc4ece1,
+    roughness: 0.34, metalness: 0.5,
+    emissive: 0x9fe6d6, emissiveMap: winTex, emissiveIntensity: 1.05,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x7fd8c8, roughness: 0.3, metalness: 0.4,
-    emissive: 0x2fae9a, emissiveIntensity: 0.7,
+    color: 0x8adcc9, roughness: 0.3, metalness: 0.45,
+    emissive: 0x2fae9a, emissiveIntensity: 0.9,
+  });
+  const ornamentMat = new THREE.MeshStandardMaterial({
+    color: 0xd9e6e2, roughness: 0.42, metalness: 0.58,
+    emissive: 0x3a5a54, emissiveIntensity: 0.5,
   });
 
-  // The tower is static, so collapse all glass parts and all trim parts into
-  // one merged geometry each (2 draw calls instead of 19).
+  // The tower is static, so collapse all glass / trim / ornament parts into
+  // one merged geometry each (3 draw calls).
   const glassParts = [];
   const trimParts = [];
+  const ornamentParts = [];
 
-  // base / podium
-  glassParts.push(new THREE.BoxGeometry(70, 40, 70).translate(0, 20, 0));
+  // ---- 依實體比例(公尺)組建:總高 508m,屋頂 449m -----------------------
+  // 1) 底部斜面基座:地面 ~64m 收到 46m 的內斜截角錐(實體 1-26 樓)
+  const BASE_H = 100, BASE_BOTTOM = 64, BASE_TOP = 46;
+  glassParts.push(trapezoidBox(THREE, BASE_BOTTOM, BASE_H, BASE_TOP, 2.6, 2.6).translate(0, 0, 0));
+  glassParts.push(new THREE.BoxGeometry(74, 12, 74).translate(0, 6, 0)); // 入口裙樓
 
-  // 8 stacked trapezoid segments (the signature pagoda flare)
-  const segH = 42, segGap = 0;
-  let y = 40;
-  const segW = 38;
-  for (let s = 0; s < 8; s++) {
-    // trapezoid: slightly narrower at the bottom, flaring out to the top edge
-    const bottom = segW * 0.92;
-    const top = segW * 1.06;
-    glassParts.push(trapezoidBox(THREE, bottom, segH, top).translate(0, y + segH / 2, 0));
-    // bright trim ring at each flare
-    trimParts.push(new THREE.BoxGeometry(top + 3, 3, top + 3).translate(0, y + segH, 0));
-    y += segH + segGap;
+  // 2) 8 節倒梯形「斗」:每節向上外張 ~8°,是 101 的招牌輪廓
+  const SEG_N = 8, SEG_H = 41, SEG_BOTTOM = 42, SEG_TOP = 54;
+  const modules = [];
+  let y = BASE_H;
+  for (let s = 0; s < SEG_N; s++) {
+    glassParts.push(trapezoidBox(THREE, SEG_BOTTOM, SEG_H, SEG_TOP, 1, 1).translate(0, y, 0));
+    // 每節頂部的亮緣帶
+    trimParts.push(new THREE.BoxGeometry(SEG_TOP + 2.4, 2.4, SEG_TOP + 2.4).translate(0, y + SEG_H - 1.0, 0));
+    // 每節底部四面的如意飾
+    const wAt = SEG_BOTTOM + (SEG_TOP - SEG_BOTTOM) * (7 / SEG_H);
+    const off = wAt / 2 + 1.0;
+    for (let f = 0; f < 4; f++) {
+      const a = (f * Math.PI) / 2;
+      ornamentParts.push(
+        new THREE.BoxGeometry(10, 5, 1.6)
+          .rotateY(a)
+          .translate(Math.sin(a) * off, y + 7, Math.cos(a) * off)
+      );
+    }
+    modules.push({ y0: y, y1: y + SEG_H, wb: SEG_BOTTOM, wt: SEG_TOP });
+    y += SEG_H;
   }
 
-  // tapered top + spire
-  glassParts.push(new THREE.ConeGeometry(segW * 0.5, 34, 4).rotateY(Math.PI / 4).translate(0, y + 17, 0));
-  trimParts.push(new THREE.CylinderGeometry(1.2, 2.2, 60, 8).translate(0, y + 34 + 30, 0));
+  // 3) 收頂與塔尖:屋頂 ~449m,尖頂到 508m
+  glassParts.push(trapezoidBox(THREE, SEG_TOP, 12, 30, 1, 0.4).translate(0, y, 0));
+  glassParts.push(trapezoidBox(THREE, 30, 9, 16, 0.6, 0.3).translate(0, y + 12, 0));
+  const spireBase = y + 21;
+  trimParts.push(new THREE.CylinderGeometry(2.6, 4.6, 10, 8).translate(0, spireBase + 5, 0));
+  trimParts.push(new THREE.CylinderGeometry(0.9, 2.4, 49, 8).translate(0, spireBase + 10 + 24.5, 0));
+  for (const ry of [14, 26, 38]) {
+    trimParts.push(new THREE.CylinderGeometry(2.3, 2.3, 0.9, 8).translate(0, spireBase + ry, 0));
+  }
 
   const glass = new THREE.Mesh(mergeGeometries(THREE, glassParts), glassMat);
   glass.castShadow = true;
+  glass.receiveShadow = true;
   t.add(glass);
   t.add(new THREE.Mesh(mergeGeometries(THREE, trimParts), trimMat));
+  t.add(new THREE.Mesh(mergeGeometries(THREE, ornamentParts), ornamentMat));
 
-  // beacon
+  // 4) 外牆燈字:像跨年點燈一樣,把文字打在 8 節塔身的窗格上(可自訂)
+  const textWall = makeTowerTextWall(THREE, modules);
+  t.add(textWall.mesh);
+  t.userData.setText = textWall.setText;
+  textWall.setText("ABAO No.1");
+
+  // 5) 塔尖航空警示紅燈 + 頂部信標
+  {
+    const warn = new THREE.BufferGeometry();
+    warn.setAttribute("position", new THREE.Float32BufferAttribute(
+      [0, spireBase + 16, 0, 0, spireBase + 34, 0, 0, spireBase + 52, 0], 3));
+    t.add(new THREE.Points(warn, new THREE.PointsMaterial({
+      color: 0xff4540, size: 4.2, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+    })));
+  }
   const beacon = new THREE.PointLight(0x9af0ff, 2.2, 300, 2);
-  beacon.position.y = y + 70; t.add(beacon);
+  beacon.position.y = spireBase + 60; t.add(beacon);
   const beaconBall = new THREE.Mesh(
-    new THREE.SphereGeometry(3, 12, 12),
+    new THREE.SphereGeometry(2.4, 12, 12),
     new THREE.MeshBasicMaterial({ color: 0xcdfbff })
   );
-  beaconBall.position.y = y + 70; t.add(beaconBall);
+  beaconBall.position.y = spireBase + 59; t.add(beaconBall);
 
-  t.userData.height = y + 70;
+  t.userData.height = spireBase + 59;
   return t;
+}
+
+// 一節「斗」單面的帷幕牆窗格:24 窗格 × 8 層樓,亮窗零星分布。
+// 同一張貼圖以 RepeatWrapping 重複到基座與收頂段。
+function makeCurtainWallTexture(THREE) {
+  const COLS = 24, ROWS = 8, CELL = 16;
+  const cv = document.createElement("canvas");
+  cv.width = COLS * CELL;
+  cv.height = ROWS * CELL;
+  const g = cv.getContext("2d");
+
+  g.fillStyle = "#0b2320";
+  g.fillRect(0, 0, cv.width, cv.height);
+
+  const rand = (seed) => {
+    const s = Math.sin(seed * 12.9898) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const k = rand(r * 37.7 + c * 5.3);
+      if (k < 0.30) {
+        // 亮窗:大多是冷調的藍綠,偶有暖光
+        const warm = k < 0.04;
+        const a = 0.22 + rand(k * 91) * 0.4;
+        g.fillStyle = warm
+          ? `rgba(255,212,150,${a})`
+          : `rgba(86,182,164,${a})`;
+        g.fillRect(c * CELL + 2, r * CELL + 3, CELL - 4, CELL - 6);
+      } else if (k < 0.62) {
+        // 微亮的玻璃反光
+        g.fillStyle = `rgba(46,96,88,${0.10 + rand(k * 53) * 0.12})`;
+        g.fillRect(c * CELL + 2, r * CELL + 3, CELL - 4, CELL - 6);
+      }
+    }
+  }
+
+  // 直橫框料(mullion)
+  g.strokeStyle = "rgba(140,200,188,0.10)";
+  g.lineWidth = 1;
+  for (let c = 0; c <= COLS; c++) {
+    g.beginPath(); g.moveTo(c * CELL + 0.5, 0); g.lineTo(c * CELL + 0.5, cv.height); g.stroke();
+  }
+  g.strokeStyle = "rgba(5,13,12,0.85)";
+  g.lineWidth = 2;
+  for (let r = 0; r <= ROWS; r++) {
+    g.beginPath(); g.moveTo(0, r * CELL); g.lineTo(cv.width, r * CELL); g.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// 塔身外牆燈字 —— 像 101 跨年/活動點燈:把訊息「打」在帷幕牆的窗格上,
+// 一格窗就是一顆像素,文字直排、貼著 8 節塔身的外張斜面。
+function makeTowerTextWall(THREE, modules) {
+  const COLS = 26;                    // 一面牆的燈格欄數(~1.8m 寬)
+  const ROWS_PER_MODULE = 12;         // 每節 12 排燈格(LED 網比樓層更密)
+  const ROWS = modules.length * ROWS_PER_MODULE;
+  const CELL = 20;                    // 顯示貼圖上每格的像素數
+  const FACE_W = 48;                  // 名目牆寬(公尺)
+  const zoneY0 = modules[0].y0;
+  const zoneH = modules[modules.length - 1].y1 - zoneY0;
+
+  const display = document.createElement("canvas");
+  display.width = COLS * CELL;
+  display.height = ROWS * CELL;
+  const dg = display.getContext("2d");
+
+  const scratch = document.createElement("canvas");
+  scratch.width = display.width;
+  scratch.height = display.height;
+  const sg = scratch.getContext("2d");
+
+  const sample = document.createElement("canvas");
+  sample.width = COLS;
+  sample.height = ROWS;
+  const smg = sample.getContext("2d");
+
+  const texture = new THREE.CanvasTexture(display);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // ---- 幾何:每節 × 每面一塊貼合斜率的梯形片,稍微浮出玻璃面 ----
+  const OUT = 1.5;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let mi = 0; mi < modules.length; mi++) {
+    const m = modules[mi];
+    const hbx = (m.wb / 2) * 0.94, hbz = m.wb / 2 + OUT;
+    const htx = (m.wt / 2) * 0.94, htz = m.wt / 2 + OUT;
+    const v0 = mi / modules.length, v1 = (mi + 1) / modules.length;
+    for (let f = 0; f < 4; f++) {
+      const a = (f * Math.PI) / 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      const base = positions.length / 3;
+      const corners = [
+        [-hbx, m.y0, hbz], [hbx, m.y0, hbz], [htx, m.y1, htz], [-htx, m.y1, htz],
+      ];
+      for (const [x, yy, z] of corners) {
+        positions.push(x * c + z * s, yy, -x * s + z * c);
+      }
+      uvs.push(0, v0, 1, v0, 1, v1, 0, v1);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false, // LED 燈字不吃 ACES 色調映射,才有真實點燈的亮度
+  }));
+  mesh.frustumCulled = false;
+
+  const rand = (seed) => {
+    const s = Math.sin(seed * 12.9898) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+  function setText(text) {
+    const chars = [...String(text == null ? "" : text)].slice(0, 16);
+
+    // 1) 把直排文字畫到草稿(座標以公尺為單位,非等比縮放會自動
+    //    補償窗格「寬 2m × 高 5m」的長寬比,字形才不會變形)
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.fillStyle = "#000";
+    sg.fillRect(0, 0, scratch.width, scratch.height);
+
+    if (chars.some((ch) => ch.trim())) {
+      sg.setTransform(scratch.width / FACE_W, 0, 0, scratch.height / zoneH, 0, 0);
+      sg.fillStyle = "#fff";
+      sg.strokeStyle = "#fff";
+      sg.textAlign = "center";
+      sg.textBaseline = "middle";
+      const slotH = Math.min(52, (zoneH - 16) / chars.length);
+      const yStart = (zoneH - slotH * chars.length) / 2;
+      sg.font = `900 ${(slotH * 0.86).toFixed(1)}px "Noto Sans TC", "Segoe UI", sans-serif`;
+      // 描邊把筆畫加粗,量化成 2m 寬的窗格後字形才夠厚實
+      sg.lineWidth = slotH * 0.09;
+      sg.lineJoin = "round";
+      chars.forEach((ch, i) => {
+        if (!ch.trim()) return;
+        const cy = yStart + slotH * (i + 0.5);
+        sg.strokeText(ch, FACE_W / 2, cy, FACE_W * 0.9);
+        sg.fillText(ch, FACE_W / 2, cy, FACE_W * 0.9);
+      });
+    }
+
+    // 2) 量化成窗格:縮到 1 格 = 1 像素再取回
+    smg.drawImage(scratch, 0, 0, COLS, ROWS);
+    const data = smg.getImageData(0, 0, COLS, ROWS).data;
+
+    // 3) 以「亮窗」重繪:暖白光暈 + 核心,亮度跟著字形覆蓋率走
+    dg.clearRect(0, 0, display.width, display.height);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const cover = data[(r * COLS + c) * 4] / 255;
+        if (cover < 0.06) continue;
+        const a = Math.min(1, cover * 1.9);
+        const x = c * CELL, yy = r * CELL;
+        const jitter = 0.88 + rand(r * 31.7 + c * 7.3) * 0.24;
+        const halo = dg.createRadialGradient(
+          x + CELL / 2, yy + CELL / 2, 1,
+          x + CELL / 2, yy + CELL / 2, CELL * 1.8
+        );
+        halo.addColorStop(0, `rgba(255,236,190,${(0.42 * a * jitter).toFixed(3)})`);
+        halo.addColorStop(1, "rgba(255,236,190,0)");
+        dg.fillStyle = halo;
+        dg.fillRect(x - CELL * 1.5, yy - CELL * 1.5, CELL * 4, CELL * 4);
+        dg.fillStyle = `rgba(255,246,220,${Math.min(1, 0.3 + 0.8 * a * jitter).toFixed(3)})`;
+        dg.fillRect(x + 3, yy + 3, CELL - 6, CELL - 6);
+      }
+    }
+    texture.needsUpdate = true;
+  }
+
+  return { mesh, setText };
 }
 
 // a glassy banded high-rise: stacked floor slabs with a faint gap per floor,
@@ -1272,6 +1511,8 @@ export function mergeGeometries(THREE, geometries) {
 
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
+  const hasUV = geometries.every((geo) => geo.attributes.uv);
+  const mergedUVs = hasUV ? new Float32Array(vertexCount * 2) : null;
   const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
 
   let vOffset = 0;
@@ -1280,6 +1521,7 @@ export function mergeGeometries(THREE, geometries) {
     const pos = geo.attributes.position;
     positions.set(pos.array, vOffset * 3);
     normals.set(geo.attributes.normal.array, vOffset * 3);
+    if (mergedUVs) mergedUVs.set(geo.attributes.uv.array, vOffset * 2);
     if (geo.index) {
       const idx = geo.index.array;
       for (let i = 0; i < idx.length; i++) indices[iOffset + i] = idx[i] + vOffset;
@@ -1294,30 +1536,46 @@ export function mergeGeometries(THREE, geometries) {
   const merged = new THREE.BufferGeometry();
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  if (mergedUVs) merged.setAttribute("uv", new THREE.BufferAttribute(mergedUVs, 2));
   merged.setIndex(new THREE.BufferAttribute(indices, 1));
   return merged;
 }
 
-function trapezoidBox(THREE, bottom, height, top) {
-  // a box whose top face is wider than its bottom face
-  const hb = bottom / 2, ht = top / 2, hh = height / 2;
-  const v = [
-    // bottom (y=-hh)
-    -hb, -hh, -hb,  hb, -hh, -hb,  hb, -hh, hb,  -hb, -hh, hb,
-    // top (y=+hh)
-    -ht, hh, -ht,  ht, hh, -ht,  ht, hh, ht,  -ht, hh, ht,
-  ];
-  const idx = [
-    0,1,2, 0,2,3,       // bottom
-    4,6,5, 4,7,6,       // top
-    0,4,5, 0,5,1,       // -z
-    1,5,6, 1,6,2,       // +x
-    2,6,7, 2,7,3,       // +z
-    3,7,4, 3,4,0,       // -x
-  ];
+// a box spanning y 0..height whose top face can be wider/narrower than its
+// bottom face. Each side face gets its own vertices and a 0..uRepeat/vRepeat
+// UV range so a curtain-wall texture maps cleanly onto every face.
+function trapezoidBox(THREE, bottom, height, top, uRepeat = 1, vRepeat = 1) {
+  const hb = bottom / 2, ht = top / 2;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let f = 0; f < 4; f++) {
+    const a = (f * Math.PI) / 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    const base = positions.length / 3;
+    const corners = [
+      [-hb, 0, hb], [hb, 0, hb], [ht, height, ht], [-ht, height, ht],
+    ];
+    for (const [x, y, z] of corners) {
+      positions.push(x * c + z * s, y, -x * s + z * c);
+    }
+    uvs.push(0, 0, uRepeat, 0, uRepeat, vRepeat, 0, vRepeat);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  // caps
+  const cap = positions.length / 3;
+  positions.push(-hb, 0, -hb, hb, 0, -hb, hb, 0, hb, -hb, 0, hb);
+  positions.push(-ht, height, -ht, ht, height, -ht, ht, height, ht, -ht, height, ht);
+  for (let i = 0; i < 8; i++) uvs.push(0, 0);
+  indices.push(cap, cap + 1, cap + 2, cap, cap + 2, cap + 3);
+  indices.push(cap + 4, cap + 6, cap + 5, cap + 4, cap + 7, cap + 6);
+
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
-  geo.setIndex(idx);
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }

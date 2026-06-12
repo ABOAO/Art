@@ -131,6 +131,7 @@ function init() {
 
   setupViewModes();
   setupInteraction();
+  setupTowerText();
   window.addEventListener("resize", onResize);
 
   setTimeout(() => loading.classList.add("hide"), 350);
@@ -443,6 +444,31 @@ function updateFreeCamera(dt) {
     camera.position.addScaledVector(freeMove.normalize(), speed * dt);
     camera.updateMatrixWorld();
   }
+}
+
+function setupTowerText() {
+  const input = document.getElementById("towerTextInput");
+  if (!city.setTowerText) return;
+
+  // 也開放主控台直接呼叫:__fish.setTowerText("…");camera/controls 供除錯取景
+  window.__fish = Object.assign(window.__fish || {}, {
+    setTowerText: city.setTowerText,
+    camera,
+    controls,
+    city,
+  });
+
+  if (!input) return;
+  const apply = () => city.setTowerText(input.value);
+  input.addEventListener("change", apply);
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      apply();
+      input.blur();
+    }
+  });
+  apply();
 }
 
 function setupInteraction() {

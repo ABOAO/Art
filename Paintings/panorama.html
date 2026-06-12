@@ -26,6 +26,15 @@
       }
       #scene:active { cursor: grabbing; }
 
+      /* 周邊暗角:輕微壓暗畫面四角,把視線聚向中央,強化「身在其中」的包覆感 */
+      #vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 3;
+        pointer-events: none;
+        background: radial-gradient(ellipse 105% 90% at 50% 48%, transparent 62%, rgba(2, 4, 12, 0.34) 100%);
+      }
+
       .hint {
         position: fixed;
         bottom: 24px;
@@ -219,7 +228,8 @@
       </button>
     </div>
 
-    <div class="hint" id="hint">拖曳環視四周 · 滾輪縮放視野</div>
+    <div id="vignette" aria-hidden="true"></div>
+    <div class="hint" id="hint">拖曳環視四周 · 滾輪走近退後</div>
     <div id="fade"></div>
     <div id="loading">載入環景中…</div>
     <div id="fallback"></div>
@@ -294,6 +304,8 @@
           "uniform sampler2D map;",
           "uniform float uTime;",
           "uniform float uAspect;",
+          "uniform float uVScale;",       // 垂直角度校正:非 2:1 全景只取中央等角區
+          "uniform float uVOffset;",
           "uniform float uFireGlow;",     // 自動偵測光源、暈開暖光的強度
           "uniform float uFireFlicker;",  // 火焰/燈火本體的閃爍幅度
           "uniform float uGlobalFlicker;",// 整個空間隨火光呼吸的幅度
@@ -343,7 +355,9 @@
           "}",
           "",
           "void main(){",
-          "  vec3 base = texture2D(map, vUv).rgb;",
+          "  // 球面 UV → 影像 UV:非 2:1 的全景只取中央等角帶,讓房間比例正確",
+          "  vec2 uvI = vec2(vUv.x, uVOffset + vUv.y * uVScale);",
+          "  vec3 base = texture2D(map, uvI).rgb;",
           "  vec3 col = base;",
           "  float t = uTime;",
           "  float fm = fireMask(base);",
@@ -355,7 +369,7 @@
           "    vec4  pr = uLightParam[i];",
           "    float radius = pr.x, inten = pr.y, chaos = pr.z, seed = pr.w;",
           "    float fl = fireFlicker(seed, t, chaos);",
-          "    float d  = panoDist(vUv, lp);",
+          "    float d  = panoDist(uvI, lp);",
           // 暖光池:中心最亮,向外平滑衰減;半徑會隨火光輕微脹縮
           "    float r  = radius * (0.85 + 0.15*fl);",
           "    float pool = smoothstep(r, 0.0, d); pool *= pool;",
@@ -368,7 +382,7 @@
           "",
           "  // 1) 火焰/燈火本體的閃爍(自動偵測,補強沒被錨定的小亮點)",
           "  if(uFireFlicker > 0.0){",
-          "    float fSelf = (fireFlicker(vUv.x*9.0 + vUv.y*5.0, t, 0.8) - 1.0);",
+          "    float fSelf = (fireFlicker(uvI.x*9.0 + uvI.y*5.0, t, 0.8) - 1.0);",
           "    col *= 1.0 + fm * fSelf * uFireFlicker * 3.0;",
           "  }",
           "",
@@ -379,8 +393,8 @@
           "    for(int i = 0; i < N; i++){",
           "      float a = 6.2831853 * float(i) / float(N);",
           "      vec2 dir = vec2(cos(a)/uAspect, sin(a));",
-          "      glow += fireMask(texture2D(map, vUv + dir*0.013).rgb) * 0.7;",
-          "      glow += fireMask(texture2D(map, vUv + dir*0.030).rgb) * 0.4;",
+          "      glow += fireMask(texture2D(map, uvI + dir*0.013).rgb) * 0.7;",
+          "      glow += fireMask(texture2D(map, uvI + dir*0.030).rgb) * 0.4;",
           "    }",
           "    glow /= float(N);",
           "    float fg = fireFlicker(99.0, t, 0.7);",
@@ -397,7 +411,7 @@
           "  if(uTwinkle > 0.0){",
           "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
           "    float starMask = smoothstep(0.45, 0.82, lum) * smoothstep(0.04, 0.26, warmth(base));",
-          "    vec2 cell = floor(vUv * vec2(150.0, 75.0));",
+          "    vec2 cell = floor(uvI * vec2(150.0, 75.0));",
           "    float ph = hash21(cell) * 6.2831853;",
           "    float tw = 0.45 + 0.55 * sin(t*2.6 + ph);",
           "    col += base * starMask * uTwinkle * tw;",
@@ -406,20 +420,20 @@
           "  // 5) 日光透葉的搖曳與水面閃光(莫內花園)",
           "  if(uShimmer > 0.0){",
           "    // 陽光透過柳條投下的斞斑光影(高對比、會流動)",
-          "    float d1 = sin(vUv.x*16.0 + t*0.8) * sin(vUv.y*12.0 - t*0.55);",
-          "    float d2 = sin((vUv.x*1.7 + vUv.y)*10.0 + t*1.2);",
+          "    float d1 = sin(uvI.x*16.0 + t*0.8) * sin(uvI.y*12.0 - t*0.55);",
+          "    float d2 = sin((uvI.x*1.7 + uvI.y)*10.0 + t*1.2);",
           "    float dapple = d1*0.6 + d2*0.4;",            // -1..1
           "    col *= 1.0 + dapple * uShimmer * 0.17;",
           "    // 陽光在枝葉間緩慢漂移的大片明暗(更明顯的流動感)",
-          "    float beam = sin(vUv.x*3.2 - t*0.28) * sin(vUv.y*2.6 + t*0.22);",
+          "    float beam = sin(uvI.x*3.2 - t*0.28) * sin(uvI.y*2.6 + t*0.22);",
           "    col *= 1.0 + beam * uShimmer * 0.07;",
           "    // 暖陽光的緩慢呼吸",
           "    col += vec3(0.07, 0.055, 0.02) * (0.5 + 0.5*sin(t*0.55)) * uShimmer;",
           "    // 水面的點狀陽光閃爍 —— 只在地平線以下(池面)、且夠亮的反光上",
           "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
-          "    float pond = smoothstep(0.55, 0.34, vUv.y);",        // 只取下半(水面)
+          "    float pond = smoothstep(0.55, 0.34, uvI.y);",        // 只取下半(水面)
           "    float waterMask = smoothstep(0.42, 0.80, lum) * pond;",
-          "    vec2 g = vUv * vec2(150.0, 85.0);",
+          "    vec2 g = uvI * vec2(150.0, 85.0);",
           "    vec2 cid = floor(g);",
           "    vec2 cuv = fract(g) - 0.5;",
           "    float rnd = hash21(cid);",
@@ -435,14 +449,14 @@
           "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
           "    float starMask = smoothstep(0.50, 0.92, lum) * smoothstep(0.05, 0.32, warmth(base));", // 黃星/月
           "    float skyMask  = smoothstep(0.26, 0.78, lum) * (1.0 - smoothstep(0.05, 0.30, warmth(base)));", // 藍色星雲
-          "    vec2 q = vec2(vUv.x*uAspect, vUv.y);",
+          "    vec2 q = vec2(uvI.x*uAspect, uvI.y);",
           "    float sw = 0.0;",
           "    { vec2 d = q - vec2(0.69*uAspect, 0.87); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*26.0 - t*3.2); }", // 月亮漩渦
           "    { vec2 d = q - vec2(0.43*uAspect, 0.62); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*30.0 - t*2.5); }", // 中央大漩渦
           "    { vec2 d = q - vec2(0.10*uAspect, 0.63); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*3.0 + r*24.0 + t*2.9); }", // 左側漩渦
           "    sw /= 3.0;",                               // -1..1
           "    // 星點:跟著漩渦波 + 自有相位狂跳",
-          "    vec2 cell = floor(vUv * vec2(140.0, 70.0));",
+          "    vec2 cell = floor(uvI * vec2(140.0, 70.0));",
           "    float ph = hash21(cell) * 6.2831853;",
           "    float tw = 0.5 + 0.5*sin(t*3.4 + ph + sw*3.1416);",
           "    col += base * starMask * uSwirl * (0.5 + 1.4*tw);",
@@ -451,11 +465,14 @@
           "    col *= 1.0 + skyMask * sw * uSwirl * 0.32;",
           "  }",
           "",
+          "  // 腳下柔影:天底(正下方)輕微壓暗,模擬站立者身影,讓地面有「貼地」的縱深感",
+          "  col *= 1.0 - 0.20 * smoothstep(0.17, 0.0, vUv.y);",
+          "",
           "  // 除錯:標出各錨定光源中心(水蕩環 + 紫點)",
           "  if(uDebug > 0.5){",
           "    for(int i = 0; i < " + MAX_LIGHTS + "; i++){",
           "      if(i >= uLightCount) break;",
-          "      float dd = panoDist(vUv, uLightPos[i]);",
+          "      float dd = panoDist(uvI, uLightPos[i]);",
           "      col = mix(col, vec3(0.0,1.0,1.0), smoothstep(0.010, 0.0, abs(dd-0.025)));",
           "      if(dd < 0.006) col = vec3(1.0,0.0,1.0);",
           "    }",
@@ -478,6 +495,8 @@
             map:            { value: null },
             uTime:          { value: 0 },
             uAspect:        { value: 2.0 },
+            uVScale:        { value: 1.0 },
+            uVOffset:       { value: 0.0 },
             uFireGlow:      { value: 0 },
             uFireFlicker:   { value: 0 },
             uGlobalFlicker: { value: 0 },
@@ -577,13 +596,21 @@
         function loadScene(sc) {
           current = sc;
           updateSwitcherUI();
+          tDolly = 0; // 換場景時退回起點,避免一進場就貼在牆上
           fadeEl.classList.add("is-on");
           var ready = null, coverDone = false;
           function tryApply() {
             if (!ready || !coverDone) return;
             material.uniforms.map.value = ready;
             if (ready.image && ready.image.width && ready.image.height) {
-              material.uniforms.uAspect.value = ready.image.width / ready.image.height;
+              var aspect = ready.image.width / ready.image.height;
+              material.uniforms.uAspect.value = aspect;
+              // 等距柱狀投影須為 2:1(360°×180°)。比例不足的全景若直接攤滿整顆球,
+              // 畫面會被垂直壓扁、房間比例失真;改成只取影像中央的等角帶,
+              // 多出來的天頂/天底邊緣捨棄,讓牆面與地板的角度回到正確透視。
+              var vScale = Math.min(aspect / 2, 1);
+              material.uniforms.uVScale.value = vScale;
+              material.uniforms.uVOffset.value = (1 - vScale) * 0.5;
             }
             applyFX(sc.id);
             material.needsUpdate = true;
@@ -634,7 +661,12 @@
         // ---- 視角:用經緯度 (lon/lat) 控制朝向 ----
         var lon = 0, lat = 0;       // 目前朝向(度)
         var tLon = 0, tLat = 0;     // 目標朝向(平滑追蹤用)
-        var fov = 75;
+        // 空間感的關鍵:相機不死釘在球心。
+        // EYE_OFFSET 模擬「眼睛繞著脖子轉」—— 轉頭時視點會微幅平移,產生運動視差;
+        // dolly 則讓滾輪變成「往前走近 / 往後退開」,而不是改 FOV 的平面縮放。
+        var EYE_OFFSET = 1.6;                // 視點離旋轉軸的距離(球半徑 50)
+        var dolly = 0, tDolly = 0;           // 目前 / 目標推軌距離
+        var DOLLY_MAX = 20;
         var dragging = false, lastX = 0, lastY = 0;
         // 點擊 vs 拖曳:用來觸發彩蛋
         var downX = 0, downY = 0, moved = false;
@@ -671,9 +703,9 @@
 
         canvas.addEventListener("wheel", function (e) {
           e.preventDefault();
-          fov = clamp(fov + e.deltaY * 0.05, 30, 100);
-          camera.fov = fov;
-          camera.updateProjectionMatrix();
+          // 滾輪 = 推軌(dolly):相機沿視線前進/後退,近處放大快、遠處慢,
+          // 透視會自然變形 —— 比改 FOV 更像「走進空間」。
+          tDolly = clamp(tDolly - e.deltaY * 0.018, 0, DOLLY_MAX);
         }, { passive: false });
 
         // ---- 手機陀螺儀(可選) ----
@@ -716,24 +748,45 @@
           });
         }
 
-        // ---- 算出相機朝向 ----
+        // ---- 算出相機朝向與位置 ----
+        var fwd = new THREE.Vector3();
+        var right = new THREE.Vector3();
+        var upv = new THREE.Vector3();
         var target = new THREE.Vector3();
         var clock = new THREE.Clock();
+        // 依視線方向擺放相機:視點偏移 + 推軌 + 怠速晃動(站立時身體的微幅搖晃),
+        // 三者都會讓全景球面相對視點移動,持續產生視差 —— 空間感就是從這裡來的。
+        function placeCamera(elapsed) {
+          right.crossVectors(fwd, camera.up).normalize();
+          upv.crossVectors(right, fwd).normalize();
+          var swayX = Math.sin(elapsed * 0.43) * 0.30;
+          var swayY = Math.sin(elapsed * 0.31 + 1.7) * 0.22;
+          var breathe = Math.sin(elapsed * 0.23 + 0.6) * 0.18;
+          camera.position.copy(fwd).multiplyScalar(EYE_OFFSET + dolly + breathe)
+            .addScaledVector(right, swayX)
+            .addScaledVector(upv, swayY);
+        }
         function animate() {
           requestAnimationFrame(animate);
-          material.uniforms.uTime.value = clock.getElapsedTime();
+          var elapsed = clock.getElapsedTime();
+          material.uniforms.uTime.value = elapsed;
+          dolly += (tDolly - dolly) * 0.08;
           if (gyroOn && deviceQuat) {
             camera.quaternion.copy(deviceQuat);
+            fwd.set(0, 0, -1).applyQuaternion(deviceQuat).normalize();
+            placeCamera(elapsed);
           } else {
             lon += (tLon - lon) * 0.12;
             lat += (tLat - lat) * 0.12;
             var phi = (90 - lat) * Math.PI / 180;
             var theta = lon * Math.PI / 180;
-            target.set(
+            fwd.set(
               Math.sin(phi) * Math.cos(theta),
               Math.cos(phi),
               Math.sin(phi) * Math.sin(theta)
             );
+            placeCamera(elapsed);
+            target.copy(camera.position).add(fwd);
             camera.lookAt(target);
           }
           renderer.render(scene, camera);
@@ -761,6 +814,7 @@
             for (var i = 0; i < all.length; i++) if (all[i].id === id) { loadScene(all[i]); return; }
           },
           look: function (lonDeg, latDeg) { tLon = lon = lonDeg; tLat = lat = (latDeg || 0); },
+          walk: function (d) { tDolly = dolly = clamp(d || 0, 0, DOLLY_MAX); },
           debugLights: function (on) { material.uniforms.uDebug.value = on ? 1 : 0; }
         };
       })();

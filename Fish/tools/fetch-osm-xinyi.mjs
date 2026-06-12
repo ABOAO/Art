@@ -254,7 +254,12 @@ function convert(osm) {
   const roads = [];
   const buildings = [];
   const landuse = [];
-  let tower101 = { x: 0, z: 0, rot: 0.72 };
+  // Several OSM ways match the 101 name (the tower, the shopping-mall podium,
+  // the MRT station). Collect them all, then pick the tower itself — the one
+  // with the tallest explicit height — for the landmark anchor. The other
+  // matches stay in the regular building list so the block isn't left empty.
+  const candidates101 = [];
+  let tower101 = { x: 0, z: 20, rot: 0.02 };
 
   for (const element of osm.elements || []) {
     if (element.type !== "way" || !Array.isArray(element.geometry)) continue;
@@ -287,19 +292,20 @@ function convert(osm) {
     if (tags.building) {
       if (area < 40) continue;
       const name = tags.name || tags["name:en"] || "";
-      if (/Taipei 101|台北101|臺北101/i.test(name)) {
-        tower101 = { x: c[0], z: c[1], rot: 0.72 };
-        continue;
-      }
       const height = buildingHeight(tags, area, element.id, c);
-      buildings.push({
+      const building = {
         id: element.id,
         name,
         area: round(area),
         height,
         color: buildingColor(area, height, element.id),
         points: ring,
-      });
+      };
+      if (/Taipei 101|台北101|臺北101/i.test(name)) {
+        candidates101.push({ building, center: c, explicitHeight: parseMeters(tags.height) || 0 });
+        continue;
+      }
+      buildings.push(building);
       continue;
     }
 
@@ -313,6 +319,18 @@ function convert(osm) {
         points: simplify(ring, 2.4),
       });
     }
+  }
+
+  if (candidates101.length) {
+    // The tower has height=508 in OSM; tie-break by distance to the map
+    // center, which is Taipei 101's own coordinate.
+    candidates101.sort((a, b) =>
+      (b.explicitHeight - a.explicitHeight) ||
+      (Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]))
+    );
+    const tower = candidates101.shift();
+    tower101 = { x: tower.center[0], z: tower.center[1], rot: 0.02 };
+    for (const extra of candidates101) buildings.push(extra.building);
   }
 
   roads.sort((a, b) => b.width - a.width);

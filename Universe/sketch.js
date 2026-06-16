@@ -11,6 +11,9 @@ const loadingLabel = document.getElementById("loadingLabel");
 const transitionPulse = document.getElementById("transitionPulse");
 const viewpointLabel = document.getElementById("viewpointLabel");
 const selectorMenu = document.getElementById("selectorMenu");
+let menuGroupsData = [];
+let menuResultsContainer = null;
+let menuSearchInput = null;
 const hudLabel = document.getElementById("hudLabel");
 const hudDesc = document.getElementById("hudDesc");
 const hudInfo = document.getElementById("hudInfo");
@@ -2578,10 +2581,49 @@ function populateSelectorMenu() {
     }
   ].filter((group) => group.bodies.length > 0);
 
-  selectorMenu.innerHTML = "";
   let menuIndex = 1;
+  menuGroupsData = groups.map((group) => ({
+    title: group.title,
+    items: group.bodies.map((body) => ({ body, menuIndex: menuIndex++ }))
+  }));
 
-  groups.forEach((group) => {
+  selectorMenu.innerHTML = "";
+
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "selector-search";
+  search.placeholder = "搜尋星球…";
+  search.setAttribute("aria-label", "搜尋星球");
+  search.addEventListener("input", () => renderSelectorMenu(search.value));
+  selectorMenu.appendChild(search);
+  menuSearchInput = search;
+
+  const results = document.createElement("div");
+  results.className = "selector-results";
+  selectorMenu.appendChild(results);
+  menuResultsContainer = results;
+
+  renderSelectorMenu(search.value);
+}
+
+function renderSelectorMenu(query) {
+  if (!menuResultsContainer) {
+    return;
+  }
+
+  menuResultsContainer.innerHTML = "";
+
+  let matchCount = 0;
+
+  menuGroupsData.forEach((group) => {
+    const matchedItems = group.items.filter(({ body }) =>
+      fuzzyMatchBody(query, body)
+    );
+
+    if (matchedItems.length === 0) {
+      return;
+    }
+
     const section = document.createElement("section");
     section.className = "selector-group";
 
@@ -2590,7 +2632,7 @@ function populateSelectorMenu() {
     title.textContent = group.title;
     section.appendChild(title);
 
-    group.bodies.forEach((body) => {
+    matchedItems.forEach(({ body, menuIndex }) => {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "selector-item";
@@ -2600,11 +2642,53 @@ function populateSelectorMenu() {
         moveCameraToBody(body, false);
       });
       section.appendChild(item);
-      menuIndex += 1;
+      matchCount += 1;
     });
 
-    selectorMenu.appendChild(section);
+    menuResultsContainer.appendChild(section);
   });
+
+  if (matchCount === 0) {
+    const empty = document.createElement("p");
+    empty.className = "selector-empty";
+    empty.textContent = "找不到符合的星球";
+    menuResultsContainer.appendChild(empty);
+  }
+}
+
+function fuzzyMatchBody(query, body) {
+  const trimmedQuery = (query || "").trim().toLowerCase();
+  if (!trimmedQuery) {
+    return true;
+  }
+
+  const haystack = [
+    buildSelectorItemLabel(body),
+    body.name,
+    body.label,
+    getCanonicalBodyName(body),
+    buildBodyMeta(body)
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  if (haystack.includes(trimmedQuery)) {
+    return true;
+  }
+
+  let queryIndex = 0;
+  for (
+    let charIndex = 0;
+    charIndex < haystack.length && queryIndex < trimmedQuery.length;
+    charIndex += 1
+  ) {
+    if (haystack[charIndex] === trimmedQuery[queryIndex]) {
+      queryIndex += 1;
+    }
+  }
+
+  return queryIndex === trimmedQuery.length;
 }
 
 function getCanonicalBodyName(body) {
@@ -2682,6 +2766,17 @@ function setMenuOpen(nextState) {
   menuOpen = nextState;
   selectorMenu.classList.toggle("is-open", menuOpen);
   menuButton.setAttribute("aria-expanded", String(menuOpen));
+
+  if (!menuSearchInput) {
+    return;
+  }
+
+  if (menuOpen) {
+    window.requestAnimationFrame(() => menuSearchInput.focus());
+  } else if (menuSearchInput.value) {
+    menuSearchInput.value = "";
+    renderSelectorMenu("");
+  }
 }
 
 function handleOutsideMenuClick(event) {
@@ -2699,6 +2794,12 @@ function handleOutsideMenuClick(event) {
 
 function handleKeydown(event) {
   if (event.key === "Escape" && menuOpen) {
+    if (menuSearchInput && menuSearchInput.value) {
+      menuSearchInput.value = "";
+      renderSelectorMenu("");
+      menuSearchInput.focus();
+      return;
+    }
     setMenuOpen(false);
     menuButton.focus();
   }

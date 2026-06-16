@@ -186,6 +186,42 @@
         pointer-events: auto;
       }
 
+      .selector-search {
+        position: sticky;
+        top: -10px;
+        z-index: 2;
+        box-sizing: border-box;
+        width: 100%;
+        margin: -2px 0 10px;
+        padding: 9px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        background: rgba(8, 12, 24, 0.94);
+        color: rgba(255, 255, 255, 0.92);
+        font: inherit;
+        font-size: 0.85rem;
+        outline: none;
+        transition:
+          border-color 0.18s ease,
+          background 0.18s ease;
+      }
+
+      .selector-search::placeholder {
+        color: rgba(255, 255, 255, 0.4);
+      }
+
+      .selector-search:focus {
+        border-color: rgba(255, 255, 255, 0.34);
+        background: rgba(8, 12, 24, 0.98);
+      }
+
+      .selector-empty {
+        padding: 14px 12px;
+        color: rgba(255, 255, 255, 0.5);
+        font-size: 0.82rem;
+        text-align: center;
+      }
+
       .selector-group {
         margin-bottom: 10px;
       }

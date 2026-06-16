@@ -11,6 +11,7 @@
       this.pinned = false;
       this.grounded = false;
       this.friction = opts.friction != null ? opts.friction : 0.985;
+      this.rollingFriction = opts.rollingFriction != null ? opts.rollingFriction : null;
       this.bounce = opts.bounce != null ? opts.bounce : 0.18;
     }
     get vx() { return this.x - this.px; }
@@ -69,7 +70,7 @@
     normalAt(x) {
       const dx = 4;
       const slope = (this.terrainY(x + dx) - this.terrainY(x - dx)) / (2 * dx);
-      let nx = -slope, ny = -1;
+      let nx = slope, ny = -1;
       const nl = Math.hypot(nx, ny) || 1;
       return [nx / nl, ny / nl];
     }
@@ -96,7 +97,8 @@
         const vx = p.vx, vy = p.vy;
         const vdotn = vx * nx + vy * ny; // <0 means moving into ground
         let tvx = vx - vdotn * nx, tvy = vy - vdotn * ny;
-        tvx *= p.friction; tvy *= p.friction;
+        const contactFriction = p.rollingFriction != null ? p.rollingFriction : p.friction;
+        tvx *= contactFriction; tvy *= contactFriction;
         const into = Math.max(0, -vdotn);
         const out = Math.max(0, vdotn);
         const normalVel = out || into * p.bounce;

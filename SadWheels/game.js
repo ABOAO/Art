@@ -221,8 +221,8 @@
     const P = (x, y, o) => world.add(new Point(x0 + x, y0 + y, o));
 
     const WB = 92; // wheelbase
-    const rear = P(0, 0, { r: 21, kind: "wheel", friction: 0.92, bounce: 0.12 });
-    const front = P(WB, 0, { r: 21, kind: "wheel", friction: 0.92, bounce: 0.12 });
+    const rear = P(0, 0, { r: 21, kind: "wheel", friction: 0.985, rollingFriction: 0.994, bounce: 0.08 });
+    const front = P(WB, 0, { r: 21, kind: "wheel", friction: 0.985, rollingFriction: 0.994, bounce: 0.08 });
     const bb = P(WB * 0.5, -8, { r: 6, kind: "frame" });   // bottom bracket
     const seat = P(WB * 0.42, -54, { r: 6, kind: "frame" });
     const bar = P(WB - 6, -50, { r: 6, kind: "frame" });   // handlebar

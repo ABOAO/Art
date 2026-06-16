@@ -55,7 +55,7 @@
   }
   .scrim.show { opacity: 1; }
   .panel {
-    width: min(640px, 92vw); background: var(--panel);
+    width: min(760px, 92vw); background: var(--panel);
     border: 1px solid var(--line); border-radius: 14px;
     box-shadow: 0 30px 80px rgba(0,0,0,0.6);
     overflow: hidden;
@@ -79,15 +79,34 @@
   .seg button:hover, .chip:hover { border-color: var(--muted); }
   .seg button.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
 
-  .tickers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .tk {
-    text-align: left; padding: 10px 12px; border-radius: 8px;
-    border: 1px solid var(--line); background: rgba(120,140,170,0.05); cursor: pointer; transition: .15s;
+  .ticker-tools { display: flex; gap: 8px; align-items: center; }
+  .ticker-search {
+    flex: 1; min-width: 0; height: 40px;
+    font-family: var(--mono); font-size: 14px; color: var(--text);
+    background: rgba(120,140,170,0.07); border: 1px solid var(--line);
+    border-radius: 8px; padding: 0 12px; outline: none;
   }
-  .tk:hover { border-color: var(--muted); }
-  .tk.on { border-color: var(--amber); background: rgba(243,177,59,0.08); }
-  .tk .ts { font-family: var(--disp); font-weight: 700; font-size: 16px; }
-  .tk .tn { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .ticker-search:focus { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(243,177,59,0.1); }
+  .ticker-meta { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .tickers {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    max-height: min(264px, 32vh); overflow: auto; padding-right: 4px;
+  }
+  .tk {
+    font-family: var(--mono); color: var(--text);
+    text-align: left; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid rgba(120,140,170,0.24);
+    background: rgba(120,140,170,0.11); cursor: pointer; transition: .15s;
+  }
+  .tk:hover { border-color: rgba(205,214,228,0.46); background: rgba(120,140,170,0.17); }
+  .tk.on { border-color: var(--amber); background: rgba(243,177,59,0.14); }
+  .tk.custom { border-style: dashed; }
+  .tk .ts { font-family: var(--disp); color: #f4f7fb; font-weight: 700; font-size: 16px; }
+  .tk.on .ts { color: var(--amber); }
+  .tk .tn {
+    font-size: 10px; color: var(--muted); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
 
   .row { display: flex; gap: 14px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
   .go {
@@ -96,6 +115,7 @@
     padding: 14px 34px; cursor: pointer; transition: .15s; text-transform: uppercase;
   }
   .go:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .go:disabled { cursor: wait; opacity: .72; transform: none; }
   .keys { font-size: 11px; color: var(--muted); line-height: 1.7; }
   .keys b { color: var(--text); font-weight: 700; }
   kbd { background: rgba(120,140,170,0.12); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; font-family: var(--mono); font-size: 11px; color: var(--text); }
@@ -109,9 +129,13 @@
   .result-actions { margin-top: 26px; display: flex; gap: 10px; justify-content: center; }
 
   .blood-splat { color: var(--blood); }
+  @media (max-width: 720px) {
+    #hud .optional { display: none; }
+  }
   @media (max-width: 560px) {
     .tickers { grid-template-columns: repeat(2, 1fr); }
     #hud .nm { display: none; }
+    .ticker-tools { align-items: stretch; flex-direction: column; }
   }
 </style>
 </head>
@@ -128,6 +152,7 @@
     </div>
     <div class="cell"><span class="lab">Price</span><span class="val" id="hud-price">—</span></div>
     <div class="cell"><span class="lab">Change</span><span class="val" id="hud-chg">—</span></div>
+    <div class="cell optional"><span class="lab">Data</span><span class="val" id="hud-source">SIM</span></div>
     <div class="cell"><span class="lab">km/h</span><span class="val" id="hud-speed">0</span></div>
     <div class="cell"><span class="lab">Course</span><span class="val" id="hud-prog">0%</span></div>
     <div class="cell grow health-wrap">
@@ -153,6 +178,10 @@
         </div>
         <div class="field">
           <span class="flab">標的 Ticker</span>
+          <div class="ticker-tools">
+            <input class="ticker-search" id="ticker-search" type="search" autocomplete="off" spellcheck="false" placeholder="輸入代號或名稱" />
+            <span class="ticker-meta" id="ticker-count">—</span>
+          </div>
           <div class="tickers" id="ticker-grid"></div>
         </div>
         <div class="field">
@@ -196,23 +225,40 @@
   (function () {
     const S = { market: "TW", tf: "M", sym: "2330" };
     const grid = document.getElementById("ticker-grid");
+    const search = document.getElementById("ticker-search");
+    const count = document.getElementById("ticker-count");
+    const startBtn = document.getElementById("start-btn");
 
     function renderTickers() {
-      const list = window.STOCKS.MARKETS[S.market].tickers;
-      if (!list.find((t) => t.sym === S.sym)) S.sym = list[0].sym;
+      const query = search.value;
+      const all = window.STOCKS.MARKETS[S.market].tickers;
+      const list = window.STOCKS.search(S.market, query, 48);
+      if (!query && !all.find((t) => t.sym === S.sym)) S.sym = all[0].sym;
       grid.innerHTML = "";
       list.forEach((t) => {
         const b = document.createElement("button");
-        b.className = "tk" + (t.sym === S.sym ? " on" : "");
+        b.className = "tk" + (t.sym === S.sym ? " on" : "") + (t.custom ? " custom" : "");
         b.innerHTML = `<div class="ts">${t.sym}</div><div class="tn">${t.name}</div>`;
-        b.onclick = () => { S.sym = t.sym; renderTickers(); };
+        b.onclick = () => {
+          S.sym = t.sym;
+          search.value = "";
+          renderTickers();
+        };
         grid.appendChild(b);
       });
+      count.textContent = query.trim() ? `${list.length} 檔` : `${all.length}+ 檔`;
     }
+    search.oninput = renderTickers;
+    search.onkeydown = (e) => {
+      if (e.key === "Enter") launch();
+    };
     document.querySelectorAll("#market-seg button").forEach((b) => {
       b.onclick = () => {
         document.querySelectorAll("#market-seg button").forEach((x) => x.classList.remove("on"));
-        b.classList.add("on"); S.market = b.dataset.mk; renderTickers();
+        b.classList.add("on");
+        S.market = b.dataset.mk;
+        search.value = "";
+        renderTickers();
       };
     });
     document.querySelectorAll("#tf-seg button").forEach((b) => {
@@ -222,13 +268,27 @@
       };
     });
 
-    function launch() {
-      const ds = window.STOCKS.generate(S.market, S.sym, S.tf);
-      document.getElementById("hud-sym").textContent = ds.sym;
-      document.getElementById("hud-name").textContent = ds.name;
-      window.SED.startWith(ds);
+    async function launch() {
+      const typed = search.value.trim();
+      if (typed) S.sym = window.STOCKS.normalizeSymbol(S.market, typed);
+      startBtn.disabled = true;
+      const oldText = startBtn.textContent;
+      startBtn.textContent = "載入 ▸";
+      try {
+        const ds = await window.STOCKS.load(S.market, S.sym, S.tf);
+        S.sym = ds.sym;
+        document.getElementById("hud-sym").textContent = ds.sym;
+        document.getElementById("hud-name").textContent = ds.name;
+        const src = document.getElementById("hud-source");
+        src.textContent = ds.source === "live" ? "LIVE" : "SIM";
+        src.style.color = ds.source === "live" ? "var(--up)" : "var(--amber)";
+        window.SED.startWith(ds);
+      } finally {
+        startBtn.disabled = false;
+        startBtn.textContent = oldText;
+      }
     }
-    document.getElementById("start-btn").onclick = launch;
+    startBtn.onclick = launch;
     document.getElementById("retry-btn").onclick = () => window.SED.restart();
     document.getElementById("menu-btn").onclick = () => window.SED.toMenu();
 

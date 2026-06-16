@@ -10,10 +10,10 @@
     bg: "#06080c",
     grid: "rgba(120,140,170,0.06)",
     gridStrong: "rgba(120,140,170,0.12)",
-    up: "#2fe08a",
-    down: "#ff5a52",
-    upFill: "rgba(47,224,138,0.10)",
-    downFill: "rgba(255,90,82,0.10)",
+    up: "#22f08a",
+    down: "#ff5147",
+    upFill: "rgba(34,240,138,0.18)",
+    downFill: "rgba(255,81,71,0.18)",
     text: "#cdd6e4",
     muted: "#6b7689",
     amber: "#f3b13b",
@@ -25,16 +25,21 @@
 
   // ---- world scale ----
   const DX = 120;           // px between raw chart points (world units)
-  const AMP = 300;          // vertical amplitude of terrain
+  const AMP = 380;          // vertical amplitude of terrain
   const BASE_Y = 240;       // baseline (top region of price band)
   const GROUND_PAD = 1400;  // how far ground extends below
   const STEP = 12;          // dense terrain sample spacing
   const RUNWAY = 360;       // flat run-up before the chart begins
   const RUNOUT = 320;       // flat run-out after the finish
+  const MAX_UP_GRADE = 0.56;
+  const MAX_DOWN_GRADE = 0.82;
+  const TERRAIN_BOOST = { D: 1.18, M: 1.32, Y: 1.42 };
+  const LEAN_TORQUE = 0.0105;
+  const LEAN_RESPONSE = 0.15;
 
   let state = "menu"; // menu | playing | dead | finished
   let data = null;    // stock dataset
-  let chart = [];     // raw chart points [{x,y,price}]
+  let chart = [];     // course anchors [{x,y,price}]
   let terrain = [];   // dense rideable samples [{x,y}] (uniform STEP from x=0)
   let finishX = 0;
   let minP, maxP;
@@ -47,14 +52,31 @@
   let started = 0, distMax = 0;
   let wheelAngle = 0;
   let pedalPow = 0;
+  let leanInput = 0;
   let camShake = 0;
   let speedKmh = 0;
+  let courseBounds = { minY: BASE_Y, maxY: BASE_Y + AMP };
 
   const keys = {};
   window.addEventListener("keydown", (e) => {
+    const typing = e.target && /input|textarea|select/i.test(e.target.tagName);
+    const key = e.key.toLowerCase();
+    if (typing) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
-    keys[e.key.toLowerCase()] = true;
+    keys[key] = true;
+    if (key === "r" && state !== "menu" && window.__currentData) {
+      e.preventDefault();
+      restart();
+    }
+    if (e.key === "Escape" && state !== "menu") {
+      e.preventDefault();
+      toMenu();
+    }
     if (e.key === "Enter" && (state === "dead" || state === "finished")) restart();
+    if (e.key === "Enter" && state === "menu") {
+      const startBtn = document.getElementById("start-btn");
+      if (startBtn && !startBtn.disabled) startBtn.click();
+    }
   });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
 
@@ -82,29 +104,89 @@
     const t2 = t * t, t3 = t2 * t;
     return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
   }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function smoothTerrainSamples(samples, passes) {
+    let out = samples.map((p) => ({ ...p }));
+    for (let k = 0; k < passes; k++) {
+      const next = out.map((p) => ({ ...p }));
+      for (let i = 1; i < out.length - 1; i++) {
+        next[i].y = out[i].y * 0.5 + out[i - 1].y * 0.25 + out[i + 1].y * 0.25;
+      }
+      out = next;
+    }
+    return out;
+  }
+  function limitGrade(samples, passes) {
+    const out = samples.map((p) => ({ ...p }));
+    const maxUp = MAX_UP_GRADE * STEP;
+    const maxDown = MAX_DOWN_GRADE * STEP;
+    for (let k = 0; k < passes; k++) {
+      for (let i = 1; i < out.length; i++) {
+        out[i].y = clamp(out[i].y, out[i - 1].y - maxUp, out[i - 1].y + maxDown);
+      }
+      for (let i = out.length - 2; i >= 0; i--) {
+        out[i].y = clamp(out[i].y, out[i + 1].y - maxDown, out[i + 1].y + maxUp);
+      }
+    }
+    return out;
+  }
+  function sampleTerrainList(samples, x) {
+    const last = samples[samples.length - 1];
+    if (x <= 0) return samples[0].y;
+    if (x >= last.x) return last.y;
+    const idx = Math.floor(x / STEP);
+    const a = samples[idx], b = samples[idx + 1] || a;
+    const t = (x - a.x) / ((b.x - a.x) || 1);
+    return a.y + (b.y - a.y) * t;
+  }
+  function updateCourseBounds() {
+    let minY = Infinity, maxY = -Infinity;
+    for (const p of terrain) {
+      if (p.x < RUNWAY || p.x > finishX) continue;
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
+      minY = BASE_Y; maxY = BASE_Y + AMP;
+    }
+    const pad = Math.max(34, (maxY - minY) * 0.08);
+    courseBounds = { minY: minY - pad, maxY: maxY + pad };
+  }
   function buildTerrain(dataset) {
     data = dataset;
     const prices = data.prices;
     minP = Math.min(...prices); maxP = Math.max(...prices);
     const range = maxP - minP || 1;
-    // height profile, lightly smoothed so single-bar spikes stay rideable
+    // height profile, smoothed and grade-limited so stock spikes become ramps,
+    // not walls. Green still climbs; red still drops.
     let h = prices.map((p) => BASE_Y + (1 - (p - minP) / range) * AMP);
     h = smoothArr(h, 2);
-    chart = prices.map((p, i) => ({ x: RUNWAY + i * DX, y: h[i], price: p }));
-    finishX = chart[chart.length - 1].x;
+    const boost = TERRAIN_BOOST[data.timeframe] || TERRAIN_BOOST.M;
+    const mid = BASE_Y + AMP * 0.5;
+    h = h.map((y) => mid + (y - mid) * boost);
+    const anchors = prices.map((p, i) => ({ x: RUNWAY + i * DX, y: h[i], price: p }));
+    finishX = anchors[anchors.length - 1].x;
     // smooth spline height at any x (flat runway / run-out at the ends)
     const cy = (x) => {
-      if (x <= chart[0].x) return chart[0].y;
-      if (x >= finishX) return chart[chart.length - 1].y;
-      const i = Math.floor((x - chart[0].x) / DX);
-      const p1 = chart[i], p2 = chart[i + 1];
-      const p0 = chart[i - 1] || p1, p3 = chart[i + 2] || p2;
+      if (x <= anchors[0].x) return anchors[0].y;
+      if (x >= finishX) return anchors[anchors.length - 1].y;
+      const i = Math.floor((x - anchors[0].x) / DX);
+      const p1 = anchors[i], p2 = anchors[i + 1];
+      const p0 = anchors[i - 1] || p1, p3 = anchors[i + 2] || p2;
       const t = (x - p1.x) / (p2.x - p1.x);
       return catmull(p0.y, p1.y, p2.y, p3.y, t);
     };
-    terrain = [];
     const total = finishX + RUNOUT;
-    for (let x = 0; x <= total; x += STEP) terrain.push({ x, y: cy(x) });
+    const raw = [];
+    for (let x = 0; x <= total; x += STEP) raw.push({ x, y: cy(x) });
+    terrain = limitGrade(smoothTerrainSamples(limitGrade(raw, 2), 1), 2);
+    chart = prices.map((p, i) => {
+      const x = RUNWAY + i * DX;
+      return { x, y: sampleTerrainList(terrain, x), rawY: h[i], price: p };
+    });
+    updateCourseBounds();
   }
   function terrainYAt(x) {
     const last = terrain[terrain.length - 1];
@@ -114,6 +196,15 @@
     const a = terrain[idx], b = terrain[idx + 1] || a;
     const t = (x - a.x) / ((b.x - a.x) || 1);
     return a.y + (b.y - a.y) * t;
+  }
+  function terrainSlopeAt(x) {
+    const dx = 10;
+    return (terrainYAt(x + dx) - terrainYAt(x - dx)) / (2 * dx);
+  }
+  function terrainTangentAt(x) {
+    const slope = terrainSlopeAt(x);
+    const len = Math.hypot(1, slope) || 1;
+    return [1 / len, slope / len];
   }
   function priceAt(x) {
     if (x <= chart[0].x) return chart[0].price;
@@ -201,7 +292,7 @@
     const inverted = seat.y > axleY + 4 || head.y > pelvis.y + 6;
     const moving = Math.abs(rear.vx) + Math.abs(front.vx) > 1.2;
     if (inverted) invFrames++; else invFrames = Math.max(0, invFrames - 2);
-    if (invFrames > 10) wipeout();
+    if ((moving && invFrames > 14) || invFrames > 26) wipeout();
   }
   function ragdoll() {
     for (const s of sticks.posture) s.broken = true;
@@ -245,28 +336,37 @@
   // ---- input / control ----
   function control() {
     const grounded = parts.rear.grounded || parts.front.grounded;
-    const accel = keys["arrowup"] || keys["w"];
+    const accel = keys["arrowup"] || keys["w"] || keys[" "];
     const brake = keys["arrowdown"] || keys["s"];
     const leanBack = keys["arrowleft"] || keys["a"];
     const leanFwd = keys["arrowright"] || keys["d"];
+    const midX = (parts.rear.x + parts.front.x) * 0.5;
+    const [tx, ty] = terrainTangentAt(midX);
 
     // pedal: push wheels forward when grounded
     pedalPow += ((accel ? 1 : 0) - pedalPow) * 0.18;
     if (accel && grounded) {
-      const f = 1.05 * pedalPow;
-      parts.rear.addVel(f, 0);
-      parts.front.addVel(f * 0.7, 0);
+      const f = 0.94 * pedalPow;
+      parts.rear.addVel(tx * f, ty * f);
+      parts.front.addVel(tx * f * 0.64, ty * f * 0.64);
     }
     if (brake) {
-      parts.rear.addVel(-parts.rear.vx * 0.12, 0);
-      parts.front.addVel(-parts.front.vx * 0.12, 0);
-      if (grounded) { parts.rear.addVel(-0.5, 0); }
+      const rearRoll = parts.rear.vx * tx + parts.rear.vy * ty;
+      const frontRoll = parts.front.vx * tx + parts.front.vy * ty;
+      parts.rear.addVel(-tx * rearRoll * 0.16, -ty * rearRoll * 0.16);
+      parts.front.addVel(-tx * frontRoll * 0.14, -ty * frontRoll * 0.14);
+      if (grounded) parts.rear.addVel(-tx * 0.38, -ty * 0.38);
     }
-    // lean: rotate the whole bike+rider rigidly about the bottom bracket
-    let omega = 0;
-    if (leanFwd) omega += 0.022;   // nose down (endo)
-    if (leanBack) omega -= 0.022;  // nose up (wheelie)
-    if (omega !== 0) applyTorque(omega);
+    // lean: a smoothed posture input, so taps make corrections instead of flips.
+    const targetLean = (leanFwd ? 1 : 0) - (leanBack ? 1 : 0);
+    leanInput += (targetLean - leanInput) * LEAN_RESPONSE;
+    if (Math.abs(leanInput) < 0.01) leanInput = 0;
+    if (leanInput !== 0) {
+      const vx = (parts.rear.vx + parts.front.vx) * 0.5;
+      const speedScale = clamp(Math.abs(vx) / 10, 0.45, 1.05);
+      const airScale = grounded ? 1 : 0.62;
+      applyTorque(leanInput * LEAN_TORQUE * speedScale * airScale);
+    }
   }
 
   // rigid rotation impulse about the bottom bracket
@@ -339,8 +439,12 @@
     ctx.fillRect(0, 0, w, h);
 
     // camera follows bike
-    let tcx = (parts.rear.x + parts.front.x) / 2;
-    let tcy = (parts.rear.y + parts.front.y) / 2 - 40;
+    const bikeX = (parts.rear.x + parts.front.x) / 2;
+    const bikeY = (parts.rear.y + parts.front.y) / 2;
+    const vx = (parts.rear.vx + parts.front.vx) * 0.5;
+    const lead = state === "playing" ? clamp(vx * 14, 70, 260) : 0;
+    let tcx = bikeX + lead;
+    let tcy = bikeY * 0.72 + terrainYAt(bikeX + lead) * 0.28 - 54;
     camX += (tcx - camX) * 0.12;
     camY += (tcy - camY) * 0.08;
     let shx = 0, shy = 0;
@@ -385,7 +489,7 @@
   }
 
   function drawTerrain() {
-    const bottom = BASE_Y + AMP + GROUND_PAD;
+    const bottom = courseBounds.maxY + GROUND_PAD;
     // single filled body under the dense line
     ctx.beginPath();
     ctx.moveTo(terrain[0].x, bottom);
@@ -396,40 +500,74 @@
     ctx.fill();
     // deep ground tint
     ctx.fillStyle = "rgba(6,8,12,0.6)";
-    ctx.fillRect(terrain[0].x, BASE_Y + AMP + 220, terrain[terrain.length - 1].x, GROUND_PAD);
+    ctx.fillRect(terrain[0].x, courseBounds.maxY + 220, terrain[terrain.length - 1].x, GROUND_PAD);
 
     // tinted band just under the line, colored by local direction
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     for (let i = 0; i < terrain.length - 1; i++) {
       const a = terrain[i], b = terrain[i + 1];
-      const up = b.y < a.y - 0.3;
-      const flat = Math.abs(b.y - a.y) <= 0.3;
+      const grade = (b.y - a.y) / ((b.x - a.x) || 1);
+      const mag = clamp(Math.abs(grade) / 0.48, 0, 1);
+      const up = grade < -0.012;
+      const flat = Math.abs(grade) <= 0.012;
+      const band = 28 + mag * 32;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-      ctx.lineTo(b.x, b.y + 26); ctx.lineTo(a.x, a.y + 26);
+      ctx.lineTo(b.x, b.y + band); ctx.lineTo(a.x, a.y + band);
       ctx.closePath();
       ctx.fillStyle = flat ? "rgba(120,140,170,0.05)" : up ? C.upFill : C.downFill;
       ctx.fill();
     }
-    // the price line itself (the rideable surface)
+    // glow + price line itself (the rideable surface)
     for (let i = 0; i < terrain.length - 1; i++) {
       const a = terrain[i], b = terrain[i + 1];
-      const up = b.y < a.y - 0.3;
-      const flat = Math.abs(b.y - a.y) <= 0.3;
+      const grade = (b.y - a.y) / ((b.x - a.x) || 1);
+      const mag = clamp(Math.abs(grade) / 0.48, 0, 1);
+      const up = grade < -0.012;
+      const flat = Math.abs(grade) <= 0.012;
+      if (!flat) {
+        ctx.strokeStyle = up ? `rgba(34,240,138,${0.16 + mag * 0.24})` : `rgba(255,81,71,${0.16 + mag * 0.24})`;
+        ctx.lineWidth = 10 + mag * 10;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
       ctx.strokeStyle = flat ? C.muted : up ? C.up : C.down;
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 5 + mag * 1.8;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
-    // chart node dots at the raw price points
-    ctx.fillStyle = "rgba(205,214,228,0.22)";
-    for (let i = 0; i < chart.length; i++) {
-      ctx.beginPath(); ctx.arc(chart[i].x, chart[i].y, 1.8, 0, 7); ctx.fill();
-    }
+    drawTrendMarkers();
     // start & finish flags
-    flag(terrain[0], "START", C.muted);
+    flag({ x: RUNWAY, y: terrainYAt(RUNWAY) }, "START", C.muted);
     flag({ x: finishX, y: chart[chart.length - 1].y }, "EXIT", C.amber);
+  }
+  function drawTrendMarkers() {
+    for (let i = 1; i < chart.length; i++) {
+      const p = chart[i], prev = chart[i - 1];
+      const chg = (p.price - prev.price) / (prev.price || p.price || 1);
+      const mag = Math.abs(chg);
+      const col = chg >= 0 ? C.up : C.down;
+      const r = 1.8 + clamp(mag * 95, 0, 6);
+      ctx.fillStyle = mag > 0.01 ? col : "rgba(205,214,228,0.18)";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, 7);
+      ctx.fill();
+      if (mag > 0.028) {
+        const dir = chg >= 0 ? -1 : 1;
+        const y = p.y + dir * 15;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        if (dir < 0) {
+          ctx.moveTo(p.x, y - 7); ctx.lineTo(p.x - 6, y + 5); ctx.lineTo(p.x + 6, y + 5);
+        } else {
+          ctx.moveTo(p.x, y + 7); ctx.lineTo(p.x - 6, y - 5); ctx.lineTo(p.x + 6, y - 5);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
   }
   function flag(p, label, col) {
     ctx.strokeStyle = col; ctx.lineWidth = 2;
@@ -504,24 +642,35 @@
   }
 
   function drawMinimap(w, h) {
-    const mw = Math.min(560, w - 360), mh = 50;
+    const margin = 16;
+    const mw = clamp(w - margin * 2, 240, 620), mh = 58;
     const mx = (w - mw) / 2, my = h - mh - 18;
     ctx.fillStyle = "rgba(10,13,19,0.8)";
     roundRect(mx - 10, my - 10, mw + 20, mh + 20, 8); ctx.fill();
     ctx.strokeStyle = "rgba(120,140,170,0.18)"; ctx.lineWidth = 1; ctx.stroke();
-    const n = chart.length;
-    const topY = BASE_Y, botY = BASE_Y + AMP;
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const px = mx + (i / (n - 1)) * mw;
-      const t = (chart[i].y - topY) / (botY - topY || 1);
-      const py = my + Math.max(0, Math.min(1, t)) * mh;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    const mapX = (x) => mx + clamp((x - RUNWAY) / (finishX - RUNWAY || 1), 0, 1) * mw;
+    const mapY = (y) => {
+      const t = (y - courseBounds.minY) / (courseBounds.maxY - courseBounds.minY || 1);
+      return my + clamp(t, 0, 1) * mh;
+    };
+    for (let i = 0; i < terrain.length - 1; i++) {
+      const a = terrain[i], b = terrain[i + 1];
+      if (b.x < RUNWAY || a.x > finishX) continue;
+      const grade = (b.y - a.y) / ((b.x - a.x) || 1);
+      const up = grade < -0.012;
+      const flat = Math.abs(grade) <= 0.012;
+      ctx.strokeStyle = flat ? "rgba(120,140,170,0.42)" : up ? C.up : C.down;
+      ctx.lineWidth = flat ? 2 : 2.8;
+      ctx.beginPath();
+      ctx.moveTo(mapX(a.x), mapY(a.y));
+      ctx.lineTo(mapX(b.x), mapY(b.y));
+      ctx.stroke();
     }
-    ctx.strokeStyle = C.muted; ctx.lineWidth = 2; ctx.stroke();
     const prog = Math.max(0, Math.min(1, (parts.rear.x - RUNWAY) / (finishX - RUNWAY)));
+    const markerX = clamp(parts.rear.x, RUNWAY, finishX);
+    const markerY = terrainYAt(markerX);
     ctx.fillStyle = C.amber;
-    ctx.beginPath(); ctx.arc(mx + prog * mw, my + mh * 0.5, 4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(mx + prog * mw, mapY(markerY), 4.5, 0, 7); ctx.fill();
   }
   function roundRect(x, y, w, h, r) {
     ctx.beginPath();
@@ -581,10 +730,15 @@
     buildTerrain(dataset);
     document.getElementById("hud-sym").textContent = data.sym;
     document.getElementById("hud-name").textContent = data.name;
+    const src = document.getElementById("hud-source");
+    if (src) {
+      src.textContent = data.source === "live" ? "LIVE" : "SIM";
+      src.style.color = data.source === "live" ? C.up : C.amber;
+    }
     const x0 = 44;
     const y0 = terrainYAt(x0) - 60;
     blood = []; stains = []; health = 100; dead = false; distMax = x0;
-    camX = x0; camY = y0; camShake = 0; wheelAngle = 0; invFrames = 0;
+    camX = x0; camY = y0; camShake = 0; wheelAngle = 0; leanInput = 0; invFrames = 0;
     buildBike(x0, y0);
     state = "playing";
     started = performance.now();
@@ -602,18 +756,19 @@
       start(window.__currentData);
     }, 250);
   }
+  function toMenu() {
+    state = "menu";
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("result").classList.add("hidden");
+    const m = document.getElementById("menu");
+    m.classList.remove("hidden"); setTimeout(() => m.classList.add("show"), 20);
+  }
 
   // expose to UI
   window.SED = {
     startWith(dataset) { window.__currentData = dataset; start(dataset); },
     restart,
-    toMenu() {
-      state = "menu";
-      document.getElementById("hud").classList.add("hidden");
-      document.getElementById("result").classList.add("hidden");
-      const m = document.getElementById("menu");
-      m.classList.remove("hidden"); setTimeout(() => m.classList.add("show"), 20);
-    },
+    toMenu,
     // offline frame pump (rAF is throttled in hidden/preview iframes)
     _pump(n, pedal) {
       for (let i = 0; i < (n || 1); i++) {

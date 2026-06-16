@@ -73,13 +73,15 @@
       const nl = Math.hypot(nx, ny) || 1;
       return [nx / nl, ny / nl];
     }
-    // position-only: push points out of the ground, preserving velocity (move px,py too)
+    // position-only: push points out of the ground along the slope normal,
+    // preserving velocity by moving px/py by the same correction.
     resolvePenetration() {
       for (const p of this.points) {
         const gy = this.terrainY(p.x);
-        if (p.y + p.r > gy) {
-          const [nx, ny] = this.normalAt(p.x);
-          const pen = (p.y + p.r) - gy;
+        const [nx, ny] = this.normalAt(p.x);
+        const distFromSurface = (p.y - gy) * ny;
+        if (distFromSurface < p.r) {
+          const pen = p.r - distFromSurface;
           p.x += nx * pen; p.y += ny * pen;
           p.px += nx * pen; p.py += ny * pen;
           p.grounded = true;
@@ -92,13 +94,16 @@
         if (!p.grounded) continue;
         const [nx, ny] = this.normalAt(p.x);
         const vx = p.vx, vy = p.vy;
-        const vdotn = vx * nx + vy * ny; // >0 means moving into ground
+        const vdotn = vx * nx + vy * ny; // <0 means moving into ground
         let tvx = vx - vdotn * nx, tvy = vy - vdotn * ny;
         tvx *= p.friction; tvy *= p.friction;
-        const nvx = tvx - nx * vdotn * p.bounce;
-        const nvy = tvy - ny * vdotn * p.bounce;
+        const into = Math.max(0, -vdotn);
+        const out = Math.max(0, vdotn);
+        const normalVel = out || into * p.bounce;
+        const nvx = tvx + nx * normalVel;
+        const nvy = tvy + ny * normalVel;
         p.px = p.x - nvx; p.py = p.y - nvy;
-        if (this.onImpact && vdotn > 0.5) this.onImpact(p, Math.hypot(vx, vy), nx, ny, vdotn);
+        if (this.onImpact && into > 0.5) this.onImpact(p, Math.hypot(vx, vy), nx, ny, into);
       }
     }
     step() {

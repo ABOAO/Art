@@ -4,7 +4,7 @@
 
 | 作品 | 說明 | 入口 |
 | --- | --- | --- |
-| 🖼️ **Paintings** | 走進名畫的 360° 環景,並藏了一個彩蛋 | `Paintings/panorama.html` |
+| 🖼️ **Paintings** | 走進名畫的 360° 環景,並藏了一個彩蛋 | `Paintings/index.html` |
 | 🐟 **Fish** | 信義區真實地圖上的魚群車流 | `Fish/index.html` |
 | 🌌 **Universe** | 可環繞地球、漫遊太陽系的太空場景 | `Universe/index.html` |
 
@@ -21,7 +21,7 @@
 
 檔案:
 
-- `panorama.html` — 單檔完成的環景檢視器(HTML + CSS + JS)
+- `index.html` — 單檔完成的環景檢視器(HTML + CSS + JS)
 - `assets/` — 各場景的 360 全景圖
 - `lib/three.min.js` — 本機版 Three.js
 
@@ -62,6 +62,6 @@ python3 -m http.server 8000
 
 接著開啟:
 
-- Paintings — http://127.0.0.1:8000/Paintings/panorama.html
+- Paintings — http://127.0.0.1:8000/Paintings/
 - Fish — http://127.0.0.1:8000/Fish/
 - Universe — http://127.0.0.1:8000/Universe/

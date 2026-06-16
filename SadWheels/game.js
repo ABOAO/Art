@@ -28,12 +28,13 @@
   const AMP = 380;          // vertical amplitude of terrain
   const BASE_Y = 240;       // baseline (top region of price band)
   const GROUND_PAD = 1400;  // how far ground extends below
-  const STEP = 12;          // dense terrain sample spacing
+  const STEP = 10;          // dense terrain sample spacing
   const RUNWAY = 360;       // flat run-up before the chart begins
   const RUNOUT = 320;       // flat run-out after the finish
-  const MAX_UP_GRADE = 0.56;
-  const MAX_DOWN_GRADE = 0.82;
-  const TERRAIN_BOOST = { D: 1.18, M: 1.32, Y: 1.42 };
+  const MAX_UP_GRADE = 0.72;
+  const MAX_DOWN_GRADE = 1.08;
+  const TERRAIN_BOOST = { D: 1.24, M: 1.44, Y: 1.58 };
+  const CORNER_BOOST = { D: 0.18, M: 0.28, Y: 0.36 };
   const LEAN_TORQUE = 0.0105;
   const LEAN_RESPONSE = 0.15;
 
@@ -100,23 +101,8 @@
     }
     return a;
   }
-  function catmull(p0, p1, p2, p3, t) {
-    const t2 = t * t, t3 = t2 * t;
-    return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-  }
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
-  }
-  function smoothTerrainSamples(samples, passes) {
-    let out = samples.map((p) => ({ ...p }));
-    for (let k = 0; k < passes; k++) {
-      const next = out.map((p) => ({ ...p }));
-      for (let i = 1; i < out.length - 1; i++) {
-        next[i].y = out[i].y * 0.5 + out[i - 1].y * 0.25 + out[i + 1].y * 0.25;
-      }
-      out = next;
-    }
-    return out;
   }
   function limitGrade(samples, passes) {
     const out = samples.map((p) => ({ ...p }));
@@ -129,6 +115,19 @@
       for (let i = out.length - 2; i >= 0; i--) {
         out[i].y = clamp(out[i].y, out[i + 1].y - maxDown, out[i + 1].y + maxUp);
       }
+    }
+    return out;
+  }
+  function sharpenTurns(values, amount) {
+    const out = values.slice();
+    const minTurn = 5;
+    const maxExtra = AMP * 0.18;
+    for (let i = 1; i < values.length - 1; i++) {
+      const prev = values[i - 1], curr = values[i], next = values[i + 1];
+      const left = curr - prev, right = next - curr;
+      if (left * right >= 0 || Math.abs(left) + Math.abs(right) < minTurn) continue;
+      const mid = (prev + next) * 0.5;
+      out[i] = curr + clamp((curr - mid) * amount, -maxExtra, maxExtra);
     }
     return out;
   }
@@ -159,29 +158,29 @@
     const prices = data.prices;
     minP = Math.min(...prices); maxP = Math.max(...prices);
     const range = maxP - minP || 1;
-    // height profile, smoothed and grade-limited so stock spikes become ramps,
-    // not walls. Green still climbs; red still drops.
+    // Height profile: lightly smoothed, then turn-boosted so peaks/valleys
+    // keep the sharp stock-chart feel without becoming vertical walls.
     let h = prices.map((p) => BASE_Y + (1 - (p - minP) / range) * AMP);
-    h = smoothArr(h, 2);
+    h = smoothArr(h, data.timeframe === "D" ? 1 : 0);
     const boost = TERRAIN_BOOST[data.timeframe] || TERRAIN_BOOST.M;
     const mid = BASE_Y + AMP * 0.5;
     h = h.map((y) => mid + (y - mid) * boost);
+    h = sharpenTurns(h, CORNER_BOOST[data.timeframe] || CORNER_BOOST.M);
     const anchors = prices.map((p, i) => ({ x: RUNWAY + i * DX, y: h[i], price: p }));
     finishX = anchors[anchors.length - 1].x;
-    // smooth spline height at any x (flat runway / run-out at the ends)
+    // Angular stock-chart height at any x (flat runway / run-out at the ends).
     const cy = (x) => {
       if (x <= anchors[0].x) return anchors[0].y;
       if (x >= finishX) return anchors[anchors.length - 1].y;
       const i = Math.floor((x - anchors[0].x) / DX);
       const p1 = anchors[i], p2 = anchors[i + 1];
-      const p0 = anchors[i - 1] || p1, p3 = anchors[i + 2] || p2;
       const t = (x - p1.x) / (p2.x - p1.x);
-      return catmull(p0.y, p1.y, p2.y, p3.y, t);
+      return p1.y + (p2.y - p1.y) * t;
     };
     const total = finishX + RUNOUT;
     const raw = [];
     for (let x = 0; x <= total; x += STEP) raw.push({ x, y: cy(x) });
-    terrain = limitGrade(smoothTerrainSamples(limitGrade(raw, 2), 1), 2);
+    terrain = limitGrade(raw, 2);
     chart = prices.map((p, i) => {
       const x = RUNWAY + i * DX;
       return { x, y: sampleTerrainList(terrain, x), rawY: h[i], price: p };
@@ -503,11 +502,11 @@
     ctx.fillRect(terrain[0].x, courseBounds.maxY + 220, terrain[terrain.length - 1].x, GROUND_PAD);
 
     // tinted band just under the line, colored by local direction
-    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.lineJoin = "miter"; ctx.lineCap = "square"; ctx.miterLimit = 8;
     for (let i = 0; i < terrain.length - 1; i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
-      const mag = clamp(Math.abs(grade) / 0.48, 0, 1);
+      const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
       const up = grade < -0.012;
       const flat = Math.abs(grade) <= 0.012;
       const band = 28 + mag * 32;
@@ -522,7 +521,7 @@
     for (let i = 0; i < terrain.length - 1; i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
-      const mag = clamp(Math.abs(grade) / 0.48, 0, 1);
+      const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
       const up = grade < -0.012;
       const flat = Math.abs(grade) <= 0.012;
       if (!flat) {
@@ -653,14 +652,15 @@
       const t = (y - courseBounds.minY) / (courseBounds.maxY - courseBounds.minY || 1);
       return my + clamp(t, 0, 1) * mh;
     };
-    for (let i = 0; i < terrain.length - 1; i++) {
-      const a = terrain[i], b = terrain[i + 1];
-      if (b.x < RUNWAY || a.x > finishX) continue;
-      const grade = (b.y - a.y) / ((b.x - a.x) || 1);
-      const up = grade < -0.012;
-      const flat = Math.abs(grade) <= 0.012;
+    ctx.lineJoin = "miter"; ctx.lineCap = "square"; ctx.miterLimit = 6;
+    for (let i = 0; i < chart.length - 1; i++) {
+      const a = chart[i], b = chart[i + 1];
+      const chg = (b.price - a.price) / (a.price || b.price || 1);
+      const mag = clamp(Math.abs(chg) / 0.035, 0, 1);
+      const up = chg > 0.0004;
+      const flat = Math.abs(chg) <= 0.0004;
       ctx.strokeStyle = flat ? "rgba(120,140,170,0.42)" : up ? C.up : C.down;
-      ctx.lineWidth = flat ? 2 : 2.8;
+      ctx.lineWidth = flat ? 2 : 2.4 + mag * 1.3;
       ctx.beginPath();
       ctx.moveTo(mapX(a.x), mapY(a.y));
       ctx.lineTo(mapX(b.x), mapY(b.y));

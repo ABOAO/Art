@@ -37,6 +37,15 @@
   const CORNER_BOOST = { D: 0.18, M: 0.28, Y: 0.36 };
   const LEAN_TORQUE = 0.0105;
   const LEAN_RESPONSE = 0.15;
+  // 強力上坡 / power climb: rapid-tapping ↑ (連點) charges a strong climbing
+  // boost so the steep "抖" sections that normal pedalling stalls on become
+  // passable. Holding ↑ does NOT trigger it — only genuine taps do.
+  const CLIMB_TAP_WINDOW = 620;  // ms — taps within this window count toward charge
+  const CLIMB_TAP_MIN = 3;       // taps inside the window needed to ignite
+  const CLIMB_TAP_FULL = 6;      // taps inside the window for full power
+  const CLIMB_FORCE = 1.45;      // peak extra tangential pedal force at full charge
+  const CLIMB_RISE = 0.5;        // charge ramp-up smoothing (snappy)
+  const CLIMB_DECAY = 0.04;      // per-frame charge fade once tapping stops
 
   let state = "menu"; // menu | playing | dead | finished
   let data = null;    // stock dataset
@@ -56,6 +65,8 @@
   let leanInput = 0;
   let camShake = 0;
   let speedKmh = 0;
+  let upTaps = [];     // timestamps of recent genuine ↑ taps (power climb)
+  let climbPower = 0;  // 0..1 smoothed power-climb charge
   let courseBounds = { minY: BASE_Y, maxY: BASE_Y + AMP };
 
   const keys = {};
@@ -65,6 +76,8 @@
     if (typing) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys[key] = true;
+    // record a genuine ↑ tap for the power climb (e.repeat = held key, not a tap)
+    if ((key === "arrowup" || key === "w") && !e.repeat && state === "playing") registerUpTap();
     if (key === "r" && state !== "menu" && window.__currentData) {
       e.preventDefault();
       restart();
@@ -333,6 +346,11 @@
   }
 
   // ---- input / control ----
+  function perfNow() { return performance.now(); }
+  function registerUpTap() {
+    upTaps.push(perfNow());
+    if (upTaps.length > 16) upTaps.shift();
+  }
   function control() {
     const grounded = parts.rear.grounded || parts.front.grounded;
     const accel = keys["arrowup"] || keys["w"] || keys[" "];
@@ -348,6 +366,22 @@
       const f = 0.94 * pedalPow;
       parts.rear.addVel(tx * f, ty * f);
       parts.front.addVel(tx * f * 0.64, ty * f * 0.64);
+    }
+    // 強力上坡 / power climb: rapid ↑ taps build a charge that delivers extra
+    // tangential force, biased uphill so steep grades become climbable.
+    const nowT = perfNow();
+    upTaps = upTaps.filter((t) => nowT - t <= CLIMB_TAP_WINDOW);
+    const taps = upTaps.length;
+    const target = taps >= CLIMB_TAP_MIN
+      ? clamp((taps - CLIMB_TAP_MIN + 1) / (CLIMB_TAP_FULL - CLIMB_TAP_MIN + 1), 0, 1)
+      : 0;
+    if (target > climbPower) climbPower += (target - climbPower) * CLIMB_RISE;
+    else climbPower = Math.max(0, climbPower - CLIMB_DECAY);
+    if (climbPower > 0.04 && grounded) {
+      const upBias = clamp(-ty, 0, 1);          // ty < 0 ⇒ the surface climbs ahead
+      const f = CLIMB_FORCE * climbPower * (0.55 + upBias);
+      parts.rear.addVel(tx * f, ty * f);
+      parts.front.addVel(tx * f * 0.7, ty * f * 0.7);
     }
     if (brake) {
       const rearRoll = parts.rear.vx * tx + parts.rear.vy * ty;
@@ -463,6 +497,7 @@
     drawStains();
     drawBike();
     drawRider();
+    drawClimbFx();
     drawBlood();
 
     ctx.restore();
@@ -640,6 +675,45 @@
     ctx.fillRect(head.x - head.r, head.y - 2, head.r * 2, 3);
   }
 
+  // glowing aura + thrust chevrons + label while the power climb is engaged
+  function drawClimbFx() {
+    if (climbPower <= 0.04 || state !== "playing") return;
+    const { rear, front } = parts;
+    const cx = (rear.x + front.x) / 2, cy = (rear.y + front.y) / 2;
+    const [tx, ty] = terrainTangentAt(cx);
+    const p = climbPower;
+    const t = perfNow() / 1000;
+    const pulse = 0.6 + 0.4 * Math.sin(t * 18);
+    // forward-uphill aura
+    const R = 64 + p * 28;
+    const g = ctx.createRadialGradient(cx, cy, 6, cx, cy, R);
+    g.addColorStop(0, `rgba(243,177,59,${0.22 * p * pulse})`);
+    g.addColorStop(0.55, `rgba(34,240,138,${0.10 * p})`);
+    g.addColorStop(1, "rgba(34,240,138,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    // thrust chevrons streaming up the slope behind the bike
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.atan2(ty, tx));
+    ctx.strokeStyle = `rgba(243,177,59,${0.55 * p * pulse})`;
+    ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const drift = (t * 120) % 16;
+    for (let i = 0; i < 3; i++) {
+      const off = -36 - i * 16 - drift;
+      ctx.beginPath();
+      ctx.moveTo(off - 8, -9); ctx.lineTo(off, 0); ctx.lineTo(off - 8, 9);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // label
+    ctx.fillStyle = `rgba(243,177,59,${0.85 * p})`;
+    ctx.font = "800 13px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("⚡ 強力上坡", cx, cy - 82);
+    ctx.textAlign = "left";
+  }
+
   function drawMinimap(w, h) {
     const margin = 16;
     const mw = clamp(w - margin * 2, 240, 620), mh = 58;
@@ -739,6 +813,7 @@
     const y0 = terrainYAt(x0) - 60;
     blood = []; stains = []; health = 100; dead = false; distMax = x0;
     camX = x0; camY = y0; camShake = 0; wheelAngle = 0; leanInput = 0; invFrames = 0;
+    upTaps = []; climbPower = 0;
     buildBike(x0, y0);
     state = "playing";
     started = performance.now();
@@ -769,11 +844,15 @@
     startWith(dataset) { window.__currentData = dataset; start(dataset); },
     restart,
     toMenu,
-    // offline frame pump (rAF is throttled in hidden/preview iframes)
-    _pump(n, pedal) {
+    // offline frame pump (rAF is throttled in hidden/preview iframes).
+    // mode: falsy = coast · true|"pedal" = hold ↑ · "mash" = rapid-tap ↑ (power climb)
+    _pump(n, mode) {
+      const pedal = mode === true || mode === "pedal" || mode === "mash";
+      const mash = mode === "mash";
       for (let i = 0; i < (n || 1); i++) {
         if (state === "playing") {
           if (pedal) keys["arrowup"] = true;
+          if (mash && i % 2 === 0) registerUpTap();
           control();
           world.step();
           detectCrash();
@@ -797,6 +876,8 @@
         cam: [Math.round(camX), Math.round(camY)],
         gyAtRear: Math.round(terrainYAt(parts.rear.x)),
         finishX, runway: RUNWAY,
+        climbPower: Math.round(climbPower * 100) / 100,
+        upTaps: upTaps.length,
       };
     },
   };

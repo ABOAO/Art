@@ -167,6 +167,80 @@
       }
       .painter-item.is-active .tick { opacity: 1; }
 
+      /* ---------------- 時代切換(過去 / 現在) ---------------- */
+      #eraToggle {
+        position: fixed;
+        left: 22px;
+        bottom: 78px;        /* 疊在畫家切換鈕正上方 */
+        z-index: 5;
+        display: inline-flex;
+        gap: 4px;
+        padding: 5px;
+        border: 1px solid rgba(180, 205, 255, 0.16);
+        border-radius: 14px;
+        background: rgba(6, 10, 26, 0.55);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+        user-select: none;
+      }
+      #eraToggle[hidden] { display: none; }
+      .era-item {
+        padding: 8px 18px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: rgba(233, 240, 255, 0.78);
+        font: inherit;
+        font-size: 0.86rem;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+        transition: background 0.18s ease, color 0.18s ease;
+      }
+      .era-item:hover { color: rgba(233, 240, 255, 0.98); }
+      .era-item.is-active {
+        color: #05070f;
+        background: linear-gradient(180deg, #f4d985, #e6b84d);
+        box-shadow: 0 4px 14px rgba(230, 184, 77, 0.35);
+      }
+
+      /* ---------------- 原圖燈箱 ---------------- */
+      #lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 8;
+        display: grid;
+        place-items: center;
+        padding: 28px;
+        background: rgba(3, 5, 12, 0.92);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        cursor: zoom-out;
+        animation: lbIn 0.28s ease;
+      }
+      #lightbox[hidden] { display: none; }
+      @keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
+      #lightboxImg {
+        max-width: 92vw;
+        max-height: 92vh;
+        border-radius: 10px;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+      }
+      #lightboxClose {
+        position: fixed;
+        top: 18px;
+        right: 20px;
+        width: 44px;
+        height: 44px;
+        border: 1px solid rgba(180, 205, 255, 0.2);
+        border-radius: 50%;
+        background: rgba(6, 10, 26, 0.6);
+        color: rgba(233, 240, 255, 0.95);
+        font-size: 1.1rem;
+        cursor: pointer;
+      }
+      #lightboxClose:hover { background: rgba(20, 28, 56, 0.8); }
+
       #fade {
         position: fixed;
         inset: 0;
@@ -208,6 +282,7 @@
 
       @media (max-width: 600px) {
         #switcher { left: 14px; bottom: 14px; }
+        #eraToggle { left: 14px; bottom: 68px; }
         #gyroBtn { top: 14px; right: 14px; }
       }
     </style>
@@ -228,11 +303,23 @@
       </button>
     </div>
 
+    <!-- 時代切換(僅在梵谷場景顯示):過去臥房 ↔ 現在美術館 -->
+    <div id="eraToggle" role="group" aria-label="切換時代" hidden>
+      <button type="button" class="era-item" data-era="past">過去</button>
+      <button type="button" class="era-item" data-era="now">現在</button>
+    </div>
+
     <div id="vignette" aria-hidden="true"></div>
     <div class="hint" id="hint">拖曳環視四周 · 滾輪走近退後</div>
     <div id="fade"></div>
     <div id="loading">載入環景中…</div>
     <div id="fallback"></div>
+
+    <!-- 點擊手機螢幕後開啟的原圖 -->
+    <div id="lightbox" hidden>
+      <img id="lightboxImg" alt="ABAO 與《星夜》的合照" />
+      <button id="lightboxClose" type="button" aria-label="關閉">✕</button>
+    </div>
 
     <script src="lib/three.min.js"></script>
     <script>
@@ -248,6 +335,11 @@
           { id: "VincentvanGogh",  label: "Vincent van Gogh",  file: "assets/VincentvanGogh.png" },
         ];
         var STARRY = { id: "TheStarryNight", label: "The Starry Night", file: "assets/TheStarryNight.png" };
+        // 梵谷的「過去 / 現在」:同一位畫家的兩個場景,用左下角的時代切換鈕互換。
+        // 「現在」是當代美術館實景,畫面裡那支手機的綠幕會被換成 ABAO 與《星夜》的合照。
+        var VANGOGH_PAST = PAINTERS[2];                       // assets/VincentvanGogh.png(臥房)
+        var VANGOGH_NOW = { id: "VincentvanGoghNow", label: "Vincent van Gogh", file: "assets/VincentvanGoghNow.png", painterId: "VincentvanGogh" };
+        var PHONE_PHOTO = "assets/VincentvanGoghABAO.png";    // 手機螢幕上的照片 / 點擊後開啟的原圖
 
         var canvas = document.getElementById("scene");
         var loadingEl = document.getElementById("loading");
@@ -317,6 +409,10 @@
           "uniform vec2  uLightPos[" + MAX_LIGHTS + "];",   // 光源在全景 UV 的位置
           "uniform vec3  uLightColor[" + MAX_LIGHTS + "];", // 暖光顏色
           "uniform vec4  uLightParam[" + MAX_LIGHTS + "];", // x=半徑 y=強度 z=混亂度 w=種子
+          "uniform sampler2D uPhone;",    // 手機螢幕要貼上的照片(梵谷「現在」場景)
+          "uniform float uPhoneOn;",      // 1 = 啟用手機螢幕替換
+          "uniform vec4  uPhoneRect;",    // 綠幕在影像 UV 的範圍 (xMin,yMin,xMax,yMax)
+          "uniform float uPhoneCover;",   // 水平裁切比例(讓照片以 cover 方式填滿螢幕)
           "",
           "float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }",
           "float hash21(vec2 p){",
@@ -465,6 +561,18 @@
           "    col *= 1.0 + skyMask * sw * uSwirl * 0.32;",
           "  }",
           "",
+          "  // 7) 綠幕替換:把照片貼到「現在」場景中那支手機的螢幕上",
+          "  //    只在綠幕範圍內、且像素夠「綠」的地方替換,綠的程度當作混合量 → 邊緣自然",
+          "  if(uPhoneOn > 0.5 && uvI.x > uPhoneRect.x && uvI.x < uPhoneRect.z && uvI.y > uPhoneRect.y && uvI.y < uPhoneRect.w){",
+          "    float gm = smoothstep(0.008, 0.03, base.g - max(base.r, base.b));", // 連極淡的綠邊也吃掉,免留綠框
+          "    if(gm > 0.0){",
+          "      vec2 p = (uvI - uPhoneRect.xy) / (uPhoneRect.zw - uPhoneRect.xy);", // 0..1:x左→右、y下→上
+          "      float sx = 0.5 + (p.x - 0.5) * uPhoneCover;",                       // 水平 cover 裁切
+          "      vec3 ph = texture2D(uPhone, vec2(sx, p.y)).rgb;",                    // 螢幕上→照片上
+          "      col = mix(col, ph, gm);",
+          "    }",
+          "  }",
+          "",
           "  // 腳下柔影:天底(正下方)輕微壓暗,模擬站立者身影,讓地面有「貼地」的縱深感",
           "  col *= 1.0 - 0.20 * smoothstep(0.17, 0.0, vUv.y);",
           "",
@@ -507,7 +615,13 @@
             uLightCount:    { value: 0 },
             uLightPos:      { value: lightPos },
             uLightColor:    { value: lightColor },
-            uLightParam:    { value: lightParam }
+            uLightParam:    { value: lightParam },
+            uPhone:         { value: null },
+            uPhoneOn:       { value: 0 },
+            // 綠幕範圍(影像 UV,下0上1):x[左,右]、y[下,上];梵谷「現在」場景的手機螢幕
+            // 新版 VincentvanGoghNow.png(1774×887, 2:1):手機在最左側,綠幕約 px x[30,53] y[394,437]
+            uPhoneRect:     { value: new THREE.Vector4(0.0169, 0.5062, 0.0304, 0.5558) },
+            uPhoneCover:    { value: 0.727 } // 照片(3:4,2316×3088)以 cover 填滿手機螢幕(~0.545)的水平裁切比
           },
           vertexShader: FX_VERT,
           fragmentShader: FX_FRAG
@@ -540,6 +654,11 @@
               { pos: [0.858, 0.415], color: [1.0, 0.48, 0.16], r: 0.11, i: 0.5,  chaos: 0.85 }  // 壁爐火(狂,橘紅)
             ]
           },
+          // 梵谷「現在」:當代美術館實景照,明亮無火光,只把手機螢幕換成 ABAO 的照片
+          VincentvanGoghNow: {
+            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 0.0,
+            lights: []
+          },
           // 星夜:畫作 —— 漩渦狀的星空脈動 + 村莊窗光的燭火搖曳
           TheStarryNight: {
             fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 1.0,
@@ -568,6 +687,8 @@
             lightParam[i].set(L.r, L.i, L.chaos, (i + 1) * 13.7);
           }
           u.uLightCount.value = n;
+          // 只有梵谷「現在」場景才把手機綠幕換成照片
+          u.uPhoneOn.value = (id === "VincentvanGoghNow") ? 1 : 0;
         }
 
         // ---- 貼圖載入 + 快取 ----
@@ -590,6 +711,9 @@
             function () { showFallback("找不到環景圖 " + file + "。"); }
           );
         }
+
+        // 預載手機螢幕上的照片,交給著色器在「現在」場景做綠幕替換
+        loadTexture(PHONE_PHOTO, function (tex) { material.uniforms.uPhone.value = tex; });
 
         // ---- 場景切換(淡出 → 換圖 → 淡入) ----
         var current = null;
@@ -644,10 +768,13 @@
 
         function updateSwitcherUI() {
           painterName.textContent = current ? current.label : "—";
+          // 「現在」場景仍視為梵谷,讓選單裡的梵谷維持高亮
+          var activeId = current ? (current.painterId || current.id) : null;
           var items = painterMenu.querySelectorAll(".painter-item");
           items.forEach(function (el) {
-            el.classList.toggle("is-active", !!current && el.dataset.id === current.id);
+            el.classList.toggle("is-active", el.dataset.id === activeId);
           });
+          updateEraToggle();
         }
         function openMenu() { switcher.classList.add("is-open"); painterBtn.setAttribute("aria-expanded", "true"); }
         function closeMenu() { switcher.classList.remove("is-open"); painterBtn.setAttribute("aria-expanded", "false"); }
@@ -657,6 +784,29 @@
         document.addEventListener("pointerdown", function (e) {
           if (switcher.classList.contains("is-open") && !switcher.contains(e.target)) closeMenu();
         });
+
+        // ---- 時代切換鈕(過去 / 現在)—— 只在梵谷場景出現 ----
+        var eraToggle = document.getElementById("eraToggle");
+        var eraItems = eraToggle.querySelectorAll(".era-item");
+        eraItems.forEach(function (el) {
+          el.addEventListener("click", function () {
+            var era = el.dataset.era;
+            var target = era === "now" ? VANGOGH_NOW : VANGOGH_PAST;
+            if (current && current.id === target.id) return;
+            loadScene(target);
+          });
+        });
+        function updateEraToggle() {
+          // 梵谷的「過去」與「現在」(以及由現在點進的星夜)才顯示切換鈕
+          var pid = current ? (current.painterId || current.id) : null;
+          var show = pid === "VincentvanGogh";
+          eraToggle.hidden = !show;
+          if (!show) return;
+          var isNow = current.id === VANGOGH_NOW.id;
+          eraItems.forEach(function (el) {
+            el.classList.toggle("is-active", (el.dataset.era === "now") === isNow);
+          });
+        }
 
         // ---- 視角:用經緯度 (lon/lat) 控制朝向 ----
         var lon = 0, lat = 0;       // 目前朝向(度)
@@ -694,12 +844,45 @@
           dragging = false;
         });
 
-        // 彩蛋:在梵谷場景中「點一下」畫作 → 走進《星夜》
-        function handleTap() {
-          if (current && current.id === "VincentvanGogh") {
-            loadScene(STARRY);
-          }
+        // 點擊處理:
+        //   · 梵谷「過去」臥房 → 點畫作走進《星夜》(彩蛋)
+        //   · 梵谷「現在」美術館 → 點手機螢幕開啟原圖
+        var raycaster = new THREE.Raycaster();
+        function tapHitsPhone(px, py) {
+          var ndc = new THREE.Vector2((px / window.innerWidth) * 2 - 1, -(py / window.innerHeight) * 2 + 1);
+          raycaster.setFromCamera(ndc, camera);
+          var o = raycaster.ray.origin, d = raycaster.ray.direction;
+          // 視線與全景球(半徑 50、球心原點)的交點 → 單位方向 → 影像 UV
+          var b = 2 * o.dot(d), c = o.dot(o) - 2500, disc = b * b - 4 * c;
+          if (disc < 0) return false;
+          var t = (-b + Math.sqrt(disc)) / 2; // 相機在球內,取沿視線向外的交點
+          if (t <= 0) return false;
+          var qx = o.x + d.x * t, qy = o.y + d.y * t, qz = o.z + d.z * t;
+          var len = Math.sqrt(qx * qx + qy * qy + qz * qz);
+          qx /= len; qy /= len; qz /= len;
+          var u = Math.atan2(qz, qx) / (2 * Math.PI); if (u < 0) u += 1;
+          var v = 1 - Math.acos(clamp(qy, -1, 1)) / Math.PI;
+          // 手機螢幕約在 u∈[0.017,0.030]、v∈[0.506,0.556](畫面最左側);稍微放寬方便點擊
+          return u > 0.008 && u < 0.042 && v > 0.494 && v < 0.568;
         }
+        function handleTap() {
+          if (!current) return;
+          if (current.id === "VincentvanGogh") { loadScene(STARRY); return; }
+          if (current.id === VANGOGH_NOW.id && tapHitsPhone(downX, downY)) openLightbox();
+        }
+
+        // ---- 原圖燈箱(點手機螢幕後開啟) ----
+        var lightbox = document.getElementById("lightbox");
+        var lightboxImg = document.getElementById("lightboxImg");
+        function openLightbox() {
+          if (!lightboxImg.getAttribute("src")) lightboxImg.src = PHONE_PHOTO;
+          lightbox.hidden = false;
+        }
+        function closeLightbox() { lightbox.hidden = true; }
+        lightbox.addEventListener("click", closeLightbox);
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+        });
 
         canvas.addEventListener("wheel", function (e) {
           e.preventDefault();

@@ -25,16 +25,17 @@
 
   // ---- world scale ----
   const DX = 120;           // px between raw chart points (world units)
-  const AMP = 380;          // vertical amplitude of terrain
+  const AMP = 440;          // vertical amplitude of terrain
   const BASE_Y = 240;       // baseline (top region of price band)
   const GROUND_PAD = 1400;  // how far ground extends below
   const STEP = 10;          // dense terrain sample spacing
   const RUNWAY = 360;       // flat run-up before the chart begins
   const RUNOUT = 320;       // flat run-out after the finish
-  const MAX_UP_GRADE = 0.72;
+  const MAX_UP_GRADE = 0.9;
   const MAX_DOWN_GRADE = 1.08;
-  const TERRAIN_BOOST = { D: 1.24, M: 1.44, Y: 1.58 };
-  const CORNER_BOOST = { D: 0.18, M: 0.28, Y: 0.36 };
+  const TERRAIN_BOOST = { D: 1.38, M: 1.62, Y: 1.82 };
+  const CORNER_BOOST = { D: 0.24, M: 0.38, Y: 0.48 };
+  const RALLY_LIFT = { D: 0.24, M: 0.34, Y: 0.42 };
   const LEAN_TORQUE = 0.0105;
   const LEAN_RESPONSE = 0.15;
   // 強力上坡 / power climb: rapid-tapping ↑ (連點) charges a strong climbing
@@ -43,8 +44,8 @@
   const CLIMB_TAP_WINDOW = 620;  // ms — taps within this window count toward charge
   const CLIMB_TAP_MIN = 3;       // taps inside the window needed to ignite
   const CLIMB_TAP_FULL = 6;      // taps inside the window for full power
-  const CLIMB_FORCE = 1.45;      // peak extra tangential pedal force at full charge
-  const CLIMB_RISE = 0.5;        // charge ramp-up smoothing (snappy)
+  const CLIMB_FORCE = 1.72;      // peak extra tangential pedal force at full charge
+  const CLIMB_RISE = 0.58;       // charge ramp-up smoothing (snappy)
   const CLIMB_DECAY = 0.04;      // per-frame charge fade once tapping stops
 
   let state = "menu"; // menu | playing | dead | finished
@@ -144,6 +145,20 @@
     }
     return out;
   }
+  function punchUpRallies(values, prices, amount) {
+    const out = values.slice();
+    const maxLift = AMP * 0.22;
+    for (let i = 1; i < values.length; i++) {
+      const prevPrice = prices[i - 1] || prices[i] || 1;
+      const ret = (prices[i] - prevPrice) / prevPrice;
+      if (ret <= 0) continue;
+      const screenRise = Math.max(0, values[i - 1] - values[i]);
+      const lift = clamp(screenRise * amount + ret * AMP * 2.2, 0, maxLift);
+      out[i] -= lift;
+      if (i + 1 < out.length) out[i + 1] -= lift * 0.22;
+    }
+    return out;
+  }
   function sampleTerrainList(samples, x) {
     const last = samples[samples.length - 1];
     if (x <= 0) return samples[0].y;
@@ -171,13 +186,14 @@
     const prices = data.prices;
     minP = Math.min(...prices); maxP = Math.max(...prices);
     const range = maxP - minP || 1;
-    // Height profile: lightly smoothed, then turn-boosted so peaks/valleys
-    // keep the sharp stock-chart feel without becoming vertical walls.
+    // Height profile: lightly smoothed, then rally-boosted so positive moves
+    // read as stronger uphill sections without turning every drop vertical.
     let h = prices.map((p) => BASE_Y + (1 - (p - minP) / range) * AMP);
     h = smoothArr(h, data.timeframe === "D" ? 1 : 0);
     const boost = TERRAIN_BOOST[data.timeframe] || TERRAIN_BOOST.M;
     const mid = BASE_Y + AMP * 0.5;
     h = h.map((y) => mid + (y - mid) * boost);
+    h = punchUpRallies(h, prices, RALLY_LIFT[data.timeframe] || RALLY_LIFT.M);
     h = sharpenTurns(h, CORNER_BOOST[data.timeframe] || CORNER_BOOST.M);
     const anchors = prices.map((p, i) => ({ x: RUNWAY + i * DX, y: h[i], price: p }));
     finishX = anchors[anchors.length - 1].x;
@@ -582,13 +598,14 @@
       const p = chart[i], prev = chart[i - 1];
       const chg = (p.price - prev.price) / (prev.price || p.price || 1);
       const mag = Math.abs(chg);
+      const visualMag = chg >= 0 ? mag * 1.35 : mag;
       const col = chg >= 0 ? C.up : C.down;
-      const r = 1.8 + clamp(mag * 95, 0, 6);
+      const r = 1.8 + clamp(visualMag * 105, 0, chg >= 0 ? 8 : 6);
       ctx.fillStyle = mag > 0.01 ? col : "rgba(205,214,228,0.18)";
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, 7);
       ctx.fill();
-      if (mag > 0.028) {
+      if (mag > (chg >= 0 ? 0.018 : 0.028)) {
         const dir = chg >= 0 ? -1 : 1;
         const y = p.y + dir * 15;
         ctx.fillStyle = col;

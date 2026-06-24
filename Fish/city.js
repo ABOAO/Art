@@ -286,9 +286,18 @@ function buildRealCity(THREE) {
   ground.receiveShadow = true;
   group.add(ground);
 
-  group.add(buildRealBuildingMesh(THREE, map.buildings));
+  // 重要地標:用辨識度高的客製量體取代同位置的 OSM 方塊擠出
+  // (南山廣場斜冠塔、台北市政府、國父紀念館飛簷、象山)。
+  const landmarks = REAL_LANDMARKS.map((L) => ({ ...L, mesh: buildLandmarkModel(THREE, L) }));
+  const underLandmark = (b) => {
+    const c = polyCentroid(b.points);
+    return landmarks.some((L) => L.clearR > 0 && Math.hypot(c[0] - L.x, c[1] - L.z) < L.clearR);
+  };
+  const shownBuildings = map.buildings.filter((b) => !underLandmark(b));
 
-  addRealWindowLights(THREE, group, map.buildings);
+  group.add(buildRealBuildingMesh(THREE, shownBuildings));
+
+  addRealWindowLights(THREE, group, shownBuildings);
   addRealTrafficLightThreads(THREE, group, map.roads);
 
   const towerRot = map.tower101.rot ?? 0.02;
@@ -303,6 +312,13 @@ function buildRealCity(THREE) {
   mall.rotation.y = towerRot;
   group.add(mall);
 
+  for (const L of landmarks) group.add(L.mesh);
+
+  // 地形罩(象山):魚群據此貼著山面上方飛掠,不會鑽進山體
+  const terrain = landmarks
+    .filter((L) => L.mesh.userData.terrain)
+    .map((L) => ({ cx: L.x, cz: L.z, rot: L.rot ?? 0, ...L.mesh.userData.terrain }));
+
   const edges = realRoadEdges(map.roads);
   return {
     group,
@@ -312,10 +328,14 @@ function buildRealCity(THREE) {
     theta: 0,
     tower101: map.tower101,
     bounds,
+    terrain,
     obstacles: [
-      ...map.buildings.map((b) => ({ id: b.id, points: b.points, height: b.height })),
+      ...shownBuildings.map((b) => ({ id: b.id, points: b.points, height: b.height })),
       rectObstacle("taipei-101", map.tower101.x, map.tower101.z, 40, 40, towerRot, 508),
       rectObstacle("taipei-101-mall", MALL.x, MALL.z, MALL.w / 2 + 4, MALL.d / 2 + 4, towerRot, MALL.h),
+      ...landmarks
+        .filter((L) => L.obW > 0)
+        .map((L) => rectObstacle(L.id, L.x, L.z, L.obW / 2 + 4, L.obD / 2 + 4, L.rot ?? 0.02, L.obH)),
     ],
     groundTex,
     roadHalf,
@@ -1674,4 +1694,291 @@ function trapezoidBox(THREE, bottom, height, top, uRepeat = 1, vRepeat = 1) {
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+// ===========================================================================
+// 信義區重要地標 —— 真實座標、可辨識量體
+// ---------------------------------------------------------------------------
+// OSM 足跡是無名方塊,除了 101 之外的地標都看不出來。下面用實體比例的客製
+// 量體取代同位置的方塊:座標由經緯度換算成地圖的公尺座標系(101≈原點,
+// x 東為正、z 南為正)。每個地標會把半徑 clearR 內的 OSM 方塊清掉再貼上。
+// ===========================================================================
+const REAL_LANDMARKS = [
+  // 南山廣場 Taipei Nan Shan Plaza —— 全區第二高(272m),招牌是頂部斜切的天空玻璃冠
+  { id: "nan-shan-plaza", kind: "nanshan", x: 190, z: -188, rot: 0.02, clearR: 62, obW: 56, obD: 56, obH: 276 },
+  // 臺北市政府 Taipei City Hall —— 對稱雙中庭的市政量體,中央鐘塔升高
+  { id: "taipei-city-hall", kind: "cityhall", x: -44, z: -402, rot: 0.02, clearR: 130, obW: 182, obD: 122, obH: 60 },
+  // 國父紀念館 Sun Yat-sen Memorial Hall —— 黃琉璃飛簷大屋頂,全區最不像其他樓的剪影
+  { id: "sun-yat-sen-memorial", kind: "memorial", x: -441, z: -667, rot: 0.0, clearR: 110, obW: 116, obD: 116, obH: 40 },
+  // 象山 Elephant Mountain —— 101 背後的綠色山脊,信義天際線必有的背景
+  { id: "elephant-mountain", kind: "mountain", x: 660, z: 540, rot: -0.5, clearR: 250, obW: 0, obD: 0, obH: 0 },
+];
+
+function polyCentroid(points) {
+  let x = 0, z = 0;
+  for (const p of points) { x += p[0]; z += p[1]; }
+  return [x / points.length, z / points.length];
+}
+
+function buildLandmarkModel(THREE, L) {
+  let m;
+  if (L.kind === "nanshan") m = makeNanShanPlaza(THREE);
+  else if (L.kind === "cityhall") m = makeCityHall(THREE);
+  else if (L.kind === "memorial") m = makeMemorialHall(THREE);
+  else if (L.kind === "mountain") m = makeElephantRidge(THREE);
+  else m = new THREE.Group();
+  m.position.set(L.x, 0, L.z);
+  m.rotation.y = L.rot ?? 0.02;
+  return m;
+}
+
+// 實拍立面方塊:Facade Color 當牆面、Emission 當夜窗,UV 以牆面公尺換算
+function facadeBox(THREE, w, h, d, file, opts = {}) {
+  const { repW = 26, repH = 26, color = 0x8a8076, emissive = 0xffd9a6, eInt = 0.85,
+          rough = 0.6, metal = 0.22 } = opts;
+  const map = loadFacadeTexture(THREE, `${file}_Color.jpg`);
+  const emi = loadFacadeTexture(THREE, `${file}_Emission.jpg`);
+  for (const t of [map, emi]) t.repeat.set(Math.max(1, w / repW), Math.max(1, h / repH));
+  const mat = new THREE.MeshStandardMaterial({
+    color, roughness: rough, metalness: metal,
+    map, emissive, emissiveMap: emi, emissiveIntensity: eInt,
+  });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.y = h / 2;
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+// 一個頂面沿 x 線性傾斜的箱子(底在 y=0):-x 邊高 hLow、+x 邊高 hHigh
+function slantTopBox(THREE, w, d, hLow, hHigh) {
+  const geo = new THREE.BoxGeometry(w, hHigh, d);
+  geo.translate(0, hHigh / 2, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) > hHigh - 0.01) {
+      const x = pos.getX(i);
+      pos.setY(i, hLow + (hHigh - hLow) * ((x + w / 2) / w));
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 南山廣場:藍綠玻璃帷幕塔 + 頂部斜切玻璃冠 + 亮緣
+function makeNanShanPlaza(THREE) {
+  const g = new THREE.Group();
+  const W = 52, D = 52, shaftH = 232;
+
+  const map = loadFacadeTexture(THREE, "Facade007_Color.jpg");
+  const emi = loadFacadeTexture(THREE, "Facade007_Emission.jpg");
+  for (const t of [map, emi]) t.repeat.set(W / 28, shaftH / 120);
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x6f93a4, roughness: 0.3, metalness: 0.55,
+    map, emissive: 0xbfe2ee, emissiveMap: emi, emissiveIntensity: 1.05,
+  });
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(W, shaftH, D), glass);
+  shaft.position.y = shaftH / 2; shaft.castShadow = true; shaft.receiveShadow = true;
+  g.add(shaft);
+
+  // 斜切玻璃冠(天空花園):一邊 16m、對邊 48m
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0x8fd0e0, roughness: 0.22, metalness: 0.62,
+    emissive: 0x4fb6cc, emissiveIntensity: 0.9,
+  });
+  const crown = new THREE.Mesh(slantTopBox(THREE, W, D, 16, 48), crownMat);
+  crown.position.set(0, shaftH, 0);
+  crown.castShadow = true;
+  g.add(crown);
+
+  // 亮邊冠帶
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(W + 1.6, 3, D + 1.6),
+    new THREE.MeshBasicMaterial({
+      color: 0x9ff0ff, transparent: true, opacity: 0.6,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  trim.position.y = shaftH; g.add(trim);
+
+  // 頂部信標
+  const beacon = new THREE.Mesh(
+    new THREE.SphereGeometry(2, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff5a4f })
+  );
+  beacon.position.y = shaftH + 50; g.add(beacon);
+  return g;
+}
+
+// 臺北市政府:對稱市政量體,三道南北樓條 + 前後連廊圍出兩個中庭,中央鐘塔升高
+function makeCityHall(THREE) {
+  const g = new THREE.Group();
+  const SPAN_D = 116;
+  const bar = (x, w, h, d = SPAN_D, file = "Facade017") => {
+    const m = facadeBox(THREE, w, h, d, file, { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
+    m.position.x = x; m.position.z = 0;
+    m.position.y = h / 2;
+    return m;
+  };
+  // 三道南北樓條
+  g.add(bar(-66, 30, 44));
+  g.add(bar(66, 30, 44));
+  const central = bar(0, 40, 56);
+  g.add(central);
+  // 前後連廊(東西向)圍出兩個中庭
+  const front = facadeBox(THREE, 168, 40, 20, "Facade017", { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
+  front.position.set(0, 20, 48); g.add(front);
+  const back = facadeBox(THREE, 168, 40, 20, "Facade017", { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
+  back.position.set(0, 20, -48); g.add(back);
+  // 中央鐘塔頂冠
+  const cap = new THREE.Mesh(
+    new THREE.BoxGeometry(34, 8, 34),
+    new THREE.MeshStandardMaterial({ color: 0x6a7280, roughness: 0.5, metalness: 0.3,
+      emissive: 0x2a3340, emissiveIntensity: 0.6 })
+  );
+  cap.position.y = 60; g.add(cap);
+  const clockGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(36, 4, 36),
+    new THREE.MeshBasicMaterial({ color: 0xffe6a8, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  clockGlow.position.y = 56; g.add(clockGlow);
+  return g;
+}
+
+// 國父紀念館:石造台基 + 紅柱列 + 黃琉璃飛簷大屋頂(凹弧簷、翹角)
+function makeMemorialHall(THREE) {
+  const g = new THREE.Group();
+  const HALF = 55;            // 台基半寬
+  const podiumH = 13;
+  const colH = 11;
+  const eaveY = podiumH + colH;   // 簷口高度
+  const apexY = eaveY + 22;       // 屋脊高度
+  const overhang = 11;            // 出簷
+  const cornerLift = 10;          // 翹角抬升量
+
+  // 台基(暖石)
+  const podium = facadeBox(THREE, HALF * 2, podiumH, HALF * 2, "Facade017",
+    { repW: 30, repH: 16, color: 0x9c8f7c, eInt: 0.5 });
+  g.add(podium);
+
+  // 柱列(四面,暖紅褐)—— 合併成一組
+  const colMat = new THREE.MeshStandardMaterial({
+    color: 0x9a5a44, roughness: 0.6, metalness: 0.1,
+    emissive: 0x40160e, emissiveIntensity: 0.5,
+  });
+  const cols = [];
+  const per = 9, inset = HALF - 4;
+  for (let s = 0; s < 4; s++) {
+    for (let i = 0; i <= per; i++) {
+      const t = -inset + (2 * inset) * (i / per);
+      let x, z;
+      if (s === 0) { x = t; z = inset; }
+      else if (s === 1) { x = t; z = -inset; }
+      else if (s === 2) { x = inset; z = t; }
+      else { x = -inset; z = t; }
+      cols.push(new THREE.BoxGeometry(3, colH, 3).translate(x, podiumH + colH / 2, z));
+    }
+  }
+  g.add(new THREE.Mesh(mergeGeometries(THREE, cols), colMat));
+
+  // 入口暖光
+  const innerGlow = new THREE.PointLight(0xffcf8a, 1.4, 160, 2);
+  innerGlow.position.set(0, podiumH + 6, 0); g.add(innerGlow);
+
+  // 黃琉璃大屋頂(凹弧簷 + 翹角)
+  const R = HALF + overhang;
+  const perEdge = 10;
+  const corners = [[-R, -R], [R, -R], [R, R], [-R, R]];
+  const ring = [];
+  for (let e = 0; e < 4; e++) {
+    const a = corners[e], b = corners[(e + 1) % 4];
+    for (let s = 0; s < perEdge; s++) {
+      const u = s / perEdge;
+      const x = a[0] + (b[0] - a[0]) * u;
+      const z = a[1] + (b[1] - a[1]) * u;
+      const lift = cornerLift * Math.pow(2 * u - 1, 2); // 中段低、兩端(角)高 → 凹弧
+      const flare = 1 + 0.06 * Math.pow(2 * u - 1, 4);   // 翹角微微外張
+      ring.push([x * flare, eaveY + lift, z * flare]);
+    }
+  }
+  const pos = [0, apexY, 0];
+  for (const p of ring) pos.push(p[0], p[1], p[2]);
+  const idx = [];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) idx.push(0, 1 + i, 1 + ((i + 1) % n));
+  const roofGeo = new THREE.BufferGeometry();
+  roofGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  roofGeo.setIndex(idx);
+  roofGeo.computeVertexNormals();
+  const roof = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({
+    color: 0xe6b03a, roughness: 0.42, metalness: 0.25,
+    emissive: 0x6a4612, emissiveIntensity: 0.6, side: THREE.DoubleSide,
+  }));
+  roof.castShadow = true;
+  g.add(roof);
+
+  // 屋脊金頂
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(2.4, 12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xffd874, emissive: 0x6a4d12, emissiveIntensity: 0.8,
+      roughness: 0.35, metalness: 0.6 })
+  );
+  finial.position.y = apexY + 1.5; g.add(finial);
+  return g;
+}
+
+// 象山:101 背後的綠色山脊(變形半球 + 樹冠點雲)
+function makeElephantRidge(THREE) {
+  const g = new THREE.Group();
+  const geo = new THREE.SphereGeometry(210, 56, 34);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    if (v.y < 0) v.y *= 0.04;
+    const ridge =
+      (Math.sin(v.x * 0.03) * Math.cos(v.z * 0.04) + Math.sin(v.z * 0.02 + 1.3)) * 18 +
+      (Math.sin(v.x * 0.09 + 2.1) + Math.cos(v.z * 0.11)) * 9 +
+      Math.sin(v.x * 0.21 + v.z * 0.18) * 4;
+    const k = Math.max(0, v.y) / 210;
+    v.y = v.y * 0.5 + ridge * k;
+    v.x += Math.sin(v.z * 0.05) * 12;
+    v.z += Math.cos(v.x * 0.04) * 8;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  const hill = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: 0x11200f, roughness: 1.0, metalness: 0.0,
+    emissive: 0x060f08, emissiveIntensity: 0.22, flatShading: true,
+  }));
+  hill.scale.set(2.0, 0.72, 1.35);
+  hill.position.y = -12;
+  hill.castShadow = true; hill.receiveShadow = true;
+  g.add(hill);
+
+  const tp = [], tc = [];
+  const c1 = new THREE.Color(0x294326), c2 = new THREE.Color(0x16280f), c3 = new THREE.Color(0x1f3a1a);
+  for (let i = 0; i < 3000; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const rr = Math.pow(Math.random(), 0.55);
+    const lx = Math.cos(ang) * rr * 210 * 2.0;
+    const lz = Math.sin(ang) * rr * 210 * 1.35;
+    const hy = Math.max(0, 1 - rr) * 118 + 3;
+    tp.push(lx, hy, lz);
+    const c = Math.random() < 0.4 ? c1 : Math.random() < 0.6 ? c2 : c3;
+    tc.push(c.r, c.g, c.b);
+  }
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute("position", new THREE.Float32BufferAttribute(tp, 3));
+  tg.setAttribute("color", new THREE.Float32BufferAttribute(tc, 3));
+  g.add(new THREE.Points(tg, new THREE.PointsMaterial({
+    size: 5, vertexColors: true, transparent: true, opacity: 0.92,
+    sizeAttenuation: true, depthWrite: false,
+  })));
+
+  // 地形足跡:供魚群避讓使用的橢圓罩(半徑 = 球半徑 × 水平縮放,峰高蓋過樹冠)
+  // —— 魚群會被抬到這個表面上方飛掠,而不會穿進山體裡。
+  g.userData.terrain = { ax: 210 * 2.0, az: 210 * 1.35, peak: 124 };
+  return g;
 }

@@ -106,6 +106,7 @@ function init() {
     edges: city.edges,
     bounds: city.bounds,
     obstacles: city.obstacles,
+    terrain: city.terrain,
     spawnCenter: city.tower101,
     roadHalf: city.roadHalf,
   }, { fishCount: 260, freeSwim: true });

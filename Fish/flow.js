@@ -42,6 +42,7 @@ const DEFAULTS = {
   collisionIterations: 8,
   unstickSearchRadius: 130,
   obstacleGridSize: 120,
+  terrainClearance: 6,        // 魚群貼著地形(象山)表面上方飛掠的高度餘裕
 
   neighborRadius: 78,
   separationRadius: 24,
@@ -121,6 +122,7 @@ export class FlowSystem {
       Number.isFinite(graph?.spawnCenter?.z)
     ) ? graph.spawnCenter : this.mapCenter;
     this._initObstacleCache(graph?.obstacles || graph?.buildings || []);
+    this._initTerrain(graph?.terrain);
 
     const cfg = this.config;
     this.fishes = [];
@@ -318,6 +320,42 @@ export class FlowSystem {
         }
       }
     }
+  }
+
+  // ---- terrain (象山) -------------------------------------------------------
+  // Landmark domes the fish must ride *over*, not pass *through*. Each entry is
+  // an ellipse (cx,cz + rotated semi-axes ax/az) with a peaked dome profile.
+  // Pre-compute the rotation and inverse axes so the per-frame height query is
+  // a couple of multiplies.
+  _initTerrain(terrain) {
+    this.terrain = (Array.isArray(terrain) ? terrain : [])
+      .filter((t) => t && t.ax > 0 && t.az > 0 && t.peak > 0)
+      .map((t) => {
+        const rot = t.rot ?? 0;
+        return {
+          cx: t.cx, cz: t.cz, peak: t.peak,
+          cos: Math.cos(-rot), sin: Math.sin(-rot),
+          invAx: 1 / t.ax, invAz: 1 / t.az,
+        };
+      });
+  }
+
+  // Highest terrain surface at (x, z) across all domes, or 0 if clear. A conic
+  // profile peak·(1−r) tracks 象山's tree-canopy cone, so a fish lifted to this
+  // height skims just over the treetops at every radius — on top, never inside.
+  _terrainHeight(x, z) {
+    let h = 0;
+    for (const t of this.terrain) {
+      const dx = x - t.cx, dz = z - t.cz;
+      // into the dome's local (un-rotated) frame
+      const lx = (dx * t.cos - dz * t.sin) * t.invAx;
+      const lz = (dx * t.sin + dz * t.cos) * t.invAz;
+      const r2 = lx * lx + lz * lz;
+      if (r2 >= 1) continue;
+      const y = t.peak * (1 - Math.sqrt(r2));
+      if (y > h) h = y;
+    }
+    return h;
   }
 
   // Returns a shared scratch array, valid until the next call. Dedup uses a
@@ -1123,7 +1161,9 @@ export class FlowSystem {
         p.wallNz = normal.z;
       }
     }
-    p.y = 28 + Math.sin(time * 3.0) * 3.0 + (strike ? 4.0 : 0);
+    const predGround = this.terrain.length ? this._terrainHeight(p.x, p.z) : 0;
+    p.y = Math.max(28, predGround + cfg.terrainClearance + 6) +
+      Math.sin(time * 3.0) * 3.0 + (strike ? 4.0 : 0);
     if (vl > 0.01) p.heading = Math.atan2(-p.vz, p.vx);
 
     p.strikeT = Math.max(0, p.strikeT - dt);
@@ -1440,7 +1480,10 @@ export class FlowSystem {
       f.z += f.vz * dt;
       if (cfg.freeSwim) this._constrainToOpenMap(f, cfg.buildingCollisionRadius, prevFish);
       else this._constrainToRoad(f, cfg.fishRoadMargin, danger ? 1 : 0.96);
-      f.y = 7 + Math.sin(time * 4.6 + f.bobPhase) * f.bobAmp * (1 + f.panic * 1.35);
+      const fishBob = Math.sin(time * 4.6 + f.bobPhase) * f.bobAmp * (1 + f.panic * 1.35);
+      // ride over 象山 instead of through it: never below the surface + clearance
+      const fishGround = this.terrain.length ? this._terrainHeight(f.x, f.z) : 0;
+      f.y = Math.max(7, fishGround + cfg.terrainClearance) + fishBob;
 
       this._writeFishRender(i, f, time);
     }

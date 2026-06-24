@@ -14,7 +14,15 @@
       "Bash(ls /Applications/ | grep -i -E \"chrome|edge|brave|chromium\"; pgrep -fl \"remote-debugging\" | head -5)",
       "Read(//Applications/**)",
       "Bash(curl -sv http://127.0.0.1:9222/json/version)",
-      "Bash(lsof -nP -iTCP:9222 -sTCP:LISTEN)"
+      "Bash(lsof -nP -iTCP:9222 -sTCP:LISTEN)",
+      "mcp__chrome-devtools__resize_page",
+      "Bash(pkill -9 -f \"9222\")",
+      "Bash(rm -rf /tmp/chrome-verify-profile /tmp/design_city.js)",
+      "Bash(node -e ' *)",
+      "Bash(cd /Users/robertwangmbp2025/Documents/GitHub/Art/Fish *)"
+    ],
+    "additionalDirectories": [
+      "/private/tmp/chrome-verify-profile"
     ]
   }
 }

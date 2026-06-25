@@ -23,6 +23,75 @@
     bikeDark: "#8b94a6",
   };
 
+  // ---- vehicles ----
+  // Every vehicle reuses the same two-wheel + frame + rider skeleton so the
+  // physics stays stable; what differs is the geometry (layout), the handling
+  // multipliers (stats) and how it's drawn (style + colors).
+  //   layout: pixel offsets from the rear axle (x0,y0). Keys must match `parts`.
+  //   wheelR: wheel radius (also the contact radius used by the engine).
+  //   stats : multipliers over the baseline tuning + display bars (0..5).
+  //   hand  : "bar" draws the arm onto the handlebar, "free" leaves it loose.
+  const BASE_GRAVITY = 0.5;
+  const VEHICLES = [
+    {
+      id: "bike", name: "腳踏車", tag: "ROAD BIKE", desc: "全方位均衡，新手友善。",
+      wheelR: 21, hand: "bar", style: "bike",
+      colors: { frame: "#dfe6f0", dark: "#8b94a6", accent: "#f3b13b", torso: "#3a6ea5", body: null },
+      stats: { pedal: 1.0, climb: 1.0, roll: 0.994, weight: 1.0, lean: 1.0, bounce: 0.08,
+               bars: { spd: 3, climb: 3, agi: 3, wt: 3 } },
+      layout: {
+        rear: [0, 0], front: [92, 0], bb: [46, -8], seat: [38.6, -54], bar: [86, -50],
+        pelvis: [40.5, -62], chest: [46, -98], head: [51.5, -126], hand: [84, -56], foot: [46, 4],
+      },
+    },
+    {
+      id: "bmx", name: "BMX 越野", tag: "DIRT BMX", desc: "小車身、超強爬坡與彈跳，極速一般。",
+      wheelR: 18, hand: "bar", style: "bmx",
+      colors: { frame: "#ff9a3c", dark: "#b5642a", accent: "#ffd34d", torso: "#d6622e", body: null },
+      stats: { pedal: 0.93, climb: 1.4, roll: 0.990, weight: 0.92, lean: 1.42, bounce: 0.17,
+               bars: { spd: 2, climb: 5, agi: 4, wt: 2 } },
+      layout: {
+        rear: [0, 0], front: [78, 0], bb: [39, -6], seat: [30, -42], bar: [70, -48],
+        pelvis: [33, -50], chest: [38, -86], head: [43, -114], hand: [68, -50], foot: [39, 6],
+      },
+    },
+    {
+      id: "scooter", name: "滑板車", tag: "KICK SCOOTER", desc: "輕快靈巧、好操控，但爬陡坡較弱。",
+      wheelR: 15, hand: "bar", style: "scooter",
+      colors: { frame: "#46e6d0", dark: "#2a9488", accent: "#8ef7ea", torso: "#1f8f86", body: null },
+      stats: { pedal: 1.06, climb: 0.72, roll: 0.995, weight: 0.8, lean: 1.26, bounce: 0.06,
+               bars: { spd: 3, climb: 2, agi: 4, wt: 1 } },
+      layout: {
+        rear: [0, 0], front: [76, 0], bb: [34, 2], seat: [34, -48], bar: [72, -80],
+        pelvis: [36, -58], chest: [38, -98], head: [40, -126], hand: [70, -74], foot: [33, 4],
+      },
+    },
+    {
+      id: "moto", name: "重機", tag: "STREET MOTO", desc: "極速最高、最穩，但轉向遲鈍、撞擊很重。",
+      wheelR: 23, hand: "bar", style: "moto",
+      colors: { frame: "#ff5147", dark: "#7d1410", accent: "#ffd34d", torso: "#222833", body: "#2b3340" },
+      stats: { pedal: 1.36, climb: 0.85, roll: 0.997, weight: 1.34, lean: 0.62, bounce: 0.05,
+               bars: { spd: 5, climb: 2, agi: 2, wt: 5 } },
+      layout: {
+        rear: [0, 0], front: [108, 0], bb: [52, -6], seat: [40, -46], bar: [98, -44],
+        pelvis: [44, -52], chest: [56, -82], head: [70, -104], hand: [96, -50], foot: [50, 8],
+      },
+    },
+    {
+      id: "skate", name: "滑板", tag: "LONGBOARD", desc: "貼地滑行、超靈活，推進力很弱，下坡才是主場。",
+      wheelR: 10, hand: "free", style: "skate",
+      colors: { frame: "#b18cff", dark: "#6f4fc0", accent: "#e0d2ff", torso: "#5b3fa6", body: null },
+      stats: { pedal: 0.62, climb: 0.55, roll: 0.998, weight: 0.95, lean: 1.5, bounce: 0.05,
+               bars: { spd: 4, climb: 1, agi: 5, wt: 2 } },
+      layout: {
+        rear: [0, 0], front: [64, 0], bb: [32, 0], seat: [32, -36], bar: [58, -2],
+        pelvis: [28, -38], chest: [34, -68], head: [40, -92], hand: [54, -64], foot: [36, 2],
+      },
+    },
+  ];
+  const VEHICLE_BY_ID = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
+  let vehicle = VEHICLES[0];
+
   // ---- world scale ----
   const DX = 120;           // px between raw chart points (world units)
   const AMP = 440;          // vertical amplitude of terrain
@@ -243,24 +312,26 @@
     return a.price + (b.price - a.price) * t;
   }
 
-  // ---- bike + rider ----
+  // ---- vehicle + rider ----
   function buildBike(x0, y0) {
-    world = new World({ gravity: 0.5, air: 0.994, iterations: 7, terrainY: terrainYAt, onImpact });
-    const P = (x, y, o) => world.add(new Point(x0 + x, y0 + y, o));
+    const L = vehicle.layout;
+    const st = vehicle.stats;
+    const wr = vehicle.wheelR;
+    world = new World({ gravity: BASE_GRAVITY * st.weight, air: 0.994, iterations: 7, terrainY: terrainYAt, onImpact });
+    const P = (key, o) => world.add(new Point(x0 + L[key][0], y0 + L[key][1], o));
 
-    const WB = 92; // wheelbase
-    const rear = P(0, 0, { r: 21, kind: "wheel", friction: 0.985, rollingFriction: 0.994, bounce: 0.08 });
-    const front = P(WB, 0, { r: 21, kind: "wheel", friction: 0.985, rollingFriction: 0.994, bounce: 0.08 });
-    const bb = P(WB * 0.5, -8, { r: 6, kind: "frame" });   // bottom bracket
-    const seat = P(WB * 0.42, -54, { r: 6, kind: "frame" });
-    const bar = P(WB - 6, -50, { r: 6, kind: "frame" });   // handlebar
+    const rear = P("rear", { r: wr, kind: "wheel", friction: 0.985, rollingFriction: st.roll, bounce: st.bounce });
+    const front = P("front", { r: wr, kind: "wheel", friction: 0.985, rollingFriction: st.roll, bounce: st.bounce });
+    const bb = P("bb", { r: 6, kind: "frame" });   // bottom bracket / deck centre
+    const seat = P("seat", { r: 6, kind: "frame" });
+    const bar = P("bar", { r: 6, kind: "frame" });   // handlebar (front)
 
     // rider
-    const pelvis = P(WB * 0.44, -62, { r: 8, kind: "body", friction: 0.7 });
-    const chest = P(WB * 0.5, -98, { r: 9, kind: "body", friction: 0.7 });
-    const head = P(WB * 0.56, -126, { r: 13, kind: "head", friction: 0.6 });
-    const hand = P(WB - 8, -56, { r: 6, kind: "body" });
-    const foot = P(WB * 0.5, 4, { r: 6, kind: "body" });
+    const pelvis = P("pelvis", { r: 8, kind: "body", friction: 0.7 });
+    const chest = P("chest", { r: 9, kind: "body", friction: 0.7 });
+    const head = P("head", { r: 13, kind: "head", friction: 0.6 });
+    const hand = P("hand", { r: 6, kind: "body" });
+    const foot = P("foot", { r: 6, kind: "body" });
 
     parts = { rear, front, bb, seat, bar, pelvis, chest, head, hand, foot };
 
@@ -379,7 +450,7 @@
     // pedal: push wheels forward when grounded
     pedalPow += ((accel ? 1 : 0) - pedalPow) * 0.18;
     if (accel && grounded) {
-      const f = 0.94 * pedalPow;
+      const f = 0.94 * pedalPow * vehicle.stats.pedal;
       parts.rear.addVel(tx * f, ty * f);
       parts.front.addVel(tx * f * 0.64, ty * f * 0.64);
     }
@@ -395,7 +466,7 @@
     else climbPower = Math.max(0, climbPower - CLIMB_DECAY);
     if (climbPower > 0.04 && grounded) {
       const upBias = clamp(-ty, 0, 1);          // ty < 0 ⇒ the surface climbs ahead
-      const f = CLIMB_FORCE * climbPower * (0.55 + upBias);
+      const f = CLIMB_FORCE * climbPower * (0.55 + upBias) * vehicle.stats.climb;
       parts.rear.addVel(tx * f, ty * f);
       parts.front.addVel(tx * f * 0.7, ty * f * 0.7);
     }
@@ -414,7 +485,7 @@
       const vx = (parts.rear.vx + parts.front.vx) * 0.5;
       const speedScale = clamp(Math.abs(vx) / 10, 0.45, 1.05);
       const airScale = grounded ? 1 : 0.62;
-      applyTorque(leanInput * LEAN_TORQUE * speedScale * airScale);
+      applyTorque(leanInput * LEAN_TORQUE * speedScale * airScale * vehicle.stats.lean);
     }
   }
 
@@ -644,34 +715,200 @@
   }
 
   function drawBike() {
+    const col = vehicle.colors;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    switch (vehicle.style) {
+      case "scooter": drawScooter(col); break;
+      case "moto": drawMoto(col); break;
+      case "skate": drawSkate(col); break;
+      case "bmx": drawBmx(col); break;
+      default: drawClassicBike(col);
+    }
+  }
+
+  function drawClassicBike(col) {
     const { rear, front, bb, seat, bar } = parts;
-    // frame
-    ctx.strokeStyle = C.bike; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(rear.x, rear.y); ctx.lineTo(bb.x, bb.y);
     ctx.lineTo(seat.x, seat.y); ctx.lineTo(rear.x, rear.y);
     ctx.lineTo(front.x, front.y); ctx.lineTo(bb.x, bb.y);
     ctx.moveTo(seat.x, seat.y); ctx.lineTo(bar.x, bar.y); ctx.lineTo(front.x, front.y);
     ctx.stroke();
-    // wheels
-    for (const wname of [rear, front]) wheel(wname);
+    saddle(seat, bar, col);
+    spokeWheel(rear, col, 6); spokeWheel(front, col, 6);
   }
-  function wheel(p) {
-    ctx.strokeStyle = C.bike; ctx.lineWidth = 3.5;
+
+  function drawBmx(col) {
+    const { rear, front, bb, seat, bar } = parts;
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(rear.x, rear.y); ctx.lineTo(bb.x, bb.y);
+    ctx.lineTo(seat.x, seat.y); ctx.lineTo(rear.x, rear.y);
+    ctx.lineTo(front.x, front.y); ctx.lineTo(bb.x, bb.y);
+    ctx.moveTo(seat.x, seat.y); ctx.lineTo(bar.x, bar.y); ctx.lineTo(front.x, front.y);
+    ctx.stroke();
+    // stubby seat post + small saddle
+    saddle(seat, bar, col, 0.7);
+    // axle pegs
+    ctx.fillStyle = col.dark;
+    for (const w of [rear, front]) {
+      const tang = unit(front.x - rear.x, front.y - rear.y);
+      ctx.beginPath(); ctx.arc(w.x - tang[0] * (vehicle.wheelR + 5), w.y - tang[1] * (vehicle.wheelR + 5), 3, 0, 7); ctx.fill();
+    }
+    spokeWheel(rear, col, 5); spokeWheel(front, col, 5);
+  }
+
+  function drawScooter(col) {
+    const { rear, front, bb, bar } = parts;
+    // deck between the wheels
+    const [tx, ty] = unit(front.x - rear.x, front.y - rear.y);
+    const [nx, ny] = [-ty, tx];
+    const deckBack = [rear.x + tx * 8, rear.y + ty * 8];
+    const deckFront = [front.x - tx * 14, front.y - ty * 14];
+    const lift = vehicle.wheelR - 4;
+    ctx.fillStyle = col.frame;
+    ctx.beginPath();
+    ctx.moveTo(deckBack[0] - nx * lift, deckBack[1] - ny * lift);
+    ctx.lineTo(deckFront[0] - nx * lift, deckFront[1] - ny * lift);
+    ctx.lineTo(deckFront[0] - nx * (lift + 7), deckFront[1] - ny * (lift + 7));
+    ctx.lineTo(deckBack[0] - nx * (lift + 7), deckBack[1] - ny * (lift + 7));
+    ctx.closePath(); ctx.fill();
+    // rear fork + front fork/stem to handlebar
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(rear.x, rear.y); ctx.lineTo(deckBack[0] - nx * (lift + 3), deckBack[1] - ny * (lift + 3));
+    ctx.stroke();
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(front.x, front.y); ctx.lineTo(bar.x, bar.y);  // tall stem
+    ctx.stroke();
+    // T handlebar
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(bar.x - nx * 11 - tx * 4, bar.y - ny * 11 - ty * 4);
+    ctx.lineTo(bar.x + nx * 11 - tx * 4, bar.y + ny * 11 - ty * 4);
+    ctx.stroke();
+    solidWheel(rear, col); solidWheel(front, col);
+  }
+
+  function drawMoto(col) {
+    const { rear, front, bb, seat, bar } = parts;
+    const [tx, ty] = unit(front.x - rear.x, front.y - rear.y);
+    const [nx, ny] = [-ty, tx];
+    // body shell
+    ctx.fillStyle = col.body || col.dark;
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(rear.x - tx * 2 - nx * 8, rear.y - ty * 2 - ny * 8);
+    ctx.lineTo(seat.x - nx * 6, seat.y - ny * 6);
+    ctx.lineTo(bar.x - nx * 4, bar.y - ny * 4);
+    ctx.lineTo(front.x - nx * 6, front.y - ny * 6);
+    ctx.lineTo(bb.x - nx * 2, bb.y - ny * 2);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // seat pad
+    ctx.fillStyle = "#15181f";
+    ctx.beginPath();
+    ctx.ellipse(seat.x, seat.y - 4, 16, 6, Math.atan2(ty, tx), 0, 7); ctx.fill();
+    // fork
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(front.x, front.y); ctx.lineTo(bar.x, bar.y); ctx.stroke();
+    // handlebar
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(bar.x - nx * 9, bar.y - ny * 9);
+    ctx.lineTo(bar.x + nx * 5, bar.y + ny * 5);
+    ctx.stroke();
+    motoWheel(rear, col); motoWheel(front, col);
+  }
+
+  function drawSkate(col) {
+    const { rear, front } = parts;
+    const [tx, ty] = unit(front.x - rear.x, front.y - rear.y);
+    const [nx, ny] = [-ty, tx];
+    const lift = vehicle.wheelR + 3;
+    const back = [rear.x - tx * 12, rear.y - ty * 12];
+    const fwd = [front.x + tx * 12, front.y + ty * 12];
+    // trucks
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 4;
+    for (const w of [rear, front]) {
+      ctx.beginPath(); ctx.moveTo(w.x, w.y); ctx.lineTo(w.x - nx * lift, w.y - ny * lift); ctx.stroke();
+    }
+    // deck with kicktails
+    ctx.fillStyle = col.frame;
+    ctx.beginPath();
+    ctx.moveTo(back[0] - nx * lift, back[1] - ny * lift);
+    ctx.lineTo(back[0] - nx * (lift + 6) - tx * 4, back[1] - ny * (lift + 6) - ty * 4);
+    ctx.lineTo(fwd[0] - nx * (lift + 6) + tx * 4, fwd[1] - ny * (lift + 6) + ty * 4);
+    ctx.lineTo(fwd[0] - nx * lift, fwd[1] - ny * lift);
+    ctx.closePath(); ctx.fill();
+    // grip-tape top stripe
+    ctx.strokeStyle = col.accent; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(back[0] - nx * (lift + 6), back[1] - ny * (lift + 6));
+    ctx.lineTo(fwd[0] - nx * (lift + 6), fwd[1] - ny * (lift + 6));
+    ctx.stroke();
+    solidWheel(rear, col); solidWheel(front, col);
+  }
+
+  // saddle + seat post helper for pedal bikes
+  function saddle(seat, bar, col, scale) {
+    const s = scale || 1;
+    ctx.fillStyle = col.frame;
+    ctx.save(); ctx.translate(seat.x, seat.y);
+    ctx.beginPath(); ctx.ellipse(0, -2, 11 * s, 4, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  function unit(x, y) { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; }
+
+  function spokeWheel(p, col, n) {
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 3.5;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke();
-    ctx.strokeStyle = C.bikeDark; ctx.lineWidth = 1.4;
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 1.4;
     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
-    for (let i = 0; i < 6; i++) {
-      ctx.rotate(Math.PI / 3);
+    for (let i = 0; i < n; i++) {
+      ctx.rotate((Math.PI * 2) / n);
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.r - 2, 0); ctx.stroke();
     }
     ctx.restore();
-    ctx.fillStyle = C.bike;
+    ctx.fillStyle = col.frame;
     ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, 7); ctx.fill();
+  }
+
+  function solidWheel(p, col) {
+    ctx.fillStyle = col.dark;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke();
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
+    ctx.strokeStyle = col.accent; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-p.r + 2, 0); ctx.lineTo(p.r - 2, 0); ctx.stroke();
+    ctx.restore();
+  }
+
+  function motoWheel(p, col) {
+    ctx.fillStyle = "#0c0e13";
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 2, 0, 7); ctx.stroke();
+    // rim + a few thick spokes
+    ctx.strokeStyle = col.frame; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.5, 0, 7); ctx.stroke();
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.r * 0.5, 0); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = col.frame;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
   }
 
   function drawRider() {
     const { pelvis, chest, head, hand, foot, bar } = parts;
+    const col = vehicle.colors;
     const hurt = health < 60;
     const limb = hurt ? "#c9a9a9" : "#b9c2d2";
     ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -679,15 +916,17 @@
     ctx.strokeStyle = limb; ctx.lineWidth = 7;
     ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y); ctx.lineTo(foot.x, foot.y); ctx.stroke();
     // torso
-    ctx.strokeStyle = hurt ? "#9a3b3b" : "#3a6ea5"; ctx.lineWidth = 13;
+    ctx.strokeStyle = hurt ? "#9a3b3b" : col.torso; ctx.lineWidth = 13;
     ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y); ctx.lineTo(chest.x, chest.y); ctx.stroke();
-    // arm
+    // arm — onto the handlebar, or loose for the skateboard
     ctx.strokeStyle = limb; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(chest.x, chest.y); ctx.lineTo(hand.x, hand.y); ctx.lineTo(bar.x, bar.y); ctx.stroke();
-    // head + helmet
+    ctx.beginPath(); ctx.moveTo(chest.x, chest.y); ctx.lineTo(hand.x, hand.y);
+    if (vehicle.hand === "bar") ctx.lineTo(bar.x, bar.y);
+    ctx.stroke();
+    // head + helmet (helmet brim uses the vehicle accent)
     ctx.fillStyle = hurt ? "#caa" : "#e8d3b0";
     ctx.beginPath(); ctx.arc(head.x, head.y, head.r, 0, 7); ctx.fill();
-    ctx.fillStyle = C.amber;
+    ctx.fillStyle = col.accent;
     ctx.beginPath(); ctx.arc(head.x, head.y, head.r, Math.PI, 2 * Math.PI); ctx.fill();
     ctx.fillRect(head.x - head.r, head.y - 2, head.r * 2, 3);
   }
@@ -817,7 +1056,8 @@
     setTimeout(() => ov.classList.add("show"), 30);
   }
 
-  function start(dataset) {
+  function start(dataset, vehicleId) {
+    if (vehicleId && VEHICLE_BY_ID[vehicleId]) vehicle = VEHICLE_BY_ID[vehicleId];
     buildTerrain(dataset);
     document.getElementById("hud-sym").textContent = data.sym;
     document.getElementById("hud-name").textContent = data.name;
@@ -845,7 +1085,7 @@
     document.getElementById("result").classList.remove("show");
     setTimeout(() => {
       document.getElementById("result").classList.add("hidden");
-      start(window.__currentData);
+      start(window.__currentData, window.__currentVehicle);
     }, 250);
   }
   function toMenu() {
@@ -858,7 +1098,8 @@
 
   // expose to UI
   window.SED = {
-    startWith(dataset) { window.__currentData = dataset; start(dataset); },
+    VEHICLES: VEHICLES.map((v) => ({ id: v.id, name: v.name, tag: v.tag, desc: v.desc, colors: v.colors, bars: v.stats.bars })),
+    startWith(dataset, vehicleId) { window.__currentData = dataset; window.__currentVehicle = vehicleId; start(dataset, vehicleId); },
     restart,
     toMenu,
     // offline frame pump (rAF is throttled in hidden/preview iframes).

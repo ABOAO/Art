@@ -23,6 +23,69 @@
     bikeDark: "#8b94a6",
   };
 
+  // ---- sound (WebAudio, generated on the fly — no assets) ----
+  const SFX = (() => {
+    let ac = null, master = null, windGain = null, windFilt = null, muted = false;
+    function ensure() {
+      if (muted) return false;
+      if (ac) { if (ac.state === "suspended") ac.resume(); return true; }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try {
+        ac = new AC();
+        master = ac.createGain(); master.gain.value = 0.4; master.connect(ac.destination);
+        // wind loop: filtered noise, gain follows speed
+        const len = Math.floor(ac.sampleRate * 1.5);
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+        windFilt = ac.createBiquadFilter(); windFilt.type = "lowpass"; windFilt.frequency.value = 400;
+        windGain = ac.createGain(); windGain.gain.value = 0;
+        src.connect(windFilt); windFilt.connect(windGain); windGain.connect(master);
+        src.start();
+      } catch (e) { ac = null; return false; }
+      return true;
+    }
+    function tone(freq, dur, opts = {}) {
+      if (!ensure()) return;
+      const t0 = ac.currentTime + (opts.delay || 0);
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = opts.type || "sine";
+      o.frequency.setValueAtTime(Math.max(30, freq), t0);
+      if (opts.slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + opts.slide), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(opts.vol || 0.18, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(master);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    }
+    function burst(dur, vol, freq) {
+      if (!ensure()) return;
+      const len = Math.max(1, Math.floor(ac.sampleRate * dur));
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const s = ac.createBufferSource(); s.buffer = buf;
+      const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = freq || 800;
+      const g = ac.createGain(); g.gain.value = vol;
+      s.connect(f); f.connect(g); g.connect(master);
+      s.start();
+    }
+    return {
+      ensure,
+      toggle() { muted = !muted; if (muted && windGain) windGain.gain.value = 0; return muted; },
+      coin(streak) { tone(760 * Math.pow(2, Math.min(streak || 0, 9) / 12), 0.09, { type: "triangle", vol: 0.14, slide: 240 }); },
+      trick(n) { tone(440, 0.1, { type: "square", vol: 0.09 }); tone(660 * (1 + 0.12 * Math.min(n || 1, 4)), 0.16, { type: "square", vol: 0.11, delay: 0.07 }); },
+      air() { tone(520, 0.14, { type: "sine", vol: 0.09, slide: 200 }); },
+      hurt(f) { burst(0.14, Math.min(0.5, 0.1 + f * 0.03), 900); },
+      death() { burst(0.5, 0.5, 500); tone(220, 0.7, { type: "sawtooth", vol: 0.14, slide: -140 }); tone(110, 0.9, { type: "sine", vol: 0.18, slide: -40, delay: 0.1 }); },
+      finish() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { type: "triangle", vol: 0.15, delay: i * 0.11 })); },
+      boost() { tone(300, 0.32, { type: "sawtooth", vol: 0.07, slide: 420 }); },
+      wind(v) { if (!ac || muted || !windGain) return; windGain.gain.value = v * 0.25; windFilt.frequency.value = 300 + v * 900; },
+    };
+  })();
+
   // ---- vehicles ----
   // Every vehicle reuses the same two-wheel + frame + rider skeleton so the
   // physics stays stable; what differs is the geometry (layout), the handling
@@ -139,6 +202,20 @@
   let climbPower = 0;  // 0..1 smoothed power-climb charge
   let courseBounds = { minY: BASE_Y, maxY: BASE_Y + AMP };
 
+  // ---- score / juice state ----
+  let coins = [];               // collectibles [{x,y,r,val,big,got,phase}]
+  let sparks = [];              // dust / coin sparkles / confetti particles
+  let popups = [];              // floating score texts
+  let score = 0, coinsGot = 0;
+  let combo = 0, comboTimer = 0;
+  let bestTrick = "", bestTrickScore = 0;
+  let wasAir = false, airFrames = 0, spinAccum = 0, prevAngle = 0;
+  let coinStreak = 0, lastCoinAt = 0;
+  let damageFlash = 0;          // red vignette on hits
+  let slowmo = 0;               // death slow-motion frames
+  let frameNo = 0;
+  let boostPlayed = false;
+
   const keys = {};
   window.addEventListener("keydown", (e) => {
     const typing = e.target && /input|textarea|select/i.test(e.target.tagName);
@@ -148,6 +225,10 @@
     keys[key] = true;
     // record a genuine ↑ tap for the power climb (e.repeat = held key, not a tap)
     if ((key === "arrowup" || key === "w") && !e.repeat && state === "playing") registerUpTap();
+    if (key === "m" && !e.repeat) {
+      const m = SFX.toggle();
+      addPopup(camX, camY - 40, m ? "🔇 MUTED" : "🔊 SOUND ON", "#cdd6e4", 15);
+    }
     if (key === "r" && state !== "menu" && window.__currentData) {
       e.preventDefault();
       restart();
@@ -284,6 +365,36 @@
       return { x, y: sampleTerrainList(terrain, x), rawY: h[i], price: p };
     });
     updateCourseBounds();
+    buildCoins();
+  }
+  // Coins: a trail hugging the terrain, arcs over big drops (reward jumping),
+  // and big 500-point bonus coins floating above local peaks.
+  function buildCoins() {
+    coins = [];
+    for (let x = RUNWAY + 160; x < finishX - 80; x += 150 + (Math.floor(x / 150) % 4) * 40) {
+      coins.push({ x, y: terrainYAt(x) - 46, r: 9, val: 100, big: false, got: false, phase: x * 0.03 });
+    }
+    let arcs = 0;
+    for (let i = 1; i < chart.length - 1 && arcs < 7; i++) {
+      const a = chart[i], b = chart[i + 1];
+      if (b.y - a.y > AMP * 0.28) {
+        for (let k = 0; k < 5; k++) {
+          const t = k / 4;
+          coins.push({
+            x: a.x + 30 + t * 240,
+            y: a.y - 46 - Math.sin(t * Math.PI) * 88 + t * (b.y - a.y) * 0.25,
+            r: 9, val: 100, big: false, got: false, phase: (a.x + k * 37) * 0.03,
+          });
+        }
+        arcs++; i++;
+      }
+    }
+    for (let i = 1; i < chart.length - 1; i++) {
+      const p = chart[i];
+      if (p.y < chart[i - 1].y - 30 && p.y < chart[i + 1].y - 30) {
+        coins.push({ x: p.x, y: p.y - 90, r: 14, val: 500, big: true, got: false, phase: p.x * 0.03 });
+      }
+    }
   }
   function terrainYAt(x) {
     const last = terrain[terrain.length - 1];
@@ -367,13 +478,18 @@
 
   function onImpact(p, speed, nx, ny, vdotn) {
     if (state !== "playing") return;
-    if (p.kind === "wheel" || p.kind === "frame") return;
+    if (p.kind === "wheel" || p.kind === "frame") {
+      if (p.kind === "wheel" && vdotn > 4.5) spawnDust(p.x, p.y + p.r * 0.6, Math.min(16, Math.round(vdotn * 1.6)), vdotn);
+      return;
+    }
     const force = vdotn;
     const minF = p.kind === "head" ? 3 : 3.5;
     if (force < minF) return;
     const hard = p.kind === "head" ? 7.5 : 14;
     const dmg = Math.max(0, force - minF) * (p.kind === "head" ? 3.2 : 1.0);
     health -= dmg;
+    damageFlash = Math.min(1, damageFlash + dmg / 30);
+    SFX.hurt(force);
     camShake = Math.min(20, camShake + force * 0.6);
     spawnBlood(p.x, p.y, Math.min(46, Math.round(force * 2.4)), nx, ny);
     if (force > hard && p.kind === "head") {
@@ -423,13 +539,124 @@
     }
   }
 
+  // ---- score helpers / particles ----
+  function addPopup(x, y, text, col, size) {
+    popups.push({ x, y, text, col, size: size || 14, vy: -1.4, life: 1 });
+    if (popups.length > 24) popups.shift();
+  }
+  function spawnDust(x, y, n, pow) {
+    for (let i = 0; i < n; i++) {
+      sparks.push({
+        x: x + (Math.random() - 0.5) * 8, y,
+        vx: (Math.random() - 0.7) * (1 + pow * 0.25),
+        vy: -Math.random() * (0.6 + pow * 0.12),
+        r: 2 + Math.random() * 3,
+        col: "rgba(150,162,184,0.5)", life: 0.55, grav: 0.015, fade: 0.028,
+      });
+    }
+  }
+  function spawnSparkle(x, y, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3;
+      sparks.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
+        r: 1.2 + Math.random() * 1.8, col: "#ffd34d", life: 0.9, grav: 0.05, fade: 0.045,
+      });
+    }
+  }
+  function spawnConfetti(x, y) {
+    const cols = ["#22f08a", "#ff5147", "#f3b13b", "#46e6d0", "#b18cff", "#ffd34d"];
+    for (let i = 0; i < 110; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const sp = 3 + Math.random() * 9;
+      sparks.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        r: 2 + Math.random() * 3, col: cols[i % cols.length],
+        life: 1 + Math.random() * 0.4, grav: 0.11, fade: 0.006, rect: true,
+      });
+    }
+  }
+  function updateParticles() {
+    for (const s of sparks) {
+      s.vy += s.grav; s.x += s.vx; s.y += s.vy; s.vx *= 0.985;
+      s.life -= s.fade;
+      const gy = terrainYAt(s.x);
+      if (s.y > gy - 1) { s.y = gy - 1; s.vy *= -0.35; s.vx *= 0.6; }
+    }
+    sparks = sparks.filter((s) => s.life > 0);
+    for (const p of popups) { p.y += p.vy; p.vy *= 0.96; p.life -= 0.014; }
+    popups = popups.filter((p) => p.life > 0);
+  }
+  function collectCoins() {
+    const probes = [parts.bb, parts.chest, parts.head];
+    for (const c of coins) {
+      if (c.got || Math.abs(c.x - parts.bb.x) > 140) continue;
+      for (const p of probes) {
+        const dx = c.x - p.x, dy = c.y - p.y;
+        const rr = c.r + 30;
+        if (dx * dx + dy * dy < rr * rr) {
+          c.got = true; coinsGot++;
+          const now = perfNow();
+          coinStreak = now - lastCoinAt < 1500 ? coinStreak + 1 : 0;
+          lastCoinAt = now;
+          score += c.val;
+          addPopup(c.x, c.y - 16, "+" + c.val, c.big ? "#ffd34d" : C.amber, c.big ? 18 : 13);
+          SFX.coin(coinStreak);
+          spawnSparkle(c.x, c.y, c.big ? 16 : 7);
+          break;
+        }
+      }
+    }
+  }
+  // Airtime + flip tracking: accumulate frame rotation while airborne,
+  // award points (scaled by combo) on a clean landing.
+  function trackTricks() {
+    const airborne = !parts.rear.grounded && !parts.front.grounded;
+    const ang = Math.atan2(parts.front.y - parts.rear.y, parts.front.x - parts.rear.x);
+    if (airborne) {
+      if (!wasAir) { spinAccum = 0; airFrames = 0; }
+      let d = ang - prevAngle;
+      if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
+      spinAccum += d;
+      airFrames++;
+    } else if (wasAir && !dead) {
+      const flips = Math.floor((Math.abs(spinAccum) + 1.1) / (Math.PI * 2));
+      let gained = 0, label = "";
+      if (flips > 0) {
+        combo = Math.min(combo + 1, 9);
+        gained = 600 * flips * combo;
+        label = (spinAccum < 0 ? "後空翻" : "前空翻") + (flips > 1 ? ` x${flips}` : "");
+        comboTimer = 210;
+        SFX.trick(flips + combo);
+      } else if (airFrames > 42) {
+        combo = Math.min(combo + 1, 9);
+        gained = Math.round(airFrames * 3) * combo;
+        label = "大滯空";
+        comboTimer = 210;
+        SFX.air();
+      }
+      if (gained > 0) {
+        score += gained;
+        if (gained > bestTrickScore) { bestTrickScore = gained; bestTrick = `${label} +${gained}`; }
+        addPopup(parts.head.x, parts.head.y - 44, `${label}${combo > 1 ? ` COMBO x${combo}` : ""} +${gained}`, C.amber, 16);
+      }
+      airFrames = 0; spinAccum = 0;
+    }
+    prevAngle = ang;
+    wasAir = airborne;
+    if (comboTimer > 0) { comboTimer--; if (comboTimer === 0) combo = 0; }
+  }
+
   function kill(reason) {
     if (dead) return;
     dead = true; deadReason = reason; deadAt = performance.now(); state = "dead";
     ragdoll(); // rider comes apart
     camShake = Math.min(26, camShake + 16);
+    slowmo = 55; // savour the wipeout
+    SFX.death();
     document.getElementById("hud").classList.add("hidden");
-    showOverlay(reason);
+    setTouch(false);
+    setTimeout(() => { if (state === "dead") showOverlay(reason); }, 900);
   }
 
   // ---- input / control ----
@@ -506,18 +733,34 @@
     requestAnimationFrame(loop);
     const dt = Math.min(33, now - (last || now)); last = now;
 
+    frameNo++;
     if (state === "playing") {
       control();
       world.step();
       detectCrash();
+      trackTricks();
+      collectCoins();
       updateBlood();
+      updateParticles();
       checkProgress();
       const vx = (parts.rear.vx + parts.front.vx) * 0.5;
       wheelAngle += vx / 21;
       speedKmh = Math.abs(vx) * 3.6 * 1.6;
-    } else if (state === "dead") {
-      world.step(); // let ragdoll settle
+      if ((parts.rear.grounded || parts.front.grounded) && Math.abs(vx) > 7 && frameNo % 3 === 0) {
+        spawnDust(parts.rear.x - vx * 0.4, parts.rear.y + parts.rear.r * 0.7, 1, 2);
+      }
+      if (climbPower > 0.5 && !boostPlayed) { boostPlayed = true; SFX.boost(); }
+      else if (climbPower < 0.2) boostPlayed = false;
+      SFX.wind(clamp(speedKmh / 260, 0, 1));
+    } else if (state === "dead" || state === "finished") {
+      // slow-motion for the first beat of a wipeout, then settle normally
+      if (slowmo > 0) { slowmo--; if (frameNo % 3 === 0) world.step(); }
+      else world.step();
       updateBlood();
+      updateParticles();
+      SFX.wind(0);
+    } else {
+      SFX.wind(0);
     }
 
     render();
@@ -526,11 +769,15 @@
 
   function checkProgress() {
     const x = parts.rear.x;
+    if (x > distMax) score += (x - distMax) * 0.06; // steady points for forward progress
     distMax = Math.max(distMax, x);
     if (x >= finishX) {
       state = "finished";
+      SFX.finish();
+      spawnConfetti((parts.rear.x + parts.front.x) / 2, parts.head.y - 40);
       document.getElementById("hud").classList.add("hidden");
-      showOverlay("ride complete");
+      setTouch(false);
+      setTimeout(() => { if (state === "finished") showOverlay("ride complete"); }, 900);
     }
     if (health <= 0 && !dead) kill("失血過多 — MARGIN CALL");
   }
@@ -582,14 +829,107 @@
     drawGrid(w, h, ox, oy);
     drawTerrain();
     drawStains();
+    drawCoins();
     drawBike();
     drawRider();
     drawClimbFx();
     drawBlood();
+    drawParticles();
+    drawPopups();
+    drawCombo();
 
     ctx.restore();
 
+    drawSpeedLines(w, h);
+    drawDamageFlash(w, h);
     drawMinimap(w, h);
+  }
+
+  function drawCoins() {
+    const t = perfNow() / 1000;
+    for (const c of coins) {
+      if (c.got || c.x < camX - 1100 || c.x > camX + 1500) continue;
+      const y = c.y + Math.sin(t * 2.2 + c.phase) * 4;
+      const rx = Math.max(2.5, c.r * Math.abs(Math.sin(t * 3.4 + c.phase)));
+      if (c.big) {
+        const g = ctx.createRadialGradient(c.x, y, 2, c.x, y, c.r * 3);
+        g.addColorStop(0, "rgba(243,177,59,0.35)");
+        g.addColorStop(1, "rgba(243,177,59,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(c.x, y, c.r * 3, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = c.big ? "#ffd34d" : "#f3b13b";
+      ctx.beginPath(); ctx.ellipse(c.x, y, rx, c.r, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = c.big ? "#f3b13b" : "#b5832a";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(c.x, y, rx, c.r, 0, 0, 7); ctx.stroke();
+      if (rx > c.r * 0.5) {
+        ctx.fillStyle = "#7a5510";
+        ctx.font = `800 ${Math.round(c.r * 1.1)}px ui-monospace, monospace`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("$", c.x, y + 1);
+        ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (const s of sparks) {
+      ctx.globalAlpha = clamp(s.life, 0, 1);
+      ctx.fillStyle = s.col;
+      if (s.rect) ctx.fillRect(s.x - s.r, s.y - s.r * 0.6, s.r * 2, s.r * 1.2);
+      else { ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawPopups() {
+    for (const p of popups) {
+      ctx.globalAlpha = clamp(p.life * 1.4, 0, 1);
+      ctx.font = `800 ${p.size}px "Saira Condensed", ui-monospace, monospace`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = p.col;
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "left";
+  }
+
+  function drawCombo() {
+    if (state !== "playing" || combo < 2) return;
+    const cx = parts.head.x, cy = parts.head.y - 64;
+    ctx.textAlign = "center";
+    ctx.font = "800 17px 'Saira Condensed', ui-monospace, monospace";
+    ctx.fillStyle = C.amber;
+    ctx.fillText(`COMBO x${combo}`, cx, cy);
+    ctx.fillStyle = "rgba(243,177,59,0.28)";
+    ctx.fillRect(cx - 30, cy + 5, 60, 3);
+    ctx.fillStyle = C.amber;
+    ctx.fillRect(cx - 30, cy + 5, 60 * (comboTimer / 210), 3);
+    ctx.textAlign = "left";
+  }
+
+  function drawSpeedLines(w, h) {
+    if (state !== "playing" || speedKmh < 105) return;
+    const a = clamp((speedKmh - 105) / 150, 0, 1);
+    ctx.strokeStyle = `rgba(205,214,228,${0.05 + a * 0.1})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const y = (i * 137 + 40) % h;
+      const len = 60 + a * 160 + ((i * 31) % 60);
+      const x = w - ((frameNo * (18 + a * 26) + i * 173) % (w + len));
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+    }
+  }
+
+  function drawDamageFlash(w, h) {
+    if (damageFlash < 0.01) { damageFlash = 0; return; }
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.72);
+    g.addColorStop(0, "rgba(224,19,19,0)");
+    g.addColorStop(1, `rgba(224,19,19,${damageFlash * 0.45})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    damageFlash *= 0.9;
   }
 
   function drawGrid(w, h, ox, oy) {
@@ -1023,6 +1363,8 @@
     chgEl.textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
     chgEl.style.color = chg >= 0 ? C.up : C.down;
     document.getElementById("hud-speed").textContent = Math.round(speedKmh);
+    const scoreEl = document.getElementById("hud-score");
+    if (scoreEl) scoreEl.textContent = Math.round(score).toLocaleString();
     const prog = Math.round(Math.max(0, Math.min(100, ((parts.rear.x - RUNWAY) / (finishX - RUNWAY)) * 100)));
     document.getElementById("hud-prog").textContent = prog + "%";
     const hb = document.getElementById("health-bar");
@@ -1036,6 +1378,12 @@
   }
 
   // ---- overlays / lifecycle ----
+  const DEATH_QUIPS = [
+    "融資斷頭，出場。", "這根 K 棒不講武德。", "主力洗盤，把你洗下車。",
+    "追高殺低，粉身碎骨。", "你已被市場情緒收割。", "跌停鎖死，逃不掉了。",
+    "隔日沖大戶感謝你的貢獻。",
+  ];
+  const WIN_QUIPS = ["鑽石手認證 💎", "你就是波段之神。", "存活即獲利。", "收盤鐘響，你還活著。", "這波操作，很可以。"];
   function showOverlay(reason) {
     const ov = document.getElementById("result");
     const title = document.getElementById("result-title");
@@ -1043,17 +1391,35 @@
     const price = priceAt(distMax);
     const chg = ((price - data.prices[0]) / data.prices[0]) * 100;
     if (state === "finished") {
+      const quip = WIN_QUIPS[Math.floor(Math.random() * WIN_QUIPS.length)];
       title.textContent = "你撐到了收盤";
       title.style.color = C.up;
-      sub.innerHTML = `${data.name} · ${data.sym} &nbsp; 全程完成 &nbsp;|&nbsp; 報酬 ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}% &nbsp;|&nbsp; 剩餘體力 ${Math.round(Math.max(0, health))}%`;
+      sub.innerHTML = `${data.name} · ${data.sym} &nbsp; 全程完成 &nbsp;|&nbsp; 報酬 ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}% &nbsp;|&nbsp; 剩餘體力 ${Math.round(Math.max(0, health))}%<br /><span style="color:var(--text)">${quip}</span>`;
     } else {
+      const quip = DEATH_QUIPS[Math.floor(Math.random() * DEATH_QUIPS.length)];
       title.textContent = reason;
       title.style.color = C.down;
       const prog = Math.round(Math.max(0, Math.min(100, ((distMax - RUNWAY) / (finishX - RUNWAY)) * 100)));
-      sub.innerHTML = `${data.name} · ${data.sym} &nbsp; 騎到第 ${prog}% &nbsp;|&nbsp; 此處 ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`;
+      sub.innerHTML = `${data.name} · ${data.sym} &nbsp; 騎到第 ${prog}% &nbsp;|&nbsp; 此處 ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%<br /><span style="color:var(--text)">${quip}</span>`;
     }
+    renderResultStats();
     ov.classList.remove("hidden");
     setTimeout(() => ov.classList.add("show"), 30);
+  }
+  function renderResultStats() {
+    const el = document.getElementById("result-stats");
+    if (!el) return;
+    const key = `sedwheels-best-${data.market}-${data.sym}-${data.timeframe}`;
+    let best = 0;
+    try { best = Number(localStorage.getItem(key)) || 0; } catch (e) {}
+    const sc = Math.round(score);
+    const isRecord = sc > best;
+    if (isRecord) { try { localStorage.setItem(key, String(sc)); } catch (e) {} }
+    el.innerHTML =
+      `<div class="rs"><div class="k">得分</div><div class="v" style="color:${C.amber}">${sc.toLocaleString()}</div></div>` +
+      `<div class="rs"><div class="k">金幣</div><div class="v">${coinsGot}</div></div>` +
+      `<div class="rs"><div class="k">最佳特技</div><div class="v trick">${bestTrick || "—"}</div></div>` +
+      `<div class="rs"><div class="k">最高紀錄</div><div class="v" style="color:${isRecord ? C.up : "var(--text)"}">${Math.max(best, sc).toLocaleString()}${isRecord ? " 🏆" : ""}</div></div>`;
   }
 
   function start(dataset, vehicleId) {
@@ -1071,14 +1437,22 @@
     blood = []; stains = []; health = 100; dead = false; distMax = x0;
     camX = x0; camY = y0; camShake = 0; wheelAngle = 0; leanInput = 0; invFrames = 0;
     upTaps = []; climbPower = 0;
+    score = 0; coinsGot = 0; combo = 0; comboTimer = 0;
+    bestTrick = ""; bestTrickScore = 0;
+    sparks = []; popups = [];
+    wasAir = false; airFrames = 0; spinAccum = 0; prevAngle = 0;
+    coinStreak = 0; lastCoinAt = 0;
+    damageFlash = 0; slowmo = 0; boostPlayed = false;
     buildBike(x0, y0);
     state = "playing";
     started = performance.now();
+    SFX.ensure(); // user gesture just happened — safe to unlock audio
     document.getElementById("menu").classList.remove("show");
     setTimeout(() => document.getElementById("menu").classList.add("hidden"), 350);
     document.getElementById("result").classList.remove("show", "hidden");
     document.getElementById("result").classList.add("hidden");
     document.getElementById("hud").classList.remove("hidden");
+    setTouch(true);
   }
 
   function restart() {
@@ -1092,9 +1466,33 @@
     state = "menu";
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("result").classList.add("hidden");
+    setTouch(false);
     const m = document.getElementById("menu");
     m.classList.remove("hidden"); setTimeout(() => m.classList.add("show"), 20);
   }
+
+  // ---- touch controls (shown via CSS only on coarse pointers) ----
+  function setTouch(v) {
+    const el = document.getElementById("touch");
+    if (el) el.classList.toggle("hidden", !v);
+  }
+  (function bindTouch() {
+    const el = document.getElementById("touch");
+    if (!el) return;
+    el.querySelectorAll(".tbtn").forEach((b) => {
+      const k = b.dataset.k;
+      const off = (e) => { e.preventDefault(); keys[k] = false; };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        try { b.setPointerCapture(e.pointerId); } catch (err) {}
+        keys[k] = true;
+        if (k === "arrowup" && state === "playing") registerUpTap();
+      });
+      b.addEventListener("pointerup", off);
+      b.addEventListener("pointercancel", off);
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+    });
+  })();
 
   // expose to UI
   window.SED = {
@@ -1114,7 +1512,10 @@
           control();
           world.step();
           detectCrash();
+          trackTricks();
+          collectCoins();
           updateBlood();
+          updateParticles();
           checkProgress();
           const vx = (parts.rear.vx + parts.front.vx) * 0.5;
           wheelAngle += vx / 21;

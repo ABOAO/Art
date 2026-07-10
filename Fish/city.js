@@ -799,25 +799,36 @@ function loadFacadeTexture(THREE, file, anisotropy = 8) {
 // window.type: punched 打孔窗 | ribbon 橫帶窗 | curtain 玻璃帷幕(含層間帶)
 //            | grid 細格網玻璃 | balcony 綠植陽台 | none 實牆板
 const CUSTOM_FACADES = {
-  // 新光三越 A4/A8/A9/A11:米色石材壁板、窄橫帶窗、夜間少量暖光
+  // 新光三越 A4/A8/A9/A11(香堤大道):灰米色石材、大片實牆、窄橫帶窗;
+  // 底下兩層是百貨櫥窗亮玻璃。repeatH 蓋滿整棟,櫥窗只會出現在地面層。
   mitsukoshi: {
-    repeatW: 36, repeatH: 27, floorH: 4.5, bayW: 6,
-    wall: "#b3a68e", joint: "#93876f",
-    window: { type: "ribbon", h: 1.2, sill: 2.7, glass: "#141a20" },
-    lit: { ratio: 0.3, colors: ["#ffd9a0", "#fff2d8"] },
-    rough: 0.8, metal: 0.05, emissive: 0.85,
+    repeatW: 36, repeatH: 58.5, floorH: 4.5, bayW: 6,
+    wall: "#b5ad9c", joint: "#98907c",
+    window: { type: "ribbon", h: 1.0, sill: 2.9, glass: "#141a20" },
+    base: { floors: 2, glass: "#161d22", lit: 0.85, colors: ["#fff1d6", "#ffe3b0"] },
+    lit: { ratio: 0.26, colors: ["#ffd9a0", "#fff2d8"] },
+    rough: 0.8, metal: 0.05, emissive: 0.9,
   },
-  // BELLAVITA:歐式古典米白石材、高窗、壁柱、暖金光
+  // BELLAVITA:歐式古典米白石材、高窗、壁柱、挑高精品櫥窗、暖金光
   bellavita: {
-    repeatW: 32.4, repeatH: 27.6, floorH: 4.6, bayW: 5.4,
+    repeatW: 32.4, repeatH: 50.6, floorH: 4.6, bayW: 5.4,
     wall: "#cec3ab", joint: "#b0a488", pilasterW: 0.7, pilaster: "#dbd1ba",
     window: { type: "punched", w: 2.6, h: 3.0, glass: "#181c20" },
+    base: { floors: 1, glass: "#161c22", lit: 0.9, colors: ["#ffe8c0", "#ffdca2"] },
     lit: { ratio: 0.42, colors: ["#ffe0b0", "#ffd090"] },
     rough: 0.75, metal: 0.05, emissive: 1.0,
   },
+  // 臺北市政府:米白磁磚、深色橫帶窗(makeCityHall 客製量體使用)
+  cityhall: {
+    repeatW: 28.8, repeatH: 43.2, floorH: 3.6, bayW: 3.6,
+    wall: "#d8d1c0", joint: "#bcb3a0",
+    window: { type: "ribbon", h: 1.5, sill: 1.5, glass: "#1a2126" },
+    lit: { ratio: 0.3, colors: ["#ffe2b0", "#dcecff"] },
+    rough: 0.8, metal: 0.05, emissive: 0.85,
+  },
   // 國泰置地廣場/國泰金融中心:深藍綠玻璃帷幕、層間暗帶、冷色辦公光
   cathay: {
-    repeatW: 25.6, repeatH: 33.6, floorH: 4.2, bayW: 3.2,
+    repeatW: 25.6, repeatH: 67.2, floorH: 4.2, bayW: 3.2,
     wall: "#0a121a",
     window: { type: "curtain", glass: "#101f2a", spandrelH: 1.1, spandrel: "#0a121a", mullion: "#1d2e3a" },
     lit: { ratio: 0.3, colors: ["#cfe6ff", "#9fc8e8"] },
@@ -825,7 +836,7 @@ const CUSTOM_FACADES = {
   },
   // 微風南山:藍綠玻璃 + 密集垂直遮陽柵
   breeze: {
-    repeatW: 24, repeatH: 35.2, floorH: 4.4, bayW: 3.0,
+    repeatW: 24, repeatH: 70.4, floorH: 4.4, bayW: 3.0,
     wall: "#0e1a1e",
     window: { type: "curtain", glass: "#152a30", spandrelH: 0.9, spandrel: "#0e1a1e", mullion: "#233c44", finSpacing: 1.5, fin: "#47626d" },
     lit: { ratio: 0.36, colors: ["#dff2ff", "#bfe2f2"] },
@@ -905,29 +916,83 @@ const CUSTOM_FACADES = {
   },
   // 富邦信義A25:深色玻璃、暖金色豎框的新總部塔
   fubon: {
-    repeatW: 25.6, repeatH: 34.4, floorH: 4.3, bayW: 3.2,
+    repeatW: 25.6, repeatH: 68.8, floorH: 4.3, bayW: 3.2,
     wall: "#0c1116",
     window: { type: "curtain", glass: "#131a22", spandrelH: 0.8, spandrel: "#0c1116", mullion: "#5c4d30" },
     lit: { ratio: 0.34, colors: ["#ffe9c4", "#dcebff"] },
     rough: 0.3, metal: 0.5, emissive: 1.05,
+  },
+  // 遠雄系辦公塔(遠雄金融中心/巨蛋大樓/國際中心/洲際酒店):藍綠玻璃帷幕
+  farglory: {
+    repeatW: 25.6, repeatH: 64, floorH: 4.0, bayW: 3.2,
+    wall: "#0f1e24",
+    window: { type: "curtain", glass: "#1b3640", spandrelH: 0.9, spandrel: "#0f1e24", mullion: "#2f4d58" },
+    lit: { ratio: 0.34, colors: ["#d8f0ff", "#a8d4e8"] },
+    rough: 0.32, metal: 0.48, emissive: 1.05,
+  },
+  // 華銀總行/聯合報大樓:雙層帷幕、白色水平遮陽板
+  huanan: {
+    repeatW: 24, repeatH: 65.6, floorH: 4.1, bayW: 3.0,
+    wall: "#22303a",
+    window: { type: "curtain", glass: "#16262e", spandrelH: 0.7, spandrel: "#9db0ba", mullion: "#31434e" },
+    lit: { ratio: 0.32, colors: ["#e2f1ff", "#ffe9c4"] },
+    rough: 0.35, metal: 0.4, emissive: 1.0,
+  },
+  // 臺北市議會:80 年代紅棕磁磚、整齊格窗
+  council: {
+    repeatW: 28.8, repeatH: 30.4, floorH: 3.8, bayW: 3.6,
+    wall: "#7a5749", joint: "#5c4036",
+    window: { type: "punched", w: 2.3, h: 1.7, glass: "#141a1e" },
+    lit: { ratio: 0.22, colors: ["#ffe0ae", "#f2ead2"] },
+    rough: 0.8, metal: 0.05, emissive: 0.8,
+  },
+  // 寒舍艾美酒店:深灰石材格、飯店暖房光
+  lemeridien: {
+    repeatW: 24.8, repeatH: 28, floorH: 3.5, bayW: 3.1,
+    wall: "#57534b", joint: "#3e3a34",
+    window: { type: "punched", w: 2.1, h: 1.8, glass: "#12161a" },
+    lit: { ratio: 0.4, colors: ["#ffd9a0", "#ffe6bd"] },
+    rough: 0.75, metal: 0.08, emissive: 1.0,
+  },
+  // 克緹國際大樓:米色石材精品辦公、大開窗
+  kelti: {
+    repeatW: 32, repeatH: 33.6, floorH: 4.2, bayW: 4.0,
+    wall: "#c3b9a2", joint: "#a89d85",
+    window: { type: "punched", w: 2.6, h: 2.6, glass: "#161c20" },
+    lit: { ratio: 0.35, colors: ["#fff0d0", "#ffe2ae"] },
+    rough: 0.75, metal: 0.06, emissive: 0.95,
+  },
+  // 信義豪宅群(琢白/寶徠花園廣場/首席公館):淺色石材、夜裡燈稀
+  residence: {
+    repeatW: 35.2, repeatH: 28.8, floorH: 3.6, bayW: 4.4,
+    wall: "#b9b5ac", joint: "#98948b",
+    window: { type: "punched", w: 2.8, h: 2.0, glass: "#12171b" },
+    lit: { ratio: 0.14, colors: ["#ffd9a0", "#ffedd0"] },
+    rough: 0.8, metal: 0.05, emissive: 0.75,
   },
 };
 
 const CUSTOM_FACADE_MATCHERS = [
   { test: /新光三越/, style: "mitsukoshi" },
   { test: /BELLAVITA/i, style: "bellavita" },
-  { test: /國泰置地|國泰金融/, style: "cathay" },
+  { test: /國泰置地|國泰金融|華新麗華大樓|台北天空塔/, style: "cathay" },
   { test: /微風南山/, style: "breeze" },
   { test: /微風松高|遠東 Garden City|市府轉運站/, style: "glassmall" },
-  { test: /統一國際大樓/, style: "uni" },
+  { test: /統一國際大樓|環球世貿大樓|新光信義金融大樓|信義經貿大樓|大統領經貿廣場/, style: "uni" },
   { test: /君悅/, style: "hyatt" },
   { test: /臺北大巨蛋/, style: "dome" },
   { test: /遠百信義A13/, style: "a13" },
   { test: /國際會議中心|展覽大樓/, style: "ticc" },
-  { test: /中油大樓|國貿大樓/, style: "bronze" },
-  { test: /ATT 4 FUN/i, style: "att" },
+  { test: /中油大樓|國貿大樓|震旦國際大樓|世紀金融大廈/, style: "bronze" },
+  { test: /ATT 4 FUN|Neo 19/i, style: "att" },
   { test: /陶朱隱園/, style: "tao" },
-  { test: /富邦信義A25/, style: "fubon" },
+  { test: /富邦信義A25|信義富邦國際館/, style: "fubon" },
+  { test: /遠雄金融中心|遠雄巨蛋大樓|遠雄國際中心|遠雄洲際酒店/, style: "farglory" },
+  { test: /華銀總行|聯合報辦公大樓/, style: "huanan" },
+  { test: /臺北市議會/, style: "council" },
+  { test: /寒舍艾美/, style: "lemeridien" },
+  { test: /克緹國際大樓/, style: "kelti" },
+  { test: /琢白|寶徠花園廣場|首席公館/, style: "residence" },
 ];
 
 function customStyleFor(name) {
@@ -980,6 +1045,18 @@ function makeCustomFacadeTextures(THREE, spec) {
     for (let b = 0; b < bays; b++) {
       const x0 = b * bw;
       const lit = rnd() < spec.lit.ratio;
+
+      // 底層櫥窗:整層亮玻璃店面(百貨/精品的騎樓層)
+      if (spec.base && f < spec.base.floors) {
+        const inX = bw * 0.06, inY = fh * 0.08;
+        mg.fillStyle = spec.base.glass;
+        mg.fillRect(x0 + inX, cellTop + inY, bw - inX * 2, fh - inY * 2);
+        if (rnd() < spec.base.lit) {
+          eg.fillStyle = spec.base.colors[Math.floor(rnd() * spec.base.colors.length)];
+          eg.fillRect(x0 + inX, cellTop + inY, bw - inX * 2, fh - inY * 2);
+        }
+        continue;
+      }
 
       if (win.type === "punched") {
         const ww = win.w * pxX, wh = win.h * pxY;
@@ -1089,6 +1166,35 @@ function makeCustomFacadeTextures(THREE, spec) {
     return t;
   };
   return { map: wrap(mapCv), emissiveMap: wrap(emiCv) };
+}
+
+// 四面牆的量體,UV 以公尺換算(u 沿周長累計、v 由地面起算),
+// 多個量體可共用同一張客製立面材質;屋頂請另外加蓋板。
+function makeCustomWallBox(THREE, w, h, d, mat, spec) {
+  const corners = [
+    [-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2],
+  ];
+  const pos = [], uv = [], idx = [];
+  let uDist = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i], b = corners[(i + 1) % 4];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const u0 = uDist / spec.repeatW, u1 = (uDist + len) / spec.repeatW;
+    uDist += len;
+    const base = pos.length / 3;
+    pos.push(a[0], 0, a[1], b[0], 0, b[1], b[0], h, b[1], a[0], h, a[1]);
+    uv.push(u0, 0, u1, 0, u1, h / spec.repeatH, u0, h / spec.repeatH);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 export function buildRealBuildingMesh(THREE, buildings) {
@@ -2431,29 +2537,44 @@ function makeNanShanPlaza(THREE) {
 
 // 臺北市政府:對稱市政量體,三道南北樓條 + 前後連廊圍出兩個中庭,中央鐘塔升高
 function makeCityHall(THREE) {
+  // 米白磁磚+深色橫帶窗的雙十字量體(cityhall 規格),不再用金色照片立面
   const g = new THREE.Group();
   const SPAN_D = 116;
-  const bar = (x, w, h, d = SPAN_D, file = "Facade017") => {
-    const m = facadeBox(THREE, w, h, d, file, { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
-    m.position.x = x; m.position.z = 0;
-    m.position.y = h / 2;
-    return m;
+  const spec = CUSTOM_FACADES.cityhall;
+  const tex = makeCustomFacadeTextures(THREE, spec);
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: tex.map,
+    emissive: 0xffffff,
+    emissiveMap: tex.emissiveMap,
+    emissiveIntensity: spec.emissive,
+    roughness: spec.rough,
+    metalness: spec.metal,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x8e8b80, roughness: 0.85, metalness: 0.05,
+    emissive: 0x10161f, emissiveIntensity: 0.4,
+  });
+  const bar = (x, z, w, h, d) => {
+    const m = makeCustomWallBox(THREE, w, h, d, wallMat, spec);
+    m.position.set(x, 0, z);
+    g.add(m);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), roofMat);
+    roof.position.set(x, h + 0.3, z);
+    roof.castShadow = roof.receiveShadow = true;
+    g.add(roof);
   };
   // 三道南北樓條
-  g.add(bar(-66, 30, 44));
-  g.add(bar(66, 30, 44));
-  const central = bar(0, 40, 56);
-  g.add(central);
+  bar(-66, 0, 30, 44, SPAN_D);
+  bar(66, 0, 30, 44, SPAN_D);
+  bar(0, 0, 40, 56, SPAN_D);
   // 前後連廊(東西向)圍出兩個中庭
-  const front = facadeBox(THREE, 168, 40, 20, "Facade017", { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
-  front.position.set(0, 20, 48); g.add(front);
-  const back = facadeBox(THREE, 168, 40, 20, "Facade017", { repW: 24, repH: 22, color: 0x8c8275, eInt: 0.7 });
-  back.position.set(0, 20, -48); g.add(back);
+  bar(0, 48, 168, 40, 20);
+  bar(0, -48, 168, 40, 20);
   // 中央鐘塔頂冠
   const cap = new THREE.Mesh(
     new THREE.BoxGeometry(34, 8, 34),
-    new THREE.MeshStandardMaterial({ color: 0x6a7280, roughness: 0.5, metalness: 0.3,
-      emissive: 0x2a3340, emissiveIntensity: 0.6 })
+    new THREE.MeshStandardMaterial({ color: 0x9a958a, roughness: 0.6, metalness: 0.15,
+      emissive: 0x2a3340, emissiveIntensity: 0.5 })
   );
   cap.position.y = 60; g.add(cap);
   const clockGlow = new THREE.Mesh(

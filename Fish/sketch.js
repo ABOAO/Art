@@ -91,7 +91,7 @@ function init() {
   city = buildCity(THREE);
   // clamp the ground texture's anisotropy to what the GPU actually supports
   if (city.groundTex) {
-    city.groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    city.groundTex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   }
   scene.add(city.group);
   mapCenter.set(
@@ -149,7 +149,8 @@ function setupLights() {
   const moon = new THREE.DirectionalLight(0xc8dcff, 1.7);
   moon.position.set(-480, 620, 360);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.mapSize.set(4096, 4096);
+  moon.shadow.radius = 3;
   const d = 1100;
   moon.shadow.camera.left = -d; moon.shadow.camera.right = d;
   moon.shadow.camera.top = d; moon.shadow.camera.bottom = -d;

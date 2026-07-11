@@ -82,6 +82,9 @@
       death() { burst(0.5, 0.5, 500); tone(220, 0.7, { type: "sawtooth", vol: 0.14, slide: -140 }); tone(110, 0.9, { type: "sine", vol: 0.18, slide: -40, delay: 0.1 }); },
       finish() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { type: "triangle", vol: 0.15, delay: i * 0.11 })); },
       boost() { tone(300, 0.32, { type: "sawtooth", vol: 0.07, slide: 420 }); },
+      jump() { tone(330, 0.12, { type: "square", vol: 0.08, slide: 180 }); },
+      eject() { burst(0.14, 0.25, 1500); tone(520, 0.34, { type: "sawtooth", vol: 0.09, slide: 380 }); },
+      gib() { burst(0.26, 0.45, 620); tone(180, 0.2, { type: "sawtooth", vol: 0.08, slide: -80 }); },
       wind(v) { if (!ac || muted || !windGain) return; windGain.gain.value = v * 0.25; windFilt.frequency.value = 300 + v * 900; },
     };
   })();
@@ -98,9 +101,10 @@
   const VEHICLES = [
     {
       id: "bike", name: "腳踏車", tag: "ROAD BIKE", desc: "全方位均衡，新手友善。",
-      wheelR: 21, hand: "bar", style: "bike",
+      wheelR: 21, hand: "bar", style: "bike", pedals: true,
       colors: { frame: "#dfe6f0", dark: "#8b94a6", accent: "#f3b13b", torso: "#3a6ea5", body: null },
-      stats: { pedal: 1.0, climb: 1.0, roll: 0.994, weight: 1.0, lean: 1.0, bounce: 0.08,
+      rider: { skin: "#ecc9a3", shirt: "#3a6ea5", pants: "#333a4c", shoe: "#232838", hat: "cap", hatCol: "#f3b13b", detail: "tie", detailCol: "#ffd34d" },
+      stats: { pedal: 1.0, climb: 1.0, roll: 0.994, weight: 1.0, lean: 1.0, bounce: 0.08, jump: 1.0,
                bars: { spd: 3, climb: 3, agi: 3, wt: 3 } },
       layout: {
         rear: [0, 0], front: [92, 0], bb: [46, -8], seat: [38.6, -54], bar: [86, -50],
@@ -109,9 +113,10 @@
     },
     {
       id: "bmx", name: "BMX 越野", tag: "DIRT BMX", desc: "小車身、超強爬坡與彈跳，極速一般。",
-      wheelR: 18, hand: "bar", style: "bmx",
+      wheelR: 18, hand: "bar", style: "bmx", pedals: true,
       colors: { frame: "#ff9a3c", dark: "#b5642a", accent: "#ffd34d", torso: "#d6622e", body: null },
-      stats: { pedal: 0.93, climb: 1.4, roll: 0.990, weight: 0.92, lean: 1.42, bounce: 0.17,
+      rider: { skin: "#e3b48a", shirt: "#d6622e", pants: "#2b2f3c", shoe: "#1d222e", hat: "helmet", hatCol: "#ffd34d" },
+      stats: { pedal: 0.93, climb: 1.4, roll: 0.990, weight: 0.92, lean: 1.42, bounce: 0.17, jump: 1.3,
                bars: { spd: 2, climb: 5, agi: 4, wt: 2 } },
       layout: {
         rear: [0, 0], front: [78, 0], bb: [39, -6], seat: [30, -42], bar: [70, -48],
@@ -122,7 +127,8 @@
       id: "scooter", name: "滑板車", tag: "KICK SCOOTER", desc: "輕快靈巧、好操控，但爬陡坡較弱。",
       wheelR: 15, hand: "bar", style: "scooter",
       colors: { frame: "#46e6d0", dark: "#2a9488", accent: "#8ef7ea", torso: "#1f8f86", body: null },
-      stats: { pedal: 1.06, climb: 0.72, roll: 0.995, weight: 0.8, lean: 1.26, bounce: 0.06,
+      rider: { skin: "#f0d0ac", shirt: "#1f8f86", pants: "#39404f", shoe: "#22303c", hat: "helmet", hatCol: "#8ef7ea" },
+      stats: { pedal: 1.06, climb: 0.72, roll: 0.995, weight: 0.8, lean: 1.26, bounce: 0.06, jump: 1.15,
                bars: { spd: 3, climb: 2, agi: 4, wt: 1 } },
       layout: {
         rear: [0, 0], front: [76, 0], bb: [34, 2], seat: [34, -48], bar: [72, -80],
@@ -133,7 +139,8 @@
       id: "moto", name: "重機", tag: "STREET MOTO", desc: "極速最高、最穩，但轉向遲鈍、撞擊很重。",
       wheelR: 23, hand: "bar", style: "moto",
       colors: { frame: "#ff5147", dark: "#7d1410", accent: "#ffd34d", torso: "#222833", body: "#2b3340" },
-      stats: { pedal: 1.36, climb: 0.85, roll: 0.997, weight: 1.34, lean: 0.62, bounce: 0.05,
+      rider: { skin: "#e5bd93", shirt: "#222833", pants: "#191d26", shoe: "#11141b", hat: "full", hatCol: "#ff5147" },
+      stats: { pedal: 1.36, climb: 0.85, roll: 0.997, weight: 1.34, lean: 0.62, bounce: 0.05, jump: 0.6,
                bars: { spd: 5, climb: 2, agi: 2, wt: 5 } },
       layout: {
         rear: [0, 0], front: [108, 0], bb: [52, -6], seat: [40, -46], bar: [98, -44],
@@ -144,7 +151,8 @@
       id: "skate", name: "滑板", tag: "LONGBOARD", desc: "貼地滑行、超靈活，推進力很弱，下坡才是主場。",
       wheelR: 10, hand: "free", style: "skate",
       colors: { frame: "#b18cff", dark: "#6f4fc0", accent: "#e0d2ff", torso: "#5b3fa6", body: null },
-      stats: { pedal: 0.62, climb: 0.55, roll: 0.998, weight: 0.95, lean: 1.5, bounce: 0.05,
+      rider: { skin: "#dfc09c", shirt: "#5b3fa6", pants: "#2e2440", shoe: "#efe7ff", hat: "beanie", hatCol: "#b18cff" },
+      stats: { pedal: 0.62, climb: 0.55, roll: 0.998, weight: 0.95, lean: 1.5, bounce: 0.05, jump: 1.35,
                bars: { spd: 4, climb: 1, agi: 5, wt: 2 } },
       layout: {
         rear: [0, 0], front: [64, 0], bb: [32, 0], seat: [32, -36], bar: [58, -2],
@@ -201,6 +209,14 @@
   let upTaps = [];     // timestamps of recent genuine ↑ taps (power climb)
   let climbPower = 0;  // 0..1 smoothed power-climb charge
   let courseBounds = { minY: BASE_Y, maxY: BASE_Y + AMP };
+  // Happy Wheels-isms: eject, hop, dismemberment
+  let ejected = false;                              // rider thrown clear (Z)
+  let jumpCd = 0;                                   // bunny-hop cooldown frames
+  let stallFrames = 0;                              // ejected body lying still
+  let gibs = { hand: false, foot: false, head: false }; // severed parts
+  let bleeders = [];                                // spurting stumps [{p,t}]
+  let riderDims = null;                             // IK limb segment lengths
+  let liveFrames = 0;                               // frames since spawn (grace period)
 
   // ---- score / juice state ----
   let coins = [];               // collectibles [{x,y,r,val,big,got,phase}]
@@ -225,6 +241,7 @@
     keys[key] = true;
     // record a genuine ↑ tap for the power climb (e.repeat = held key, not a tap)
     if ((key === "arrowup" || key === "w") && !e.repeat && state === "playing") registerUpTap();
+    if (key === "z" && !e.repeat && state === "playing") eject();
     if (key === "m" && !e.repeat) {
       const m = SFX.toggle();
       addPopup(camX, camY - 40, m ? "🔇 MUTED" : "🔊 SOUND ON", "#cdd6e4", 15);
@@ -443,6 +460,7 @@
     const head = P("head", { r: 13, kind: "head", friction: 0.6 });
     const hand = P("hand", { r: 6, kind: "body" });
     const foot = P("foot", { r: 6, kind: "body" });
+    head.part = "head"; hand.part = "hand"; foot.part = "foot"; // dismemberable
 
     parts = { rear, front, bb, seat, bar, pelvis, chest, head, hand, foot };
 
@@ -452,9 +470,10 @@
     rigid(bb, seat); rigid(seat, rear); rigid(seat, front);
     rigid(bar, front); rigid(bar, bb); rigid(bar, seat);
 
-    // rider — triangulated into a stable cyclist posture.
-    // Each rider point is braced to TWO fixed frame points so it can't flop;
-    // a crash (wipeout/kill) shatters these struts -> ragdoll.
+    // rider — split into two stick groups (Happy Wheels style):
+    //   posture: braces onto the frame; a crash shatters these -> rider flops off.
+    //   skeleton: the body's own joints; they survive a crash so the ragdoll
+    //   stays in one piece, and only tear on extreme strain (= dismemberment).
     sticks = { posture: [] };
     const post = (a, b, stiff, breakAt) => {
       const s = world.link(a, b, { stiff, breakAt: breakAt != null ? breakAt : 0.9 });
@@ -463,26 +482,49 @@
     };
     sticks.attach = post(pelvis, seat, 1, 0.85);
     post(pelvis, bb, 0.9, 0.9);
-    post(chest, pelvis, 1, 1.1);
     post(chest, seat, 0.9, 0.8);     // brace torso up & back
     post(chest, bar, 0.85, 0.8);     // brace torso forward (over the bars)
-    post(head, chest, 1, 1.0);
     post(head, bar, 0.55, 0.7);      // hold head up in a forward lean
     sticks.grip = post(hand, bar, 0.95, 0.6);
-    post(hand, chest, 0.8, 0.7);
     post(foot, bb, 0.9, 0.7);
-    post(foot, pelvis, 0.7, 0.9);
+    const bone = (a, b, stiff, breakAt) => world.link(a, b, { stiff, breakAt });
+    sticks.skel = {
+      torso: bone(chest, pelvis, 1, 9),   // effectively untearable
+      neck: bone(head, chest, 0.9, 2.4),
+      arm: bone(hand, chest, 0.5, 2.6),
+      leg: bone(foot, pelvis, 0.55, 2.6),
+    };
+
+    // IK limb segment lengths for drawing (elbows/knees), from rest pose
+    riderDims = {
+      arm: Math.hypot(chest.x - hand.x, chest.y - hand.y) * 0.58,
+      leg: Math.hypot(pelvis.x - foot.x, pelvis.y - foot.y) * 0.6,
+      crank: Math.max(10, wr * 0.58),
+    };
+    ejected = false;
+    gibs = { hand: false, foot: false, head: false };
+    bleeders = [];
+    stallFrames = 0;
+    jumpCd = 0;
+    liveFrames = 0;
 
     bike = { rear, front };
   }
 
   function onImpact(p, speed, nx, ny, vdotn) {
-    if (state !== "playing") return;
+    if (state !== "playing" && state !== "dead") return;
     if (p.kind === "wheel" || p.kind === "frame") {
-      if (p.kind === "wheel" && vdotn > 4.5) spawnDust(p.x, p.y + p.r * 0.6, Math.min(16, Math.round(vdotn * 1.6)), vdotn);
+      if (state === "playing" && p.kind === "wheel" && vdotn > 4.5) spawnDust(p.x, p.y + p.r * 0.6, Math.min(16, Math.round(vdotn * 1.6)), vdotn);
       return;
     }
     const force = vdotn;
+    // the corpse keeps painting the chart (Happy Wheels tradition)
+    if (state === "dead") {
+      if (force > 3.2) { spawnBlood(p.x, p.y, Math.min(20, Math.round(force * 2)), nx, ny); SFX.hurt(force * 0.6); }
+      if (p.part && force > (p.part === "head" ? 9 : 8)) dismember(p.part);
+      return;
+    }
+    if (liveFrames < 45) return; // spawn grace — settling on the saddle shouldn't hurt
     const minF = p.kind === "head" ? 3 : 3.5;
     if (force < minF) return;
     const hard = p.kind === "head" ? 7.5 : 14;
@@ -492,16 +534,51 @@
     SFX.hurt(force);
     camShake = Math.min(20, camShake + force * 0.6);
     spawnBlood(p.x, p.y, Math.min(46, Math.round(force * 2.4)), nx, ny);
+    if (p.part && p.part !== "head" && force > 12) dismember(p.part);
     if (force > hard && p.kind === "head") {
-      kill("頭部撞擊 — LIQUIDATED");
+      if (force > 11) dismember("head");
+      if (!dead) kill("頭部撞擊 — LIQUIDATED");
     } else if (health <= 0) {
       kill("失血過多 — MARGIN CALL");
     }
   }
 
+  // Tear a limb (or the head) clean off: break every stick touching it,
+  // fling it, spray, and leave both ends spurting for a while.
+  function dismember(name) {
+    if (gibs[name]) return;
+    gibs[name] = true;
+    const p = parts[name];
+    for (const s of world.sticks) if (s.a === p || s.b === p) s.broken = true;
+    p.addVel((Math.random() - 0.3) * 4, -3 - Math.random() * 3);
+    spawnBlood(p.x, p.y, 36, 0, -1);
+    bleeders.push({ p, t: 320 });
+    bleeders.push({ p: name === "foot" ? parts.pelvis : parts.chest, t: 260 });
+    camShake = Math.min(24, camShake + 10);
+    SFX.gib();
+    addPopup(p.x, p.y - 24, name === "head" ? "爆頭!!" : "斷肢!", C.blood, 19);
+    if (state === "playing" && !dead) {
+      if (name === "head") {
+        kill("斷頭出場 — DELISTED");
+      } else {
+        health -= 30;
+        damageFlash = Math.min(1, damageFlash + 0.5);
+        if (health <= 0) kill("失血過多 — MARGIN CALL");
+      }
+    }
+  }
+  // skeleton sticks can also tear from raw strain — register those as gibs too
+  function syncGibs() {
+    if (!sticks || !sticks.skel) return;
+    if (sticks.skel.neck.broken) dismember("head");
+    if (sticks.skel.arm.broken) dismember("hand");
+    if (sticks.skel.leg.broken) dismember("foot");
+  }
+
   // Inverted-bike wipeout: the reliable crash trigger.
   let invFrames = 0;
   function detectCrash() {
+    if (ejected) return; // rider is already off the vehicle
     const { rear, front, seat, head, pelvis } = parts;
     const axleY = (rear.y + front.y) / 2;
     const inverted = seat.y > axleY + 4 || head.y > pelvis.y + 6;
@@ -611,6 +688,7 @@
   // Airtime + flip tracking: accumulate frame rotation while airborne,
   // award points (scaled by combo) on a clean landing.
   function trackTricks() {
+    if (ejected) return; // no trick scoring for a flying corpse
     const airborne = !parts.rear.grounded && !parts.front.grounded;
     const ang = Math.atan2(parts.front.y - parts.rear.y, parts.front.x - parts.rear.x);
     if (airborne) {
@@ -665,9 +743,29 @@
     upTaps.push(perfNow());
     if (upTaps.length > 16) upTaps.shift();
   }
+  // Z — Happy Wheels signature move: fling the rider off the vehicle.
+  // The body becomes a free ragdoll; slide it across the finish line to win.
+  function eject() {
+    if (ejected || dead || state !== "playing") return;
+    ejected = true;
+    ragdoll();
+    const vx = (parts.rear.vx + parts.front.vx) * 0.5;
+    for (const p of [parts.pelvis, parts.chest, parts.head, parts.hand, parts.foot]) {
+      p.addVel(vx * 0.35 + 2.6, -8.2);
+    }
+    parts.head.addVel(0.6, -1.2);
+    stallFrames = 0;
+    camShake = Math.min(20, camShake + 8);
+    addPopup(parts.chest.x, parts.chest.y - 60, "⏏ 彈射逃生!", C.amber, 18);
+    SFX.eject();
+    spawnDust(parts.bb.x, parts.bb.y, 10, 6);
+  }
+
   function control() {
+    liveFrames++;
+    if (ejected) return; // no control over a flying body
     const grounded = parts.rear.grounded || parts.front.grounded;
-    const accel = keys["arrowup"] || keys["w"] || keys[" "];
+    const accel = keys["arrowup"] || keys["w"];
     const brake = keys["arrowdown"] || keys["s"];
     const leanBack = keys["arrowleft"] || keys["a"];
     const leanFwd = keys["arrowright"] || keys["d"];
@@ -702,7 +800,19 @@
       const frontRoll = parts.front.vx * tx + parts.front.vy * ty;
       parts.rear.addVel(-tx * rearRoll * 0.16, -ty * rearRoll * 0.16);
       parts.front.addVel(-tx * frontRoll * 0.14, -ty * frontRoll * 0.14);
-      if (grounded) parts.rear.addVel(-tx * 0.38, -ty * 0.38);
+      // holding ↓ past a stop reverses, Happy Wheels style
+      if (grounded) parts.rear.addVel(-tx * 0.5, -ty * 0.5);
+    }
+    // Space — bunny hop off the terrain normal (each vehicle jumps differently)
+    jumpCd--;
+    if (keys[" "] && jumpCd <= 0 && grounded) {
+      jumpCd = 30;
+      const [jnx, jny] = world.normalAt(midX);
+      const J = 5.6 * (vehicle.stats.jump || 1);
+      for (const k in parts) parts[k].addVel(jnx * J * 0.28, jny * J);
+      parts.front.addVel(jnx * J * 0.2, jny * J * 0.3); // nose pop
+      SFX.jump();
+      spawnDust(midX, terrainYAt(midX), 8, 5);
     }
     // lean: a smoothed posture input, so taps make corrections instead of flips.
     const targetLean = (leanFwd ? 1 : 0) - (leanBack ? 1 : 0);
@@ -737,13 +847,16 @@
     if (state === "playing") {
       control();
       world.step();
+      syncGibs();
       detectCrash();
       trackTricks();
       collectCoins();
       updateBlood();
       updateParticles();
       checkProgress();
-      const vx = (parts.rear.vx + parts.front.vx) * 0.5;
+      const vA = ejected ? parts.chest : parts.rear;
+      const vB = ejected ? parts.head : parts.front;
+      const vx = (vA.vx + vB.vx) * 0.5;
       wheelAngle += vx / 21;
       speedKmh = Math.abs(vx) * 3.6 * 1.6;
       if ((parts.rear.grounded || parts.front.grounded) && Math.abs(vx) > 7 && frameNo % 3 === 0) {
@@ -756,6 +869,7 @@
       // slow-motion for the first beat of a wipeout, then settle normally
       if (slowmo > 0) { slowmo--; if (frameNo % 3 === 0) world.step(); }
       else world.step();
+      syncGibs();
       updateBlood();
       updateParticles();
       SFX.wind(0);
@@ -768,9 +882,14 @@
   }
 
   function checkProgress() {
-    const x = parts.rear.x;
+    const x = ejected ? parts.chest.x : parts.rear.x; // ejected body carries progress
     if (x > distMax) score += (x - distMax) * 0.06; // steady points for forward progress
     distMax = Math.max(distMax, x);
+    if (ejected && state === "playing") {
+      const sp = Math.hypot(parts.chest.vx, parts.chest.vy) + Math.hypot(parts.head.vx, parts.head.vy);
+      if (sp < 0.9) { if (++stallFrames > 100) kill("彈射落地 — 動彈不得"); }
+      else stallFrames = 0;
+    }
     if (x >= finishX) {
       state = "finished";
       SFX.finish();
@@ -783,6 +902,12 @@
   }
 
   function updateBlood() {
+    // stumps spurt for a while after a dismemberment
+    for (const bl of bleeders) {
+      bl.t--;
+      if (bl.t > 0 && frameNo % 3 === 0) spawnBlood(bl.p.x, bl.p.y, 2, (Math.random() - 0.5) * 0.6, -1);
+    }
+    bleeders = bleeders.filter((b) => b.t > 0);
     for (const b of blood) {
       if (b.settled) { b.life -= 0.0006; continue; }
       b.vy += 0.35;
@@ -805,10 +930,13 @@
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, w, h);
 
-    // camera follows bike
-    const bikeX = (parts.rear.x + parts.front.x) / 2;
-    const bikeY = (parts.rear.y + parts.front.y) / 2;
-    const vx = (parts.rear.vx + parts.front.vx) * 0.5;
+    // camera follows the bike — or the body once it's flying / a corpse
+    const followBody = ejected || dead;
+    const cA = followBody ? parts.chest : parts.rear;
+    const cB = followBody ? parts.head : parts.front;
+    const bikeX = (cA.x + cB.x) / 2;
+    const bikeY = (cA.y + cB.y) / 2;
+    const vx = (cA.vx + cB.vx) * 0.5;
     const lead = state === "playing" ? clamp(vx * 14, 70, 260) : 0;
     let tcx = bikeX + lead;
     let tcy = bikeY * 0.72 + terrainYAt(bikeX + lead) * 0.28 - 54;
@@ -1077,6 +1205,25 @@
     ctx.stroke();
     saddle(seat, bar, col);
     spokeWheel(rear, col, 6); spokeWheel(front, col, 6);
+    drawCrank(col);
+  }
+
+  // spinning crank arms + pedals — the rider's feet track these
+  function drawCrank(col) {
+    const { bb } = parts;
+    const a = wheelAngle * 0.55, cr = riderDims.crank;
+    ctx.strokeStyle = col.dark; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bb.x - Math.cos(a) * cr, bb.y - Math.sin(a) * cr);
+    ctx.lineTo(bb.x + Math.cos(a) * cr, bb.y + Math.sin(a) * cr);
+    ctx.stroke();
+    ctx.strokeStyle = "#20242e"; ctx.lineWidth = 4;
+    for (const s of [1, -1]) {
+      const px = bb.x + Math.cos(a) * cr * s, py = bb.y + Math.sin(a) * cr * s;
+      ctx.beginPath(); ctx.moveTo(px - 5, py); ctx.lineTo(px + 5, py); ctx.stroke();
+    }
+    ctx.fillStyle = col.dark;
+    ctx.beginPath(); ctx.arc(bb.x, bb.y, 4.5, 0, 7); ctx.fill();
   }
 
   function drawBmx(col) {
@@ -1097,6 +1244,7 @@
       ctx.beginPath(); ctx.arc(w.x - tang[0] * (vehicle.wheelR + 5), w.y - tang[1] * (vehicle.wheelR + 5), 3, 0, 7); ctx.fill();
     }
     spokeWheel(rear, col, 5); spokeWheel(front, col, 5);
+    drawCrank(col);
   }
 
   function drawScooter(col) {
@@ -1246,29 +1394,242 @@
     ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
   }
 
+  // ---- rider: Happy Wheels-style character — jointed limbs, a face, gore ----
+  function dk(hex, f) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (((n >> 16) & 255) * f) | 0, g = (((n >> 8) & 255) * f) | 0, b = ((n & 255) * f) | 0;
+    return `rgb(${r},${g},${b})`;
+  }
+  // two-bone IK limb: shoulder/hip -> (elbow/knee) -> hand/foot
+  function limb(ax, ay, bx, by, l1, l2, bendDir, w1, w2, c1, c2) {
+    let dx = bx - ax, dy = by - ay;
+    let d = Math.hypot(dx, dy) || 0.0001;
+    const dMax = l1 + l2 - 0.6;
+    if (d > dMax) { bx = ax + (dx / d) * dMax; by = ay + (dy / d) * dMax; dx = bx - ax; dy = by - ay; d = dMax; }
+    const base = Math.atan2(dy, dx);
+    const cosv = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+    const ang = base + Math.acos(cosv) * bendDir;
+    const jx = ax + Math.cos(ang) * l1, jy = ay + Math.sin(ang) * l1;
+    ctx.strokeStyle = c1; ctx.lineWidth = w1;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(jx, jy); ctx.stroke();
+    ctx.strokeStyle = c2; ctx.lineWidth = w2;
+    ctx.beginPath(); ctx.moveTo(jx, jy); ctx.lineTo(bx, by); ctx.stroke();
+    return [bx, by];
+  }
+  function shoe(x, y, tx, ty, col, w) {
+    ctx.strokeStyle = col; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x - tx * 3, y - ty * 3); ctx.lineTo(x + tx * 6, y + ty * 6); ctx.stroke();
+  }
+  // a torn-off limb chunk tumbling with its physics point
+  function severedPiece(p, colLimb, colTip) {
+    const a = Math.atan2(p.vy, p.vx) + perfNow() / 150;
+    const dx = Math.cos(a) * 8, dy = Math.sin(a) * 8;
+    ctx.strokeStyle = colLimb; ctx.lineWidth = 6.5;
+    ctx.beginPath(); ctx.moveTo(p.x - dx, p.y - dy); ctx.lineTo(p.x + dx, p.y + dy); ctx.stroke();
+    ctx.fillStyle = colTip;
+    ctx.beginPath(); ctx.arc(p.x + dx, p.y + dy, 3.6, 0, 7); ctx.fill();
+    ctx.fillStyle = C.blood;
+    ctx.beginPath(); ctx.arc(p.x - dx, p.y - dy, 3.2, 0, 7); ctx.fill();
+  }
+  // twitching stump where a limb used to be
+  function stump(x, y, len, col, w) {
+    const a = Math.PI / 2 + Math.sin(perfNow() / 140) * 0.45;
+    const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    ctx.strokeStyle = col; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.fillStyle = C.blood;
+    ctx.beginPath(); ctx.arc(ex, ey, w * 0.55, 0, 7); ctx.fill();
+  }
+
+  function riderExpr() {
+    if (dead || gibs.head) return "dead";
+    if (gibs.hand || gibs.foot || damageFlash > 0.22 || health < 32) return "pain";
+    if (ejected || (wasAir && airFrames > 18) || speedKmh > 150) return "scream";
+    if (climbPower > 0.35) return "grit";
+    if (speedKmh > 90) return "worry";
+    return "sad"; // SED WHEELS 的預設心情
+  }
+
+  function drawHeadAt(hx, hy, tilt, expr) {
+    const R = vehicle.rider;
+    const r = parts.head.r + 2; // cartoon oversized head
+    ctx.save();
+    ctx.translate(hx, hy); ctx.rotate(tilt);
+    const full = R.hat === "full";
+    if (!full) {
+      ctx.fillStyle = R.skin;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+      ctx.fillStyle = dk(R.skin, 0.86);
+      ctx.beginPath(); ctx.arc(-r * 0.2, r * 0.08, r * 0.2, 0, 7); ctx.fill(); // ear
+    }
+    const hc = R.hatCol;
+    if (R.hat === "cap") {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, 0, r + 1, Math.PI, 2 * Math.PI); ctx.fill();
+      ctx.fillRect(0, -r * 0.5, r * 1.15, 4); // brim
+    } else if (R.hat === "helmet") {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, -r * 0.08, r + 2, Math.PI * 0.92, Math.PI * 2.08); ctx.fill();
+      ctx.strokeStyle = dk(hc, 0.6); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, -r * 0.08, r * 0.55, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); // vent
+    } else if (R.hat === "beanie") {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, -r * 0.18, r + 1, Math.PI, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = dk(hc, 0.72);
+      ctx.fillRect(-r - 1, -r * 0.42, (r + 1) * 2, r * 0.34); // fold band
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, -r - 3, 3.4, 0, 7); ctx.fill(); // pompom
+    } else if (full) {
+      // full-face moto helmet: shell + dark visor, the eye peeks through
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, 0, r + 2.5, 0, 7); ctx.fill();
+      ctx.fillStyle = dk(hc, 0.72);
+      ctx.beginPath(); ctx.arc(0, 0, r + 2.5, Math.PI * 0.2, Math.PI * 0.8); ctx.fill(); // chin guard
+      ctx.fillStyle = "#0d1016";
+      roundRect(-r * 0.05, -r * 0.52, r * 1.05, r * 0.62, 3); ctx.fill();
+    }
+    // face — one big side-view eye + mouth
+    const ex = r * 0.42, ey = -r * 0.2;
+    if (expr === "dead") {
+      ctx.strokeStyle = full ? "#e8ecf2" : "#3a2323"; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ex - 4, ey - 4); ctx.lineTo(ex + 4, ey + 4);
+      ctx.moveTo(ex - 4, ey + 4); ctx.lineTo(ex + 4, ey - 4);
+      ctx.stroke();
+    } else {
+      const wide = expr === "scream" || expr === "pain" ? 1.3 : 1;
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.ellipse(ex, ey, r * 0.3 * wide, r * 0.34 * wide, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#1c2230";
+      ctx.beginPath(); ctx.arc(ex + r * 0.09, ey + (expr === "worry" ? r * 0.07 : 0), r * 0.13, 0, 7); ctx.fill();
+      if (!full) {
+        ctx.strokeStyle = dk(R.skin, 0.5); ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (expr === "grit" || expr === "pain") { ctx.moveTo(ex - r * 0.32, ey - r * 0.5); ctx.lineTo(ex + r * 0.3, ey - r * 0.3); }
+        else if (expr === "scream") { ctx.moveTo(ex - r * 0.32, ey - r * 0.62); ctx.lineTo(ex + r * 0.3, ey - r * 0.66); }
+        else { ctx.moveTo(ex - r * 0.32, ey - r * 0.38); ctx.lineTo(ex + r * 0.3, ey - r * 0.52); }
+        ctx.stroke();
+      }
+    }
+    if (!full) {
+      const mx = r * 0.5, my = r * 0.42;
+      if (expr === "scream" || expr === "dead") {
+        ctx.fillStyle = "#4a1616";
+        ctx.beginPath(); ctx.ellipse(mx, my, r * 0.22, r * (expr === "dead" ? 0.2 : 0.32), 0, 0, 7); ctx.fill();
+        if (expr === "dead") { ctx.fillStyle = "#e88"; ctx.fillRect(mx - 2, my + 2, 5, 6); } // tongue
+      } else if (expr === "grit" || expr === "pain") {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(mx - r * 0.26, my - r * 0.1, r * 0.5, r * 0.2);
+        ctx.strokeStyle = "#3a2323"; ctx.lineWidth = 1;
+        ctx.strokeRect(mx - r * 0.26, my - r * 0.1, r * 0.5, r * 0.2);
+        ctx.beginPath(); ctx.moveTo(mx, my - r * 0.1); ctx.lineTo(mx, my + r * 0.1); ctx.stroke();
+      } else {
+        // sad / worry: the trademark downturned mouth
+        ctx.strokeStyle = "#3a2323"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(mx, my + r * 0.24, r * 0.2, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke();
+      }
+      if (!dead && health < 45) { // blood trickle from the mouth
+        ctx.strokeStyle = C.blood; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(mx + 2, my + 3); ctx.lineTo(mx + 3, my + 9); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawRider() {
-    const { pelvis, chest, head, hand, foot, bar } = parts;
-    const col = vehicle.colors;
-    const hurt = health < 60;
-    const limb = hurt ? "#c9a9a9" : "#b9c2d2";
+    const { pelvis, chest, head, hand, foot, bb, rear, front } = parts;
+    const R = vehicle.rider;
+    const rag = dead || ejected || sticks.grip.broken || sticks.attach.broken;
+    const [tx, ty] = unit(front.x - rear.x, front.y - rear.y);
+    const flip = tx >= 0 ? 1 : -1;
+    const armL = riderDims.arm, legL = riderDims.leg;
+    const sleeveN = dk(R.shirt, 0.9), sleeveF = dk(R.shirt, 0.55);
+    const skinN = R.skin, skinF = dk(R.skin, 0.62);
+    const pantsN = R.pants, pantsF = dk(R.pants, 0.55);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    // legs
-    ctx.strokeStyle = limb; ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y); ctx.lineTo(foot.x, foot.y); ctx.stroke();
-    // torso
-    ctx.strokeStyle = hurt ? "#9a3b3b" : col.torso; ctx.lineWidth = 13;
+
+    // limb targets: pedal cranks / deck stance / footpegs, physics points when ragdolled
+    let f1, f2, h1, h2;
+    if (!rag && vehicle.pedals) {
+      const a = wheelAngle * 0.55, cr = riderDims.crank;
+      f1 = [bb.x + Math.cos(a) * cr, bb.y + Math.sin(a) * cr];
+      f2 = [bb.x - Math.cos(a) * cr, bb.y - Math.sin(a) * cr];
+    } else if (!rag) {
+      const s = vehicle.style === "skate" ? 13 : vehicle.style === "scooter" ? 9 : 7;
+      f1 = [foot.x + tx * s, foot.y + ty * s];
+      f2 = [foot.x - tx * s, foot.y - ty * s];
+    } else {
+      f1 = [foot.x, foot.y];
+      f2 = [foot.x - 6 * flip, foot.y + 3];
+    }
+    if (!rag && vehicle.hand === "bar") {
+      h1 = [hand.x, hand.y];
+      h2 = [hand.x - tx * 6, hand.y - ty * 6 + 3];
+    } else if (!rag) { // loose arms (skateboard) flail for balance
+      const t = perfNow() / 1000;
+      h1 = [hand.x, hand.y];
+      h2 = [chest.x - tx * 24, chest.y + Math.sin(t * 5) * 5 + 2];
+    } else {
+      h1 = [hand.x, hand.y];
+      h2 = [hand.x - 5 * flip, hand.y + 4];
+    }
+
+    // far side first (darker, behind the torso)
+    limb(pelvis.x, pelvis.y, f2[0], f2[1], legL, legL, -flip, 6.5, 5.5, pantsF, pantsF);
+    shoe(f2[0], f2[1], tx, ty, dk(R.shoe, 0.6), 5.5);
+    limb(chest.x, chest.y, h2[0], h2[1], armL, armL, flip, 5.5, 4.5, sleeveF, skinF);
+
+    // torso + neck
+    if (!gibs.head) {
+      ctx.strokeStyle = skinN; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(chest.x, chest.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+    }
+    ctx.strokeStyle = R.shirt; ctx.lineWidth = 13;
     ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y); ctx.lineTo(chest.x, chest.y); ctx.stroke();
-    // arm — onto the handlebar, or loose for the skateboard
-    ctx.strokeStyle = limb; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(chest.x, chest.y); ctx.lineTo(hand.x, hand.y);
-    if (vehicle.hand === "bar") ctx.lineTo(bar.x, bar.y);
-    ctx.stroke();
-    // head + helmet (helmet brim uses the vehicle accent)
-    ctx.fillStyle = hurt ? "#caa" : "#e8d3b0";
-    ctx.beginPath(); ctx.arc(head.x, head.y, head.r, 0, 7); ctx.fill();
-    ctx.fillStyle = col.accent;
-    ctx.beginPath(); ctx.arc(head.x, head.y, head.r, Math.PI, 2 * Math.PI); ctx.fill();
-    ctx.fillRect(head.x - head.r, head.y - 2, head.r * 2, 3);
+    ctx.strokeStyle = pantsN; ctx.lineWidth = 12; // hip / belt
+    ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y);
+    ctx.lineTo(pelvis.x + (chest.x - pelvis.x) * 0.18, pelvis.y + (chest.y - pelvis.y) * 0.18); ctx.stroke();
+    if (R.detail === "tie") {
+      const dxT = pelvis.x - chest.x, dyT = pelvis.y - chest.y;
+      const dl = Math.hypot(dxT, dyT) || 1;
+      const ux = dxT / dl, uy = dyT / dl, px = -uy, py = ux;
+      ctx.fillStyle = R.detailCol;
+      ctx.beginPath();
+      ctx.moveTo(chest.x + ux * 3 + px * 4, chest.y + uy * 3 + py * 4);
+      ctx.lineTo(chest.x + ux * 17 + px * 6.5, chest.y + uy * 17 + py * 6.5);
+      ctx.lineTo(chest.x + ux * 15 + px, chest.y + uy * 15 + py);
+      ctx.closePath(); ctx.fill();
+    }
+
+    // near leg
+    if (gibs.foot) {
+      stump(pelvis.x, pelvis.y, legL * 0.5, pantsN, 7);
+      severedPiece(foot, pantsN, R.shoe);
+    } else {
+      limb(pelvis.x, pelvis.y, f1[0], f1[1], legL, legL, -flip, 7.5, 6.5, pantsN, pantsN);
+      shoe(f1[0], f1[1], tx, ty, R.shoe, 6.5);
+    }
+    // near arm
+    if (gibs.hand) {
+      stump(chest.x, chest.y, armL * 0.45, sleeveN, 6);
+      severedPiece(hand, sleeveN, skinN);
+    } else {
+      const hEnd = limb(chest.x, chest.y, h1[0], h1[1], armL, armL, flip, 6.5, 5.5, sleeveN, skinN);
+      ctx.fillStyle = skinN;
+      ctx.beginPath(); ctx.arc(hEnd[0], hEnd[1], 3.6, 0, 7); ctx.fill();
+    }
+
+    // head
+    if (gibs.head) {
+      ctx.fillStyle = C.blood; // neck stump
+      ctx.beginPath(); ctx.arc(chest.x, chest.y - 4, 5, 0, 7); ctx.fill();
+      drawHeadAt(head.x, head.y, perfNow() / 130, "dead");
+    } else {
+      const tilt = !rag
+        ? Math.atan2(ty, tx)
+        : Math.atan2(head.y - chest.y, head.x - chest.x) + Math.PI / 2;
+      drawHeadAt(head.x, head.y, tilt, riderExpr());
+    }
   }
 
   // glowing aura + thrust chevrons + label while the power climb is engaged
@@ -1336,8 +1697,9 @@
       ctx.lineTo(mapX(b.x), mapY(b.y));
       ctx.stroke();
     }
-    const prog = Math.max(0, Math.min(1, (parts.rear.x - RUNWAY) / (finishX - RUNWAY)));
-    const markerX = clamp(parts.rear.x, RUNWAY, finishX);
+    const anchorX = ejected ? parts.chest.x : parts.rear.x;
+    const prog = Math.max(0, Math.min(1, (anchorX - RUNWAY) / (finishX - RUNWAY)));
+    const markerX = clamp(anchorX, RUNWAY, finishX);
     const markerY = terrainYAt(markerX);
     ctx.fillStyle = C.amber;
     ctx.beginPath(); ctx.arc(mx + prog * mw, mapY(markerY), 4.5, 0, 7); ctx.fill();
@@ -1365,7 +1727,8 @@
     document.getElementById("hud-speed").textContent = Math.round(speedKmh);
     const scoreEl = document.getElementById("hud-score");
     if (scoreEl) scoreEl.textContent = Math.round(score).toLocaleString();
-    const prog = Math.round(Math.max(0, Math.min(100, ((parts.rear.x - RUNWAY) / (finishX - RUNWAY)) * 100)));
+    const trackX = ejected ? parts.chest.x : parts.rear.x;
+    const prog = Math.round(Math.max(0, Math.min(100, ((trackX - RUNWAY) / (finishX - RUNWAY)) * 100)));
     document.getElementById("hud-prog").textContent = prog + "%";
     const hb = document.getElementById("health-bar");
     hb.style.width = Math.max(0, health) + "%";
@@ -1487,6 +1850,7 @@
         try { b.setPointerCapture(e.pointerId); } catch (err) {}
         keys[k] = true;
         if (k === "arrowup" && state === "playing") registerUpTap();
+        if (k === "z" && state === "playing") eject();
       });
       b.addEventListener("pointerup", off);
       b.addEventListener("pointercancel", off);
@@ -1537,6 +1901,7 @@
         finishX, runway: RUNWAY,
         climbPower: Math.round(climbPower * 100) / 100,
         upTaps: upTaps.length,
+        health: Math.round(health), ejected, gibs: { ...gibs },
       };
     },
   };

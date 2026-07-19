@@ -10,12 +10,23 @@
 
 ## 自訂 3D 模型(可選)
 
-想要更高還原度,可把自己找到的模型檔放進 `models/` 資料夾,程式會自動載入並取代內建造型:
+想要更高還原度,可把模型檔放進 `models/` 資料夾,程式會依序嘗試以下路徑並自動載入取代內建造型:
 
-- `models/sunny.glb` — 千陽號
-- `models/merry.glb` — 黃金梅利號
+- 千陽號:`models/sunny.glb`、`models/sunny/scene.glb` 或 `models/sunny/scene.gltf`
+- 黃金梅利號:`models/merry.glb`、`models/merry/scene.glb` 或 `models/merry/scene.gltf`
 
-模型請以 **+Z 為船首方向**,大小會自動縮放對齊水面。
+(Sketchfab 下載的 glTF zip 直接解壓成 `models/sunny/`、`models/merry/` 即可。)
+
+模型請以 **+Z 為船首方向**(方向不對可調 `sketch.js` 裡的 `MODEL_YAW`),大小會自動縮放對齊水面。
+
+建議模型來源(皆為 CC 授權,需署名):
+
+- [Thousand Sunny Ship](https://sketchfab.com/3d-models/thousand-sunny-ship-59b59a3fb0c04113af5520bce3534a20) — CC BY-SA 4.0
+- [GOIN MERRY](https://sketchfab.com/3d-models/goin-merry-c6d252d9b62b4a79b4521e19b469cc37) — CC BY 4.0
+
+註:千陽號原始模型為無材質白模,`models/sunny.glb` 是以 `tools/paint_sunny.py`
+按零件烘焙頂點色的修改版(依 CC BY-SA 4.0 同授權釋出);原始檔備份於
+`models/sunny_white_original.glb`,想調整配色可改腳本內的調色盤後重跑。
 
 ## 特色
 

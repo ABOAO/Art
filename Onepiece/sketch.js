@@ -1087,17 +1087,35 @@ function clearWake() {
 }
 
 // ---------------------------------------------------------------------------
-// GLB 模型自動載入:把 models/sunny.glb 或 models/merry.glb 放進資料夾,
-// 就會取代程式建模(模型請以 +Z 為船首方向)。
+// GLB 模型自動載入:支援下列任一路徑(依序嘗試),存在即取代程式建模
+//   models/<name>.glb
+//   models/<name>/scene.glb
+//   models/<name>/scene.gltf   (Sketchfab zip 解壓後的標準結構)
+// 模型請以 +Z 為船首方向;若方向不對,調整 MODEL_YAW。
 // ---------------------------------------------------------------------------
+
+const MODEL_YAW = { sunny: 0, merry: Math.PI / 2 }; // 載入後若船頭方向不對,改這裡(單位:弧度)
 
 async function tryLoadGLB(name, group, targetLen) {
   try {
-    const head = await fetch(`models/${name}.glb`, { method: "HEAD" });
-    if (!head.ok) return;
+    const candidates = [
+      `models/${name}.glb`,
+      `models/${name}/scene.glb`,
+      `models/${name}/scene.gltf`,
+    ];
+    let url = null;
+    for (const candidate of candidates) {
+      const head = await fetch(candidate, { method: "HEAD" });
+      if (head.ok) {
+        url = candidate;
+        break;
+      }
+    }
+    if (!url) return;
     const { GLTFLoader } = await import("./vendor/GLTFLoader.module.js");
-    const gltf = await new GLTFLoader().loadAsync(`models/${name}.glb`);
+    const gltf = await new GLTFLoader().loadAsync(url);
     const model = gltf.scene;
+    model.rotation.y = MODEL_YAW[name] ?? 0;
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     const scale = targetLen / Math.max(size.x, size.z);
@@ -1109,9 +1127,9 @@ async function tryLoadGLB(name, group, targetLen) {
     model.position.y -= box.min.y + targetLen * 0.06; // 船底略沉入水面
     group.clear();
     group.add(model);
-    console.info(`已載入自訂模型 models/${name}.glb`);
+    console.info(`已載入自訂模型 ${url}`);
   } catch (err) {
-    console.warn(`models/${name}.glb 載入失敗,沿用內建模型`, err);
+    console.warn(`models/${name} 載入失敗,沿用內建模型`, err);
   }
 }
 tryLoadGLB("sunny", shipSunny, 11);

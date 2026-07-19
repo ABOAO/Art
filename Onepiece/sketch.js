@@ -1,0 +1,1451 @@
+import * as THREE from "./vendor/three.module.js";
+import { OrbitControls } from "./vendor/OrbitControls.module.js";
+
+// ---------------------------------------------------------------------------
+// ONE PIECE・世界航行
+// 地球儀模式:點選任一片海洋 → 航行模式:千陽號/黃金梅利號在該海域上航行。
+// ---------------------------------------------------------------------------
+
+const app = document.getElementById("app");
+const el = {
+  hint: document.getElementById("hint"),
+  location: document.getElementById("location"),
+  ocean: document.querySelector("#location .ocean"),
+  blue: document.querySelector("#location .blue"),
+  coords: document.querySelector("#location .coords"),
+  speed: document.querySelector("#location .speed"),
+  controls: document.getElementById("controls"),
+  back: document.getElementById("back"),
+  toast: document.getElementById("toast"),
+  fader: document.getElementById("fader"),
+  loading: document.getElementById("loading"),
+  btnSunny: document.getElementById("ship-sunny"),
+  btnMerry: document.getElementById("ship-merry"),
+  btnDrive: document.getElementById("drive"),
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const clock = new THREE.Clock();
+let mode = "globe"; // 'globe' | 'sail'
+
+// ---------------------------------------------------------------------------
+// 共用小工具
+// ---------------------------------------------------------------------------
+
+const matCache = new Map();
+function mat(color, { rough = 0.85, flat = false, metal = 0.05 } = {}) {
+  const key = `${color}|${rough}|${flat}|${metal}`;
+  if (!matCache.has(key)) {
+    matCache.set(
+      key,
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: rough,
+        metalness: metal,
+        flatShading: flat,
+      }),
+    );
+  }
+  return matCache.get(key);
+}
+
+function put(parent, geo, material, p = [0, 0, 0], r = [0, 0, 0], s = null) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(...p);
+  m.rotation.set(...r);
+  if (s) m.scale.set(...s);
+  parent.add(m);
+  return m;
+}
+
+// 依經緯度做出可重現的偽隨機數(同一地點的雲、冰山排列固定)
+function seededRandom(seed) {
+  let s = Math.floor(Math.abs(seed) * 65537) % 2147483647 || 7;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function showToast(msg) {
+  el.toast.textContent = msg;
+  el.toast.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.toast.classList.remove("show"), 1800);
+}
+
+// ---------------------------------------------------------------------------
+// 世界地圖貼圖(以 Natural Earth 110m 陸地 GeoJSON 畫成等距圓柱投影)
+// ---------------------------------------------------------------------------
+
+const MAP_W = 2048;
+const MAP_H = 1024;
+let landMask = null; // Uint8ClampedArray,用來判斷點到的是海還是陸地
+
+function lonLatToXY(lon, lat) {
+  return [((lon + 180) / 360) * MAP_W, ((90 - lat) / 180) * MAP_H];
+}
+
+function buildMapTexture(geojson) {
+  const canvas = document.createElement("canvas");
+  canvas.width = MAP_W;
+  canvas.height = MAP_H;
+  const ctx = canvas.getContext("2d");
+
+  // 海洋:由淺到深的藍
+  const sea = ctx.createLinearGradient(0, 0, 0, MAP_H);
+  sea.addColorStop(0, "#0c3a63");
+  sea.addColorStop(0.5, "#0e5a8f");
+  sea.addColorStop(1, "#0c3a63");
+  ctx.fillStyle = sea;
+  ctx.fillRect(0, 0, MAP_W, MAP_H);
+
+  // 偉大的航路:赤道附近一條淡金色航帶
+  ctx.fillStyle = "rgba(255, 209, 102, 0.10)";
+  const [, yTop] = lonLatToXY(0, 8);
+  const [, yBot] = lonLatToXY(0, -8);
+  ctx.fillRect(0, yTop, MAP_W, yBot - yTop);
+  ctx.strokeStyle = "rgba(255, 209, 102, 0.35)";
+  ctx.setLineDash([18, 14]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, (yTop + yBot) / 2);
+  ctx.lineTo(MAP_W, (yTop + yBot) / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 經緯網格
+  ctx.strokeStyle = "rgba(255,255,255,0.07)";
+  ctx.lineWidth = 1;
+  for (let lon = -150; lon <= 150; lon += 30) {
+    const [x] = lonLatToXY(lon, 0);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, MAP_H);
+    ctx.stroke();
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const [, y] = lonLatToXY(0, lat);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(MAP_W, y);
+    ctx.stroke();
+  }
+
+  // 陸地(藏寶圖風的暖色)
+  const drawLand = (context, fill, stroke) => {
+    context.fillStyle = fill;
+    if (stroke) {
+      context.strokeStyle = stroke;
+      context.lineWidth = 2;
+    }
+    for (const feature of geojson.features) {
+      const polys =
+        feature.geometry.type === "Polygon"
+          ? [feature.geometry.coordinates]
+          : feature.geometry.coordinates;
+      for (const poly of polys) {
+        context.beginPath();
+        for (const ring of poly) {
+          ring.forEach(([lon, lat], i) => {
+            const [x, y] = lonLatToXY(lon, lat);
+            if (i === 0) context.moveTo(x, y);
+            else context.lineTo(x, y);
+          });
+          context.closePath();
+        }
+        context.fill();
+        if (stroke) context.stroke();
+      }
+    }
+  };
+  drawLand(ctx, "#cdb37e", "#7c5c34");
+
+  // 陸地遮罩(黑=海、白=陸),供點擊判斷
+  const maskCanvas = document.createElement("canvas");
+  maskCanvas.width = MAP_W;
+  maskCanvas.height = MAP_H;
+  const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
+  mctx.fillStyle = "#000";
+  mctx.fillRect(0, 0, MAP_W, MAP_H);
+  drawLand(mctx, "#fff", null);
+  landMask = mctx.getImageData(0, 0, MAP_W, MAP_H).data;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function isOcean(lat, lon) {
+  const [x, y] = lonLatToXY(lon, lat);
+  const xi = Math.min(MAP_W - 1, Math.max(0, Math.round(x)));
+  const yi = Math.min(MAP_H - 1, Math.max(0, Math.round(y)));
+  return landMask[(yi * MAP_W + xi) * 4] < 128;
+}
+
+// ---------------------------------------------------------------------------
+// 海域命名(真實海洋 + 航海王的「五大海」)
+// ---------------------------------------------------------------------------
+
+function oceanName(lat, lon) {
+  if (lat >= 66) return "北冰洋 Arctic Ocean";
+  if (lat <= -60) return "南冰洋 Southern Ocean";
+  if (lat > 30 && lat < 46 && lon > -6 && lon < 37) return "地中海 Mediterranean Sea";
+  if (lat > 9 && lat < 23 && lon > -89 && lon < -60) return "加勒比海 Caribbean Sea";
+  if (lat > -1 && lat < 24 && lon > 99 && lon < 122) return "南海 South China Sea";
+  if (lat > 30 && lat < 52 && lon > 127 && lon < 142) return "日本海 Sea of Japan";
+  if (lon >= 20 && lon < 115) return "印度洋 Indian Ocean";
+  if (lon >= 115 || lon < -70) return "太平洋 Pacific Ocean";
+  return "大西洋 Atlantic Ocean";
+}
+
+function blueName(lat, lon) {
+  if (Math.abs(lat) < 8) return "偉大的航路 GRAND LINE";
+  if (Math.abs(lat) < 11) return "無風帶 CALM BELT";
+  if (lat > 0) return lon >= 0 ? "東海 EAST BLUE" : "北海 NORTH BLUE";
+  return lon >= 0 ? "南海 SOUTH BLUE" : "西海 WEST BLUE";
+}
+
+// 依緯度決定航行場景的氣候
+const ZONES = {
+  tropical: {
+    label: "熱帶海域",
+    skyTop: 0x1272d9, skyBottom: 0xbfe8ff,
+    deep: 0x0a5f86, shallow: 0x35c8b4,
+    sun: 0xfff3c4, sunElev: 62,
+    fog: 0xcfeeff, fogNear: 140, fogFar: 420,
+    amp: 0.8, clouds: 7, ice: false,
+  },
+  temperate: {
+    label: "溫帶海域",
+    skyTop: 0x1b5fb8, skyBottom: 0xa9d2f2,
+    deep: 0x0b4a74, shallow: 0x2f8fae,
+    sun: 0xffe9b0, sunElev: 40,
+    fog: 0xbdd9ee, fogNear: 120, fogFar: 400,
+    amp: 1.0, clouds: 10, ice: false,
+  },
+  cold: {
+    label: "寒帶海域",
+    skyTop: 0x33608f, skyBottom: 0xa8bccb,
+    deep: 0x113a55, shallow: 0x3a7086,
+    sun: 0xffd9a0, sunElev: 22,
+    fog: 0xa9bcc9, fogNear: 90, fogFar: 340,
+    amp: 1.25, clouds: 13, ice: false,
+  },
+  polar: {
+    label: "極地海域",
+    skyTop: 0x5a7ea0, skyBottom: 0xdfe9ee,
+    deep: 0x14364c, shallow: 0x5f93aa,
+    sun: 0xffe1b8, sunElev: 12,
+    fog: 0xdde8ec, fogNear: 70, fogFar: 300,
+    amp: 0.9, clouds: 6, ice: true,
+  },
+};
+
+function zoneFor(lat) {
+  const a = Math.abs(lat);
+  if (a >= 60) return ZONES.polar;
+  if (a >= 45) return ZONES.cold;
+  if (a >= 23.5) return ZONES.temperate;
+  return ZONES.tropical;
+}
+
+// ---------------------------------------------------------------------------
+// 場景一:地球儀
+// ---------------------------------------------------------------------------
+
+const globeScene = new THREE.Scene();
+const globeCamera = new THREE.PerspectiveCamera(
+  45, window.innerWidth / window.innerHeight, 0.1, 200,
+);
+globeCamera.position.set(0, 0.7, 2.9);
+
+const globeControls = new OrbitControls(globeCamera, renderer.domElement);
+globeControls.enableDamping = true;
+globeControls.dampingFactor = 0.06;
+globeControls.enablePan = false;
+globeControls.minDistance = 1.5;
+globeControls.maxDistance = 5;
+globeControls.autoRotate = true;
+globeControls.autoRotateSpeed = 0.55;
+globeControls.addEventListener("start", () => {
+  globeControls.autoRotate = false;
+});
+
+let globeMesh = null;
+
+function buildGlobe(mapTexture) {
+  globeScene.add(new THREE.AmbientLight(0x8899bb, 0.9));
+  const sun = new THREE.DirectionalLight(0xfff2d8, 2.2);
+  sun.position.set(4, 2, 3);
+  globeScene.add(sun);
+
+  globeMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 96, 64),
+    new THREE.MeshPhongMaterial({ map: mapTexture, shininess: 12 }),
+  );
+  globeScene.add(globeMesh);
+
+  // 大氣輝光
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(1.045, 64, 48),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 vN;
+        void main() {
+          vN = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vN;
+        void main() {
+          float glow = pow(0.72 - dot(vN, vec3(0.0, 0.0, -1.0)), 3.0);
+          gl_FragColor = vec4(0.35, 0.65, 1.0, 1.0) * glow;
+        }
+      `,
+    }),
+  );
+  globeScene.add(glow);
+
+  // 星空
+  const starCount = 1600;
+  const positions = new Float32Array(starCount * 3);
+  const rng = seededRandom(42);
+  for (let i = 0; i < starCount; i++) {
+    const r = 40 + rng() * 50;
+    const theta = rng() * Math.PI * 2;
+    const phi = Math.acos(rng() * 2 - 1);
+    positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.cos(phi);
+    positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  globeScene.add(
+    new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({
+        color: 0xcfe0ff, size: 0.35, sizeAttenuation: true,
+        transparent: true, opacity: 0.85,
+      }),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 場景二:航行
+// ---------------------------------------------------------------------------
+
+const sailScene = new THREE.Scene();
+const sailCamera = new THREE.PerspectiveCamera(
+  55, window.innerWidth / window.innerHeight, 0.1, 900,
+);
+sailCamera.position.set(11, 5.5, 13);
+
+const sailControls = new OrbitControls(sailCamera, renderer.domElement);
+sailControls.enableDamping = true;
+sailControls.dampingFactor = 0.06;
+sailControls.enablePan = false;
+sailControls.target.set(0, 2, 0);
+sailControls.minDistance = 6;
+sailControls.maxDistance = 70;
+sailControls.maxPolarAngle = 1.48;
+sailControls.enabled = false;
+
+const hemiLight = new THREE.HemisphereLight(0xbfd9ff, 0x1a3a4a, 0.9);
+sailScene.add(hemiLight);
+const sunLight = new THREE.DirectionalLight(0xffe9b0, 2.4);
+sailScene.add(sunLight);
+
+// --- 天空圓頂 ---
+const skyUniforms = {
+  uTop: { value: new THREE.Color(0x1b5fb8) },
+  uBottom: { value: new THREE.Color(0xa9d2f2) },
+};
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(420, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vPos;
+      void main() {
+        vPos = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTop;
+      uniform vec3 uBottom;
+      varying vec3 vPos;
+      void main() {
+        float h = clamp(normalize(vPos).y, 0.0, 1.0);
+        gl_FragColor = vec4(mix(uBottom, uTop, pow(h, 0.55)), 1.0);
+      }
+    `,
+  }),
+);
+sailScene.add(skyDome);
+
+// --- 太陽 ---
+function makeSunTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, "rgba(255,255,240,1)");
+  g.addColorStop(0.25, "rgba(255,238,180,0.95)");
+  g.addColorStop(0.55, "rgba(255,214,120,0.35)");
+  g.addColorStop(1, "rgba(255,200,90,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const sunSprite = new THREE.Sprite(
+  new THREE.SpriteMaterial({
+    map: makeSunTexture(), fog: false, depthWrite: false,
+    transparent: true,
+  }),
+);
+sunSprite.scale.set(90, 90, 1);
+sailScene.add(sunSprite);
+
+// --- 雲 ---
+function makeCloudTexture(rng) {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  for (let i = 0; i < 14; i++) {
+    const x = 40 + rng() * 176;
+    const y = 55 + rng() * 40;
+    const r = 18 + rng() * 30;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(255,255,255,0.85)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 128);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const cloudTextures = [];
+{
+  const rng = seededRandom(7);
+  for (let i = 0; i < 3; i++) cloudTextures.push(makeCloudTexture(rng));
+}
+const clouds = [];
+for (let i = 0; i < 14; i++) {
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: cloudTextures[i % cloudTextures.length],
+      transparent: true, opacity: 0.9, depthWrite: false,
+    }),
+  );
+  sprite.visible = false;
+  sailScene.add(sprite);
+  clouds.push({ sprite, speed: 0.4 });
+}
+
+// --- 海面(自訂 shader,波形與 JS 端同步供船身起伏使用)---
+const WAVES = [
+  { dx: 1, dz: 0.35, amp: 0.5, len: 36, speed: 0.85 },
+  { dx: -0.62, dz: 1, amp: 0.28, len: 19, speed: 1.2 },
+  { dx: 0.31, dz: -1, amp: 0.13, len: 9.5, speed: 1.8 },
+  { dx: 1, dz: 0.9, amp: 0.06, len: 4.6, speed: 2.4 },
+].map((w) => {
+  const n = Math.hypot(w.dx, w.dz);
+  return { ...w, dx: w.dx / n, dz: w.dz / n, k: (Math.PI * 2) / w.len };
+});
+const AMP_SUM = WAVES.reduce((s, w) => s + w.amp, 0);
+let ampScale = 1;
+
+function waveHeight(x, z, t) {
+  let h = 0;
+  for (const w of WAVES) {
+    h += w.amp * Math.sin(w.k * (w.dx * x + w.dz * z) + t * w.speed);
+  }
+  return h * ampScale;
+}
+
+const waveVertexChunk = WAVES.map((w) => {
+  const f = (v) => v.toFixed(6);
+  return `
+    ph = ${f(w.k)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.z) + uTime * ${f(w.speed)};
+    h += ${f(w.amp)} * sin(ph);
+    c = ${f(w.amp)} * ${f(w.k)} * cos(ph);
+    dhx += c * ${f(w.dx)};
+    dhz += c * ${f(w.dz)};`;
+}).join("\n");
+
+const waterUniforms = {
+  uTime: { value: 0 },
+  uAmp: { value: 1 },
+  uDeep: { value: new THREE.Color(0x0b4a74) },
+  uShallow: { value: new THREE.Color(0x2f8fae) },
+  uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.2).normalize() },
+  uSunColor: { value: new THREE.Color(0xffe9b0) },
+  uFogColor: { value: new THREE.Color(0xbdd9ee) },
+  uFogRange: { value: new THREE.Vector2(120, 400) },
+};
+
+const waterGeo = new THREE.PlaneGeometry(760, 760, 156, 156);
+waterGeo.rotateX(-Math.PI / 2);
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  vertexShader: `
+    uniform float uTime;
+    uniform float uAmp;
+    varying vec3 vWorld;
+    varying vec3 vN;
+    varying float vCrest;
+    void main() {
+      // 先轉到世界座標再算波形,海面平移跟隨船隻時波浪仍固定於世界
+      vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
+      float h = 0.0;
+      float dhx = 0.0;
+      float dhz = 0.0;
+      float ph;
+      float c;
+      ${waveVertexChunk}
+      p.y += h * uAmp;
+      vCrest = h / ${AMP_SUM.toFixed(6)};
+      vN = normalize(vec3(-dhx * uAmp, 1.0, -dhz * uAmp));
+      vWorld = p;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform vec3 uDeep;
+    uniform vec3 uShallow;
+    uniform vec3 uSunDir;
+    uniform vec3 uSunColor;
+    uniform vec3 uFogColor;
+    uniform vec2 uFogRange;
+    varying vec3 vWorld;
+    varying vec3 vN;
+    varying float vCrest;
+    void main() {
+      vec3 n = normalize(vN);
+      n.xz += 0.05 * vec2(
+        sin(vWorld.x * 1.7 + vWorld.z * 0.6 + uTime * 1.4),
+        cos(vWorld.z * 1.9 - vWorld.x * 0.4 + uTime * 1.1)
+      );
+      n = normalize(n);
+      vec3 v = normalize(cameraPosition - vWorld);
+      float fres = pow(1.0 - max(dot(v, n), 0.0), 3.0);
+      float lift = clamp(vCrest * 0.5 + 0.5, 0.0, 1.0);
+      vec3 col = mix(uDeep, uShallow, lift * 0.5 + fres * 0.5);
+      vec3 r = reflect(-normalize(uSunDir), n);
+      col += uSunColor * pow(max(dot(r, v), 0.0), 90.0) * 1.1;
+      float foam = smoothstep(0.72, 1.0, vCrest);
+      col = mix(col, vec3(0.94, 0.98, 1.0), foam * 0.45);
+      float fogF = smoothstep(uFogRange.x, uFogRange.y, distance(cameraPosition, vWorld));
+      col = mix(col, uFogColor, fogF);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+sailScene.add(waterMesh);
+
+// --- 冰山(極地限定)---
+const icebergs = [];
+{
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xe8f4fa, roughness: 0.55, flatShading: true,
+  });
+  for (let i = 0; i < 9; i++) {
+    const berg = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), iceMat);
+    berg.visible = false;
+    sailScene.add(berg);
+    icebergs.push(berg);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 帆布徽章 / 海賊旗(草帽海賊團)
+// ---------------------------------------------------------------------------
+
+function drawJollyRoger(ctx, cx, cy, s, ink, hole) {
+  // 交叉骨
+  ctx.strokeStyle = ink;
+  ctx.lineCap = "round";
+  ctx.lineWidth = s * 0.13;
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx - dir * s * 0.62, cy - s * 0.5);
+    ctx.lineTo(cx + dir * s * 0.62, cy + s * 0.62);
+    ctx.stroke();
+  }
+  // 骨頭端點的圓球
+  ctx.fillStyle = ink;
+  for (const [bx, by] of [
+    [cx - s * 0.62, cy - s * 0.5], [cx + s * 0.62, cy + s * 0.62],
+    [cx + s * 0.62, cy - s * 0.5], [cx - s * 0.62, cy + s * 0.62],
+  ]) {
+    for (const a of [-0.5, 0.5]) {
+      ctx.beginPath();
+      ctx.arc(bx + Math.cos(a) * s * 0.05, by + Math.sin(a) * s * 0.09, s * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // 頭骨
+  ctx.fillStyle = ink;
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(cx - s * 0.22, cy + s * 0.3, s * 0.44, s * 0.22, s * 0.06);
+  ctx.fill();
+  // 眼睛與鼻孔(挖空)
+  ctx.fillStyle = hole;
+  ctx.beginPath();
+  ctx.arc(cx - s * 0.16, cy + s * 0.02, s * 0.1, 0, Math.PI * 2);
+  ctx.arc(cx + s * 0.16, cy + s * 0.02, s * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.16);
+  ctx.lineTo(cx - s * 0.05, cy + s * 0.26);
+  ctx.lineTo(cx + s * 0.05, cy + s * 0.26);
+  ctx.closePath();
+  ctx.fill();
+  // 草帽
+  ctx.fillStyle = "#f2c14e";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - s * 0.3, s * 0.56, s * 0.13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy - s * 0.32, s * 0.34, Math.PI, 0);
+  ctx.fill();
+  // 紅帽帶
+  ctx.fillStyle = "#c1272d";
+  ctx.beginPath();
+  ctx.rect(cx - s * 0.34, cy - s * 0.42, s * 0.68, s * 0.11);
+  ctx.fill();
+}
+
+function makeSailTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#f4efe2";
+  ctx.fillRect(0, 0, 512, 512);
+  // 帆布紋理
+  ctx.strokeStyle = "rgba(120,100,70,0.12)";
+  ctx.lineWidth = 3;
+  for (let y = 64; y < 512; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  drawJollyRoger(ctx, 256, 250, 190, "#1a1a1a", "#f4efe2");
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function makeFlagTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 170;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#141414";
+  ctx.fillRect(0, 0, 256, 170);
+  drawJollyRoger(ctx, 128, 85, 62, "#f6f6f6", "#141414");
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const sailTexture = makeSailTexture();
+const flagTexture = makeFlagTexture();
+
+// 帆:帶弧度的方形帆
+function makeSail(width, height) {
+  const geo = new THREE.PlaneGeometry(width, height, 16, 10);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) / width + 0.5;
+    const v = pos.getY(i) / height + 0.5;
+    pos.setZ(i, Math.sin(u * Math.PI) * (0.5 + 0.5 * Math.sin(v * Math.PI)) * width * 0.14);
+  }
+  geo.computeVertexNormals();
+  return new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      map: sailTexture, side: THREE.DoubleSide, roughness: 0.9,
+    }),
+  );
+}
+
+function makeFlag(width, height) {
+  const geo = new THREE.PlaneGeometry(width, height, 12, 4);
+  const flag = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({
+      map: flagTexture, side: THREE.DoubleSide, roughness: 0.9,
+    }),
+  );
+  flag.userData.isFlag = true;
+  flag.userData.base = geo.attributes.position.array.slice();
+  return flag;
+}
+
+const flags = [];
+
+// ---------------------------------------------------------------------------
+// 千陽號 Thousand Sunny
+// ---------------------------------------------------------------------------
+
+// 在橢圓(半徑 a、b)上放置一圈面向外側法線的物件
+function ringPlace(g, geo, material, a, b, y, angles, flatten = 0.5) {
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const t of angles) {
+    const x = a * Math.cos(t);
+    const z = b * Math.sin(t);
+    const n = new THREE.Vector3(Math.cos(t) / a, 0, Math.sin(t) / b).normalize();
+    const m = put(g, geo, material, [x, y, z]);
+    m.quaternion.setFromUnitVectors(up, n);
+    m.scale.set(1, flatten, 1);
+  }
+}
+
+function buildSunny() {
+  const g = new THREE.Group();
+  const woodDark = mat(0x6e4423);
+  const wood = mat(0xa9713d);
+  const woodLight = mat(0xcb9a63);
+  const gold = mat(0xf2b632, { rough: 0.5, metal: 0.35 });
+  const white = mat(0xf3efe4);
+  const black = mat(0x141414);
+  const lionGold = mat(0xf5b71e, { rough: 0.55 });
+  const lionGold2 = mat(0xf9c94b, { rough: 0.55 });
+  const lionFace = mat(0xf9d45c, { rough: 0.6 });
+
+  // ---- 船體(圓潤的雙桅帆船)----
+  put(g, new THREE.SphereGeometry(1, 36, 24), woodDark, [0, 0, 0], [0, 0, 0], [2.2, 1.5, 4.6]);
+  put(g, new THREE.CylinderGeometry(1, 1, 1.0, 36), wood, [0, 0.72, 0], [0, 0, 0], [2.24, 1, 4.64]);
+  // 金色飾帶與舷窗
+  put(g, new THREE.CylinderGeometry(1, 1, 0.34, 36), gold, [0, 1.1, 0], [0, 0, 0], [2.3, 1, 4.7]);
+  ringPlace(
+    g, new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14), mat(0x2b1c10),
+    2.31, 4.71, 1.1,
+    [0.35, 0.75, 2.39, 2.79, -0.35, -0.75, Math.PI + 0.35, Math.PI + 0.75],
+    1,
+  );
+  // 舷牆與白色頂緣
+  put(g, new THREE.CylinderGeometry(1, 1, 0.65, 36), woodLight, [0, 1.78, 0], [0, 0, 0], [2.14, 1, 4.5]);
+  {
+    const railGeo = new THREE.TorusGeometry(1, 0.06, 10, 64);
+    railGeo.rotateX(Math.PI / 2);
+    put(g, railGeo, white, [0, 2.12, 0], [0, 0, 0], [2.14, 1, 4.5]);
+  }
+  // 甲板與草皮
+  put(g, new THREE.CylinderGeometry(1, 1, 0.1, 36), woodLight, [0, 1.55, 0], [0, 0, 0], [2.05, 1, 4.4]);
+  put(g, new THREE.CylinderGeometry(1, 1, 0.09, 32), mat(0x6cc04f), [0, 1.63, 0.7], [0, 0, 0], [1.7, 1, 2.9]);
+
+  // ---- 士兵船塢系統的側面圓盤 ----
+  for (const side of [-1, 1]) {
+    put(g, new THREE.CylinderGeometry(0.92, 0.92, 0.1, 28), mat(0xe8dcc0),
+      [side * 2.12, 0.45, 0.2], [0, 0, Math.PI / 2]);
+    const rim = new THREE.TorusGeometry(0.92, 0.07, 10, 36);
+    put(g, rim, gold, [side * 2.17, 0.45, 0.2], [0, Math.PI / 2, 0]);
+  }
+
+  // ---- 獅子太陽艏像 ----
+  const headZ = 4.55;
+  // 雙層放射狀鬃毛
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    put(g, new THREE.ConeGeometry(0.25, 1.2, 8), lionGold,
+      [Math.cos(a) * 1.12, 1.95 + Math.sin(a) * 1.12, headZ - 0.25],
+      [0, 0, a - Math.PI / 2]);
+    const a2 = a + Math.PI / 14;
+    put(g, new THREE.ConeGeometry(0.2, 0.85, 8), lionGold2,
+      [Math.cos(a2) * 0.9, 1.95 + Math.sin(a2) * 0.9, headZ - 0.05],
+      [0, 0, a2 - Math.PI / 2]);
+  }
+  // 金色頸環
+  {
+    const collar = new THREE.TorusGeometry(0.68, 0.13, 12, 28);
+    put(g, collar, gold, [0, 1.7, headZ - 0.45], [0, 0, 0]);
+  }
+  // 臉
+  put(g, new THREE.SphereGeometry(0.82, 28, 20), lionFace, [0, 1.95, headZ + 0.15], [0, 0, 0], [1, 1, 0.72]);
+  put(g, new THREE.SphereGeometry(0.44, 20, 16), white, [0, 1.68, headZ + 0.62], [0, 0, 0], [1.15, 0.8, 0.6]);
+  put(g, new THREE.SphereGeometry(0.13, 12, 10), woodDark, [0, 1.95, headZ + 0.86]);
+  for (const side of [-1, 1]) {
+    put(g, new THREE.SphereGeometry(0.16, 14, 12), white, [side * 0.33, 2.22, headZ + 0.6], [0, 0, 0], [1, 1.2, 0.5]);
+    put(g, new THREE.SphereGeometry(0.075, 10, 8), black, [side * 0.33, 2.22, headZ + 0.72]);
+  }
+  // 微笑
+  {
+    const smile = new THREE.TorusGeometry(0.26, 0.035, 8, 24, Math.PI * 0.75);
+    put(g, smile, black, [0, 1.62, headZ + 0.85], [0.25, 0, Math.PI + Math.PI * 0.125]);
+  }
+
+  // ---- 前桅(巨大主帆)----
+  put(g, new THREE.CylinderGeometry(0.13, 0.16, 5.4, 14), wood, [0, 4.1, 1.9]);
+  put(g, new THREE.SphereGeometry(0.2, 12, 10), gold, [0, 6.85, 1.9]);
+  put(g, new THREE.CylinderGeometry(0.06, 0.06, 4.7, 10), wood, [0, 6.2, 1.9], [0, 0, Math.PI / 2]);
+  const mainSail = makeSail(4.4, 3.1);
+  mainSail.position.set(0, 4.55, 2.05);
+  g.add(mainSail);
+
+  // ---- 主桅(後方,瞭望室與旗幟)----
+  put(g, new THREE.CylinderGeometry(0.12, 0.15, 6.2, 14), wood, [0, 4.5, -1.1]);
+  put(g, new THREE.CylinderGeometry(0.055, 0.055, 3.6, 10), wood, [0, 6.2, -1.1], [0, 0, Math.PI / 2]);
+  const rearSail = makeSail(3.4, 2.3);
+  rearSail.position.set(0, 5.0, -0.95);
+  g.add(rearSail);
+  // 圓頂瞭望室(索隆的健身房)
+  put(g, new THREE.SphereGeometry(0.58, 20, 16), woodDark, [0, 7.35, -1.1], [0, 0, 0], [1, 0.9, 1]);
+  put(g, new THREE.CylinderGeometry(0.6, 0.6, 0.2, 20), gold, [0, 7.2, -1.1]);
+  put(g, new THREE.CylinderGeometry(0.03, 0.03, 1.1, 8), woodDark, [0, 8.2, -1.1]);
+  const flag = makeFlag(1.1, 0.72);
+  flag.position.set(0.58, 8.35, -1.1);
+  flag.rotation.y = Math.PI / 2;
+  g.add(flag);
+  flags.push(flag);
+
+  // ---- 船尾樓 ----
+  put(g, new THREE.CylinderGeometry(1, 1, 0.5, 28), wood, [0, 1.95, -3.1], [0, 0, 0], [1.9, 1, 1.5]);
+  put(g, new THREE.BoxGeometry(2.6, 1.25, 1.85), white, [0, 2.75, -3.15]);
+  {
+    const roof = new THREE.CylinderGeometry(0.68, 0.68, 2.75, 20);
+    put(g, roof, woodDark, [0, 3.32, -3.15], [0, 0, Math.PI / 2], [1, 1, 0.5]);
+  }
+  for (const side of [-1, 1]) {
+    put(g, new THREE.CylinderGeometry(0.24, 0.24, 0.08, 18), mat(0x9adcf0),
+      [side * 0.72, 2.75, -2.2], [Math.PI / 2, 0, 0]);
+    const winRim = new THREE.TorusGeometry(0.24, 0.045, 8, 20);
+    put(g, winRim, gold, [side * 0.72, 2.75, -2.2], [0, 0, 0]);
+  }
+  // 舵
+  put(g, new THREE.BoxGeometry(0.16, 1.2, 0.6), woodDark, [0, 0.05, -4.6]);
+
+  g.userData.baseScale = 1;
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 黃金梅利號 Going Merry
+// ---------------------------------------------------------------------------
+
+function buildMerry() {
+  const g = new THREE.Group();
+  const tan = mat(0xcaa768);
+  const tanDark = mat(0x9a7444);
+  const white = mat(0xf2ecd9);
+  const redBrown = mat(0xa8432f);
+  const gold = mat(0xd9a94f, { rough: 0.55, metal: 0.2 });
+  const black = mat(0x141414);
+  const wool = mat(0xf7f3e8, { rough: 0.95 });
+
+  // ---- 船體(卡拉維爾帆船)----
+  put(g, new THREE.SphereGeometry(1, 36, 24), tan, [0, 0.05, 0], [0, 0, 0], [1.85, 1.25, 3.9]);
+  put(g, new THREE.CylinderGeometry(1, 1, 0.28, 36), tanDark, [0, 0.32, 0], [0, 0, 0], [1.9, 1, 3.95]);
+  // 板材接縫線
+  put(g, new THREE.CylinderGeometry(1, 1, 0.05, 36), tanDark, [0, 0.78, 0], [0, 0, 0], [1.87, 1, 3.92]);
+  // 白色舷牆與紅棕頂緣
+  put(g, new THREE.CylinderGeometry(1, 1, 0.85, 36), white, [0, 1.35, 0], [0, 0, 0], [1.78, 1, 3.8]);
+  put(g, new THREE.CylinderGeometry(1, 1, 0.15, 36), redBrown, [0, 1.84, 0], [0, 0, 0], [1.84, 1, 3.86]);
+  // 甲板
+  put(g, new THREE.CylinderGeometry(1, 1, 0.1, 36), mat(0xd9b988), [0, 1.32, 0], [0, 0, 0], [1.62, 1, 3.6]);
+
+  // ---- 船首頸座與羊頭艏像 ----
+  put(g, new THREE.ConeGeometry(0.62, 1.5, 18), white, [0, 1.75, 3.9], [-1.15, 0, 0]);
+  put(g, new THREE.SphereGeometry(0.78, 28, 20), wool, [0, 2.5, 4.35]);
+  // 頭頂與後腦的羊毛
+  for (const [x, y, z, r] of [
+    [-0.42, 3.0, 4.1, 0.32], [0.42, 3.0, 4.1, 0.32], [0, 3.15, 3.95, 0.34],
+    [-0.55, 2.6, 3.85, 0.3], [0.55, 2.6, 3.85, 0.3], [0, 2.85, 3.7, 0.33],
+    [-0.25, 3.1, 4.35, 0.26], [0.25, 3.1, 4.35, 0.26],
+  ]) {
+    put(g, new THREE.SphereGeometry(r, 14, 10), wool, [x, y, z]);
+  }
+  // 口鼻
+  put(g, new THREE.SphereGeometry(0.42, 20, 16), wool, [0, 2.18, 4.9], [0, 0, 0], [0.9, 0.75, 0.8]);
+  // 大捲角(招牌特徵,雙層螺旋)
+  for (const side of [-1, 1]) {
+    const hornA = put(g, new THREE.TorusGeometry(0.42, 0.13, 12, 28, 5.8), gold,
+      [side * 0.74, 2.62, 4.2], [0, side * (Math.PI / 2), Math.PI * 0.95]);
+    hornA.scale.set(1, 1, 0.85);
+    const hornB = put(g, new THREE.TorusGeometry(0.22, 0.1, 10, 22, 5.2), gold,
+      [side * 0.86, 2.52, 4.32], [0, side * (Math.PI / 2), Math.PI * 0.6]);
+    hornB.scale.set(1, 1, 0.8);
+  }
+  // 眼睛與微笑
+  for (const side of [-1, 1]) {
+    put(g, new THREE.SphereGeometry(0.09, 12, 10), black, [side * 0.28, 2.62, 5.0]);
+  }
+  {
+    const smile = new THREE.TorusGeometry(0.16, 0.025, 8, 20, Math.PI * 0.7);
+    put(g, smile, black, [0, 2.2, 5.24], [0.2, 0, Math.PI + Math.PI * 0.15]);
+  }
+
+  // ---- 船首斜桁與三角帆(高於羊頭,避免穿模)----
+  put(g, new THREE.CylinderGeometry(0.05, 0.065, 2.2, 10), tanDark, [0, 3.65, 4.35], [-1.25, 0, 0]);
+  {
+    const jibGeo = new THREE.BufferGeometry();
+    jibGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
+      0.02, 4.35, 2.3,
+      0.02, 3.95, 5.3,
+      0.02, 2.75, 2.5,
+    ]), 3));
+    jibGeo.computeVertexNormals();
+    const jib = new THREE.Mesh(jibGeo, new THREE.MeshStandardMaterial({
+      color: 0xf4efe2, side: THREE.DoubleSide, roughness: 0.85,
+      emissive: 0x8a877c, emissiveIntensity: 0.25,
+    }));
+    g.add(jib);
+  }
+
+  // ---- 主桅與大主帆 ----
+  put(g, new THREE.CylinderGeometry(0.1, 0.13, 5.2, 14), tanDark, [0, 3.7, 0]);
+  put(g, new THREE.CylinderGeometry(0.05, 0.05, 4.2, 10), tanDark, [0, 5.45, 0], [0, 0, Math.PI / 2]);
+  const mainSail = makeSail(3.9, 2.75);
+  mainSail.position.set(0, 4.0, 0.15);
+  g.add(mainSail);
+  // 桶型瞭望台與旗幟
+  put(g, new THREE.CylinderGeometry(0.3, 0.35, 0.52, 14), tanDark, [0, 5.95, 0]);
+  put(g, new THREE.CylinderGeometry(0.03, 0.03, 1.0, 8), tanDark, [0, 6.7, 0]);
+  const flag = makeFlag(1.0, 0.66);
+  flag.position.set(0.53, 6.85, 0);
+  flag.rotation.y = Math.PI / 2;
+  g.add(flag);
+  flags.push(flag);
+
+  // ---- 船尾樓(白牆紅頂小屋)----
+  put(g, new THREE.BoxGeometry(2.3, 0.6, 1.8), white, [0, 1.7, -2.6]);
+  put(g, new THREE.BoxGeometry(2.1, 1.05, 1.55), white, [0, 2.5, -2.7]);
+  put(g, new THREE.BoxGeometry(2.35, 0.15, 1.8), redBrown, [0, 3.1, -2.7]);
+  // 前窗
+  for (const side of [-1, 1]) {
+    put(g, new THREE.BoxGeometry(0.42, 0.38, 0.06), mat(0x9adcf0), [side * 0.55, 2.5, -1.9]);
+    put(g, new THREE.BoxGeometry(0.5, 0.46, 0.04), gold, [side * 0.55, 2.5, -1.93]);
+  }
+  // 船尾圓窗
+  for (const side of [-1, 0, 1]) {
+    put(g, new THREE.CylinderGeometry(0.16, 0.16, 0.07, 16), mat(0x9adcf0),
+      [side * 0.62, 2.45, -3.5], [Math.PI / 2, 0, 0]);
+    const rim = new THREE.TorusGeometry(0.16, 0.035, 8, 18);
+    put(g, rim, gold, [side * 0.62, 2.45, -3.5], [0, 0, 0]);
+  }
+  // 舵
+  put(g, new THREE.BoxGeometry(0.13, 1.0, 0.55), tanDark, [0, 0.1, -3.95]);
+
+  g.scale.setScalar(0.94);
+  g.userData.baseScale = 0.94;
+  return g;
+}
+
+const shipSunny = buildSunny();
+const shipMerry = buildMerry();
+shipMerry.visible = false;
+const shipRig = new THREE.Group();
+shipRig.add(shipSunny, shipMerry);
+sailScene.add(shipRig);
+
+let activeShip = "sunny";
+let shipPopT = 1; // 換船時的縮放動畫進度
+
+function setShip(name) {
+  if (activeShip === name) return;
+  activeShip = name;
+  shipSunny.visible = name === "sunny";
+  shipMerry.visible = name === "merry";
+  shipPopT = 0;
+  el.btnSunny.classList.toggle("active", name === "sunny");
+  el.btnMerry.classList.toggle("active", name === "merry");
+}
+
+el.btnSunny.addEventListener("click", () => setShip("sunny"));
+el.btnMerry.addEventListener("click", () => setShip("merry"));
+
+// ---------------------------------------------------------------------------
+// 開船模式:WASD / 方向鍵操控,追尾鏡頭
+// ---------------------------------------------------------------------------
+
+const HINT_VIEW = "拖曳環繞船身,滾輪縮放。切換船隻或回到世界地圖再選一片海。";
+const HINT_DRIVE = "W/↑ 加速、S/↓ 減速倒退、A/← 與 D/→ 轉向。再按一次「開船模式」交還鏡頭。";
+
+const drive = {
+  on: false,
+  speed: 0,
+  heading: 0,
+  pos: new THREE.Vector3(),
+  keys: new Set(),
+};
+
+const KEYMAP = {
+  ArrowUp: "up", KeyW: "up",
+  ArrowDown: "down", KeyS: "down",
+  ArrowLeft: "left", KeyA: "left",
+  ArrowRight: "right", KeyD: "right",
+};
+
+window.addEventListener("keydown", (e) => {
+  const k = KEYMAP[e.code];
+  if (k && mode === "sail" && drive.on) {
+    drive.keys.add(k);
+    e.preventDefault();
+  }
+});
+window.addEventListener("keyup", (e) => {
+  const k = KEYMAP[e.code];
+  if (k) drive.keys.delete(k);
+});
+
+function setDrive(on) {
+  drive.on = on;
+  drive.keys.clear();
+  el.btnDrive.classList.toggle("active", on);
+  el.speed.classList.toggle("visible", on);
+  sailControls.enabled = !on && mode === "sail";
+  el.hint.textContent = on ? HINT_DRIVE : HINT_VIEW;
+  if (!on) {
+    sailControls.target.copy(shipRig.position).setY(2);
+  }
+}
+
+el.btnDrive.addEventListener("click", () => setDrive(!drive.on));
+
+// ---- 船尾浪花粒子 ----
+const WAKE_N = 170;
+const wakePos = new Float32Array(WAKE_N * 3);
+const wakeLife = new Float32Array(WAKE_N);
+const wakeSize = new Float32Array(WAKE_N);
+const wakeVel = new Float32Array(WAKE_N * 3);
+const wakeGeo = new THREE.BufferGeometry();
+wakeGeo.setAttribute("position", new THREE.BufferAttribute(wakePos, 3));
+wakeGeo.setAttribute("aLife", new THREE.BufferAttribute(wakeLife, 1));
+wakeGeo.setAttribute("aSize", new THREE.BufferAttribute(wakeSize, 1));
+const wakeMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  vertexShader: `
+    attribute float aLife;
+    attribute float aSize;
+    varying float vLife;
+    void main() {
+      vLife = aLife;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = aSize * (1.8 - aLife) * (240.0 / max(-mv.z, 1.0));
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    varying float vLife;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      float alpha = smoothstep(0.5, 0.12, d) * vLife * 0.55;
+      gl_FragColor = vec4(0.93, 0.97, 1.0, alpha);
+    }
+  `,
+});
+const wakePoints = new THREE.Points(wakeGeo, wakeMat);
+wakePoints.frustumCulled = false;
+sailScene.add(wakePoints);
+let wakeCursor = 0;
+let wakeAcc = 0;
+
+function spawnWake(x, y, z, vx, vz, size) {
+  const i = wakeCursor++ % WAKE_N;
+  wakePos[i * 3] = x;
+  wakePos[i * 3 + 1] = y;
+  wakePos[i * 3 + 2] = z;
+  wakeVel[i * 3] = vx;
+  wakeVel[i * 3 + 1] = 0;
+  wakeVel[i * 3 + 2] = vz;
+  wakeLife[i] = 1;
+  wakeSize[i] = size;
+}
+
+function clearWake() {
+  wakeLife.fill(0);
+  wakeGeo.attributes.aLife.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// GLB 模型自動載入:把 models/sunny.glb 或 models/merry.glb 放進資料夾,
+// 就會取代程式建模(模型請以 +Z 為船首方向)。
+// ---------------------------------------------------------------------------
+
+async function tryLoadGLB(name, group, targetLen) {
+  try {
+    const head = await fetch(`models/${name}.glb`, { method: "HEAD" });
+    if (!head.ok) return;
+    const { GLTFLoader } = await import("./vendor/GLTFLoader.module.js");
+    const gltf = await new GLTFLoader().loadAsync(`models/${name}.glb`);
+    const model = gltf.scene;
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const scale = targetLen / Math.max(size.x, size.z);
+    model.scale.setScalar(scale);
+    box.setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= box.min.y + targetLen * 0.06; // 船底略沉入水面
+    group.clear();
+    group.add(model);
+    console.info(`已載入自訂模型 models/${name}.glb`);
+  } catch (err) {
+    console.warn(`models/${name}.glb 載入失敗,沿用內建模型`, err);
+  }
+}
+tryLoadGLB("sunny", shipSunny, 11);
+tryLoadGLB("merry", shipMerry, 9);
+
+// ---------------------------------------------------------------------------
+// 依點選位置設定航行場景的氣候與擺設
+// ---------------------------------------------------------------------------
+
+function themeSail(lat, lon) {
+  const zone = zoneFor(lat);
+  ampScale = zone.amp;
+
+  skyUniforms.uTop.value.setHex(zone.skyTop);
+  skyUniforms.uBottom.value.setHex(zone.skyBottom);
+
+  waterUniforms.uAmp.value = zone.amp;
+  waterUniforms.uDeep.value.setHex(zone.deep);
+  waterUniforms.uShallow.value.setHex(zone.shallow);
+  waterUniforms.uSunColor.value.setHex(zone.sun);
+  waterUniforms.uFogColor.value.setHex(zone.fog);
+  waterUniforms.uFogRange.value.set(zone.fogNear, zone.fogFar);
+
+  const elev = THREE.MathUtils.degToRad(zone.sunElev);
+  const azim = THREE.MathUtils.degToRad(-48);
+  const sunDir = new THREE.Vector3(
+    Math.cos(elev) * Math.sin(azim),
+    Math.sin(elev),
+    Math.cos(elev) * Math.cos(azim),
+  );
+  waterUniforms.uSunDir.value.copy(sunDir);
+  sunLight.color.setHex(zone.sun);
+  sunLight.position.copy(sunDir).multiplyScalar(100);
+  sunSprite.position.copy(sunDir).multiplyScalar(390);
+  hemiLight.color.setHex(zone.skyBottom);
+  hemiLight.groundColor.setHex(zone.deep);
+
+  const rng = seededRandom(lat * 13.37 + lon * 7.77);
+  clouds.forEach((cloud, i) => {
+    cloud.sprite.visible = i < zone.clouds;
+    const a = rng() * Math.PI * 2;
+    const r = 130 + rng() * 200;
+    cloud.sprite.position.set(Math.cos(a) * r, 45 + rng() * 55, Math.sin(a) * r);
+    const s = 45 + rng() * 55;
+    cloud.sprite.scale.set(s, s * 0.5, 1);
+    cloud.speed = 0.25 + rng() * 0.5;
+  });
+
+  icebergs.forEach((berg) => {
+    berg.visible = zone.ice;
+    if (zone.ice) {
+      const a = rng() * Math.PI * 2;
+      const r = 55 + rng() * 190;
+      berg.position.set(Math.cos(a) * r, -0.6, Math.sin(a) * r);
+      berg.scale.set(2.5 + rng() * 5, 2 + rng() * 6, 2.5 + rng() * 5);
+      berg.rotation.set(rng() * 0.4, rng() * Math.PI * 2, rng() * 0.4);
+    }
+  });
+
+  el.ocean.textContent = oceanName(lat, lon);
+  el.blue.textContent = `${blueName(lat, lon)}・${zone.label}`;
+  const latStr = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"}`;
+  const lonStr = `${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
+  el.coords.textContent = `${latStr} , ${lonStr}`;
+}
+
+// ---------------------------------------------------------------------------
+// 模式切換
+// ---------------------------------------------------------------------------
+
+function enterSail(lat, lon) {
+  themeSail(lat, lon);
+  el.fader.classList.add("on");
+  setTimeout(() => {
+    mode = "sail";
+    globeControls.enabled = false;
+    drive.pos.set(0, 0, 0);
+    drive.heading = 0;
+    drive.speed = 0;
+    clearWake();
+    setDrive(false);
+    sailCamera.position.set(11, 5.5, 13);
+    sailControls.target.set(0, 2, 0);
+    el.location.classList.add("visible");
+    el.controls.classList.add("visible");
+    el.back.classList.add("visible");
+    el.fader.classList.remove("on");
+  }, 580);
+}
+
+function enterGlobe() {
+  el.fader.classList.add("on");
+  setTimeout(() => {
+    mode = "globe";
+    setDrive(false);
+    sailControls.enabled = false;
+    globeControls.enabled = true;
+    globeControls.autoRotate = true;
+    el.location.classList.remove("visible");
+    el.controls.classList.remove("visible");
+    el.back.classList.remove("visible");
+    el.hint.textContent = "拖曳旋轉地球,點選任何一片海洋,草帽一伙就會航向那裡。";
+    el.fader.classList.remove("on");
+  }, 580);
+}
+
+el.back.addEventListener("click", enterGlobe);
+
+// 點選地球:與拖曳旋轉區分(位移小於門檻才算點擊)
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = null;
+
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  downPos = [e.clientX, e.clientY];
+});
+
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (mode !== "globe" || !downPos || !globeMesh) return;
+  const moved = Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]);
+  downPos = null;
+  if (moved > 6) return;
+
+  pointer.set(
+    (e.clientX / window.innerWidth) * 2 - 1,
+    -(e.clientY / window.innerHeight) * 2 + 1,
+  );
+  raycaster.setFromCamera(pointer, globeCamera);
+  const hit = raycaster.intersectObject(globeMesh, false)[0];
+  if (!hit || !hit.uv) return;
+
+  const lon = hit.uv.x * 360 - 180;
+  const lat = hit.uv.y * 180 - 90;
+  if (isOcean(lat, lon)) {
+    enterSail(lat, lon);
+  } else {
+    showToast("這裡是陸地——請選擇海洋!");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 主迴圈
+// ---------------------------------------------------------------------------
+
+const tmpEuler = new THREE.Euler();
+const tmpQuat = new THREE.Quaternion();
+const camDesired = new THREE.Vector3();
+const camLook = new THREE.Vector3();
+let lastT = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  const dt = Math.min(Math.max(t - lastT, 0.001), 0.05);
+  lastT = t;
+
+  if (mode === "globe") {
+    globeControls.update();
+    renderer.render(globeScene, globeCamera);
+    return;
+  }
+
+  // --- 航行場景 ---
+  waterUniforms.uTime.value = t;
+
+  // 開船物理
+  if (drive.on) {
+    const throttle = drive.keys.has("up") ? 1 : drive.keys.has("down") ? -0.55 : 0;
+    drive.speed += (throttle * 8 - drive.speed * 0.45) * dt;
+    drive.speed = THREE.MathUtils.clamp(drive.speed, -5, 16);
+    const turn = (drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0);
+    const agility = THREE.MathUtils.clamp(Math.abs(drive.speed) / 6, 0.15, 1);
+    drive.heading += turn * dt * 1.05 * agility * (drive.speed >= 0 ? 1 : -1);
+  } else {
+    drive.speed *= Math.max(0, 1 - dt * 0.8);
+  }
+  const fx = Math.sin(drive.heading);
+  const fz = Math.cos(drive.heading);
+  drive.pos.x += fx * drive.speed * dt;
+  drive.pos.z += fz * drive.speed * dt;
+  const px = drive.pos.x;
+  const pz = drive.pos.z;
+
+  // 船身隨浪起伏(以船的世界位置與航向取樣波高)
+  const L = 3.4;
+  const W = 1.5;
+  const rx = fz; // 右舷方向 = 航向轉 90°
+  const rz = -fx;
+  const h0 = waveHeight(px, pz, t);
+  const pitch = Math.atan2(
+    waveHeight(px + fx * L, pz + fz * L, t) - waveHeight(px - fx * L, pz - fz * L, t), 2 * L,
+  );
+  const roll = Math.atan2(
+    waveHeight(px + rx * W, pz + rz * W, t) - waveHeight(px - rx * W, pz - rz * W, t), 2 * W,
+  );
+  shipRig.position.set(px, h0 * 0.85 + 0.15, pz);
+  tmpEuler.set(
+    pitch * 0.7 + drive.speed * 0.004,
+    drive.heading + Math.sin(t * 0.23) * 0.03,
+    -roll * 0.6 - (drive.on ? ((drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0)) * Math.min(Math.abs(drive.speed) / 16, 1) * 0.12 : 0),
+    "YXZ",
+  );
+  shipRig.quaternion.slerp(tmpQuat.setFromEuler(tmpEuler), 0.08);
+
+  // 世界跟著船走:海面、天空、太陽
+  waterMesh.position.set(px, 0, pz);
+  skyDome.position.set(px, 0, pz);
+  const sunDir = waterUniforms.uSunDir.value;
+  sunSprite.position.set(px + sunDir.x * 390, sunDir.y * 390, pz + sunDir.z * 390);
+  sunLight.position.set(px + sunDir.x * 100, sunDir.y * 100, pz + sunDir.z * 100);
+
+  // 鏡頭:開船時追尾,否則自由環繞
+  if (drive.on) {
+    const dist = 15 + Math.max(drive.speed, 0) * 0.35;
+    camDesired.set(px - fx * dist, 6.6 + h0 * 0.3, pz - fz * dist);
+    sailCamera.position.lerp(camDesired, 1 - Math.exp(-2.6 * dt));
+    camLook.set(px + fx * 5, 2.6, pz + fz * 5);
+    sailCamera.lookAt(camLook);
+    el.speed.textContent = `航速 ${(Math.abs(drive.speed) * 1.94).toFixed(1)} 節`;
+  } else {
+    sailControls.target.lerp(camLook.set(px, 2, pz), 0.12);
+    sailControls.update();
+  }
+
+  // 船尾浪花
+  if (drive.on && Math.abs(drive.speed) > 1.2) {
+    wakeAcc += dt * Math.abs(drive.speed) * 4.5;
+    while (wakeAcc > 1) {
+      wakeAcc -= 1;
+      const side = Math.random() * 2 - 1;
+      // 船尾亂流
+      spawnWake(
+        px - fx * 4.4 + rx * side * 1.1,
+        h0 * 0.85 + 0.1,
+        pz - fz * 4.4 + rz * side * 1.1,
+        rx * side * 1.4 - fx * drive.speed * 0.12,
+        rz * side * 1.4 - fz * drive.speed * 0.12,
+        5 + Math.random() * 5,
+      );
+      // 船首兩側的浪
+      if (drive.speed > 4) {
+        const bowSide = Math.random() > 0.5 ? 1 : -1;
+        spawnWake(
+          px + fx * 4.2 + rx * bowSide * 1.6,
+          h0 * 0.85 + 0.12,
+          pz + fz * 4.2 + rz * bowSide * 1.6,
+          rx * bowSide * 2.2 + fx * drive.speed * 0.25,
+          rz * bowSide * 2.2 + fz * drive.speed * 0.25,
+          3 + Math.random() * 3,
+        );
+      }
+    }
+  }
+  for (let i = 0; i < WAKE_N; i++) {
+    if (wakeLife[i] <= 0) continue;
+    wakeLife[i] = Math.max(0, wakeLife[i] - dt * 0.6);
+    wakePos[i * 3] += wakeVel[i * 3] * dt;
+    wakePos[i * 3 + 2] += wakeVel[i * 3 + 2] * dt;
+    wakePos[i * 3 + 1] = waveHeight(wakePos[i * 3], wakePos[i * 3 + 2], t) * 0.9 + 0.08;
+  }
+  wakeGeo.attributes.position.needsUpdate = true;
+  wakeGeo.attributes.aLife.needsUpdate = true;
+  wakeGeo.attributes.aSize.needsUpdate = true;
+
+  // 換船的彈出動畫
+  if (shipPopT < 1) {
+    shipPopT = Math.min(1, shipPopT + dt * 2.6);
+    const s = 0.6 + 0.4 * (1 - Math.pow(1 - shipPopT, 3));
+    const ship = activeShip === "sunny" ? shipSunny : shipMerry;
+    ship.scale.setScalar(s * (ship.userData.baseScale ?? 1));
+  }
+
+  // 旗幟飄動
+  for (const flag of flags) {
+    const pos = flag.geometry.attributes.position;
+    const base = flag.userData.base;
+    for (let i = 0; i < pos.count; i++) {
+      const x = base[i * 3];
+      pos.setZ(i, Math.sin(x * 5.5 + t * 6) * 0.05 * (x + 0.5));
+    }
+    pos.needsUpdate = true;
+  }
+
+  // 雲飄移(以船為中心回繞,船開多遠雲都跟得上)
+  for (const cloud of clouds) {
+    if (!cloud.sprite.visible) continue;
+    const cp = cloud.sprite.position;
+    cp.x += cloud.speed * dt * 4;
+    if (cp.x - px > 380) cp.x -= 760;
+    if (cp.x - px < -380) cp.x += 760;
+    if (cp.z - pz > 380) cp.z -= 760;
+    if (cp.z - pz < -380) cp.z += 760;
+  }
+
+  // 冰山回繞
+  for (const berg of icebergs) {
+    if (!berg.visible) continue;
+    const bp = berg.position;
+    if (bp.x - px > 400) bp.x -= 800;
+    if (bp.x - px < -400) bp.x += 800;
+    if (bp.z - pz > 400) bp.z -= 800;
+    if (bp.z - pz < -400) bp.z += 800;
+  }
+
+  renderer.render(sailScene, sailCamera);
+}
+
+// ---------------------------------------------------------------------------
+// 啟動
+// ---------------------------------------------------------------------------
+
+window.addEventListener("resize", () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h);
+  globeCamera.aspect = w / h;
+  globeCamera.updateProjectionMatrix();
+  sailCamera.aspect = w / h;
+  sailCamera.updateProjectionMatrix();
+});
+
+async function init() {
+  try {
+    const res = await fetch("./data/land-110m.json");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const geojson = await res.json();
+    buildGlobe(buildMapTexture(geojson));
+    el.loading.classList.add("off");
+    animate();
+  } catch (err) {
+    console.error(err);
+    el.loading.textContent =
+      "無法載入地圖資料——請用本機伺服器開啟(例如:python3 -m http.server)";
+  }
+}
+
+init();

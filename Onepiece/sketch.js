@@ -28,6 +28,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.28;
 app.appendChild(renderer.domElement);
 
 const clock = new THREE.Clock();
@@ -216,19 +218,19 @@ function blueName(lat, lon) {
 const ZONES = {
   tropical: {
     label: "熱帶海域",
-    skyTop: 0x1272d9, skyBottom: 0xbfe8ff,
-    deep: 0x0a5f86, shallow: 0x35c8b4,
-    sun: 0xfff3c4, sunElev: 62,
-    fog: 0xcfeeff, fogNear: 140, fogFar: 420,
-    amp: 0.8, clouds: 7, ice: false,
+    skyTop: 0x063a91, skyBottom: 0x67bfff,
+    deep: 0x061939, shallow: 0x0a2a44,
+    sun: 0xffb44f, sunElev: 18,
+    fog: 0x052a6b, fogNear: 140, fogFar: 420,
+    amp: 0.28, clouds: 0, ice: false,
   },
   temperate: {
     label: "溫帶海域",
-    skyTop: 0x1b5fb8, skyBottom: 0xa9d2f2,
-    deep: 0x0b4a74, shallow: 0x2f8fae,
-    sun: 0xffe9b0, sunElev: 40,
-    fog: 0xbdd9ee, fogNear: 120, fogFar: 400,
-    amp: 1.0, clouds: 10, ice: false,
+    skyTop: 0x082d72, skyBottom: 0x72b9ef,
+    deep: 0x061939, shallow: 0x0a2a44,
+    sun: 0xffa642, sunElev: 16,
+    fog: 0x052a6b, fogNear: 120, fogFar: 400,
+    amp: 0.34, clouds: 0, ice: false,
   },
   cold: {
     label: "寒帶海域",
@@ -236,7 +238,7 @@ const ZONES = {
     deep: 0x113a55, shallow: 0x3a7086,
     sun: 0xffd9a0, sunElev: 22,
     fog: 0xa9bcc9, fogNear: 90, fogFar: 340,
-    amp: 1.25, clouds: 13, ice: false,
+    amp: 0.42, clouds: 0, ice: false,
   },
   polar: {
     label: "極地海域",
@@ -244,7 +246,7 @@ const ZONES = {
     deep: 0x14364c, shallow: 0x5f93aa,
     sun: 0xffe1b8, sunElev: 12,
     fog: 0xdde8ec, fogNear: 70, fogFar: 300,
-    amp: 0.9, clouds: 6, ice: true,
+    amp: 0.3, clouds: 0, ice: true,
   },
 };
 
@@ -349,29 +351,43 @@ function buildGlobe(mapTexture) {
 
 const sailScene = new THREE.Scene();
 const sailCamera = new THREE.PerspectiveCamera(
-  55, window.innerWidth / window.innerHeight, 0.1, 900,
+  72, window.innerWidth / window.innerHeight, 0.1, 900,
 );
-sailCamera.position.set(11, 5.5, 13);
+sailCamera.position.set(12.5, 3.6, 15.5);
 
 const sailControls = new OrbitControls(sailCamera, renderer.domElement);
 sailControls.enableDamping = true;
 sailControls.dampingFactor = 0.06;
 sailControls.enablePan = false;
-sailControls.target.set(0, 2, 0);
+sailControls.target.set(0, 5.0, 0);
 sailControls.minDistance = 6;
 sailControls.maxDistance = 70;
-sailControls.maxPolarAngle = 1.48;
+sailControls.maxPolarAngle = 1.65;
 sailControls.enabled = false;
 
-const hemiLight = new THREE.HemisphereLight(0xbfd9ff, 0x1a3a4a, 0.9);
+const hemiLight = new THREE.HemisphereLight(0xbfd9ff, 0x1a3a4a, 1.25);
 sailScene.add(hemiLight);
-const sunLight = new THREE.DirectionalLight(0xffe9b0, 2.4);
+const sunLight = new THREE.DirectionalLight(0xffe9b0, 3.6);
 sailScene.add(sunLight);
 
-// --- 天空圓頂 ---
+// --- 天空圓頂：照片級火燒雲全景，並與海面共用以得到真正鏡射 ---
+const fireCloudTexture = new THREE.TextureLoader().load("./assets/fire-cloud-panorama.png");
+fireCloudTexture.colorSpace = THREE.SRGBColorSpace;
+fireCloudTexture.wrapS = THREE.RepeatWrapping;
+fireCloudTexture.wrapT = THREE.ClampToEdgeWrapping;
+fireCloudTexture.minFilter = THREE.LinearMipmapLinearFilter;
+fireCloudTexture.magFilter = THREE.LinearFilter;
+fireCloudTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+fireCloudTexture.mapping = THREE.EquirectangularReflectionMapping;
+sailScene.environment = fireCloudTexture;
+
 const skyUniforms = {
   uTop: { value: new THREE.Color(0x1b5fb8) },
   uBottom: { value: new THREE.Color(0xa9d2f2) },
+  uSunDir: { value: new THREE.Vector3(0.4, 0.3, 0.2).normalize() },
+  uTime: { value: 0 },
+  uRotation: { value: 0.25 },
+  uSkyMap: { value: fireCloudTexture },
 };
 const skyDome = new THREE.Mesh(
   new THREE.SphereGeometry(420, 32, 16),
@@ -389,10 +405,28 @@ const skyDome = new THREE.Mesh(
     fragmentShader: `
       uniform vec3 uTop;
       uniform vec3 uBottom;
+      uniform vec3 uSunDir;
+      uniform float uTime;
+      uniform float uRotation;
       varying vec3 vPos;
+
+      uniform sampler2D uSkyMap;
+      const float PI = 3.141592653589793;
+
+      vec2 skyUV(vec3 d) {
+        d = normalize(d);
+        return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5,
+                    asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5);
+      }
       void main() {
-        float h = clamp(normalize(vPos).y, 0.0, 1.0);
-        gl_FragColor = vec4(mix(uBottom, uTop, pow(h, 0.55)), 1.0);
+        vec3 d = normalize(vPos);
+        vec2 uv = skyUV(d);
+        uv.x = uv.x + uRotation;
+        vec3 col = texture2D(uSkyMap, uv).rgb;
+        // The reference is deliberately punchy rather than physically neutral.
+        col = pow(col, vec3(0.88));
+        col *= vec3(0.96, 1.0, 1.08);
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   }),
@@ -422,6 +456,7 @@ const sunSprite = new THREE.Sprite(
   }),
 );
 sunSprite.scale.set(90, 90, 1);
+sunSprite.visible = false;
 sailScene.add(sunSprite);
 
 // --- 雲 ---
@@ -430,12 +465,17 @@ function makeCloudTexture(rng) {
   c.width = 256;
   c.height = 128;
   const ctx = c.getContext("2d");
-  for (let i = 0; i < 14; i++) {
+  const under = ctx.createLinearGradient(0, 26, 0, 120);
+  under.addColorStop(0, "rgba(255,250,225,0.92)");
+  under.addColorStop(0.55, "rgba(255,153,55,0.86)");
+  under.addColorStop(1, "rgba(80,38,82,0)");
+  ctx.fillStyle = under;
+  for (let i = 0; i < 19; i++) {
     const x = 40 + rng() * 176;
     const y = 55 + rng() * 40;
     const r = 18 + rng() * 30;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, "rgba(255,255,255,0.85)");
+    g.addColorStop(0, i % 3 ? "rgba(255,246,220,0.92)" : "rgba(255,142,48,0.9)");
     g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 256, 128);
@@ -454,7 +494,8 @@ for (let i = 0; i < 14; i++) {
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: cloudTextures[i % cloudTextures.length],
-      transparent: true, opacity: 0.9, depthWrite: false,
+      transparent: true, opacity: 0.96, depthWrite: false,
+      blending: THREE.AdditiveBlending,
     }),
   );
   sprite.visible = false;
@@ -493,6 +534,34 @@ const waveVertexChunk = WAVES.map((w) => {
     dhz += c * ${f(w.dz)};`;
 }).join("\n");
 
+// Render the whole scene from a camera mirrored below y=0.  Unlike an
+// environment-map lookup, this captures the ship itself in the water.
+const reflectionTarget = new THREE.WebGLRenderTarget(1, 1, {
+  minFilter: THREE.LinearFilter,
+  magFilter: THREE.LinearFilter,
+  depthBuffer: true,
+});
+reflectionTarget.texture.colorSpace = THREE.NoColorSpace;
+reflectionTarget.texture.generateMipmaps = false;
+const reflectionCamera = new THREE.PerspectiveCamera();
+const reflectionMatrix = new THREE.Matrix4();
+const reflectionBias = new THREE.Matrix4().set(
+  0.5, 0, 0, 0.5,
+  0, 0.5, 0, 0.5,
+  0, 0, 0.5, 0.5,
+  0, 0, 0, 1,
+);
+const reflectionLook = new THREE.Vector3();
+
+function resizeReflectionTarget(w, h) {
+  const scale = Math.min(renderer.getPixelRatio(), 1.5);
+  reflectionTarget.setSize(
+    Math.min(2048, Math.ceil(w * scale)),
+    Math.min(1280, Math.ceil(h * scale)),
+  );
+}
+resizeReflectionTarget(window.innerWidth, window.innerHeight);
+
 const waterUniforms = {
   uTime: { value: 0 },
   uAmp: { value: 1 },
@@ -502,6 +571,10 @@ const waterUniforms = {
   uSunColor: { value: new THREE.Color(0xffe9b0) },
   uFogColor: { value: new THREE.Color(0xbdd9ee) },
   uFogRange: { value: new THREE.Vector2(120, 400) },
+  uRotation: { value: 0.25 },
+  uSkyMap: { value: fireCloudTexture },
+  uReflectionMap: { value: reflectionTarget.texture },
+  uReflectionMatrix: { value: reflectionMatrix },
 };
 
 const waterGeo = new THREE.PlaneGeometry(760, 760, 156, 156);
@@ -514,6 +587,8 @@ const waterMat = new THREE.ShaderMaterial({
     varying vec3 vWorld;
     varying vec3 vN;
     varying float vCrest;
+    varying vec4 vReflectionCoord;
+    uniform mat4 uReflectionMatrix;
     void main() {
       // 先轉到世界座標再算波形,海面平移跟隨船隻時波浪仍固定於世界
       vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -527,6 +602,7 @@ const waterMat = new THREE.ShaderMaterial({
       vCrest = h / ${AMP_SUM.toFixed(6)};
       vN = normalize(vec3(-dhx * uAmp, 1.0, -dhz * uAmp));
       vWorld = p;
+      vReflectionCoord = uReflectionMatrix * vec4(vWorld, 1.0);
       gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
     }
   `,
@@ -538,12 +614,23 @@ const waterMat = new THREE.ShaderMaterial({
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
     uniform vec2 uFogRange;
+    uniform sampler2D uSkyMap;
+    uniform sampler2D uReflectionMap;
+    uniform float uRotation;
     varying vec3 vWorld;
     varying vec3 vN;
     varying float vCrest;
+    varying vec4 vReflectionCoord;
+    const float PI = 3.141592653589793;
+
+    vec2 skyUV(vec3 d) {
+      d = normalize(d);
+      return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5,
+                  asin(clamp(abs(d.y), 0.0, 1.0)) / PI + 0.5);
+    }
     void main() {
       vec3 n = normalize(vN);
-      n.xz += 0.05 * vec2(
+      n.xz += 0.018 * vec2(
         sin(vWorld.x * 1.7 + vWorld.z * 0.6 + uTime * 1.4),
         cos(vWorld.z * 1.9 - vWorld.x * 0.4 + uTime * 1.1)
       );
@@ -551,12 +638,41 @@ const waterMat = new THREE.ShaderMaterial({
       vec3 v = normalize(cameraPosition - vWorld);
       float fres = pow(1.0 - max(dot(v, n), 0.0), 3.0);
       float lift = clamp(vCrest * 0.5 + 0.5, 0.0, 1.0);
-      vec3 col = mix(uDeep, uShallow, lift * 0.5 + fres * 0.5);
+      vec3 col = mix(uDeep, uShallow, lift * 0.34 + fres * 0.62);
+      vec3 reflected = reflect(-v, n);
+      vec2 reflectionUV = skyUV(reflected);
+      reflectionUV.x = reflectionUV.x + uRotation;
+      // Fine lateral wobble turns the exact sky reflection into the long streaks in the reel.
+      reflectionUV.x += sin(vWorld.x * 2.9 + vWorld.z * 0.24 + uTime * 1.7) * 0.0018;
+      float streak = mix(0.002, 0.016, 1.0 - clamp(abs(reflected.y), 0.0, 1.0));
+      vec3 skyReflection = texture2D(uSkyMap, reflectionUV).rgb * 0.34;
+      skyReflection += texture2D(uSkyMap, reflectionUV + vec2(0.0, streak)).rgb * 0.18;
+      skyReflection += texture2D(uSkyMap, reflectionUV - vec2(0.0, streak)).rgb * 0.18;
+      skyReflection += texture2D(uSkyMap, reflectionUV + vec2(0.0, streak * 2.2)).rgb * 0.15;
+      skyReflection += texture2D(uSkyMap, reflectionUV - vec2(0.0, streak * 2.2)).rgb * 0.15;
+      skyReflection *= vec3(0.95, 0.98, 1.0);
+
+      vec2 planarUV = vReflectionCoord.xy / max(vReflectionCoord.w, 0.0001);
+      planarUV += vec2(n.x, -n.z) * 0.006;
+      vec2 vanishingPoint = vec2(0.5, 0.47);
+      vec2 blurDir = normalize(planarUV - vanishingPoint + vec2(0.0001));
+      float blurAmount = 0.003 + length(planarUV - vanishingPoint) * 0.022;
+      vec3 planarReflection = texture2D(uReflectionMap, planarUV).rgb * 0.34;
+      planarReflection += texture2D(uReflectionMap, planarUV + blurDir * blurAmount).rgb * 0.18;
+      planarReflection += texture2D(uReflectionMap, planarUV - blurDir * blurAmount).rgb * 0.18;
+      planarReflection += texture2D(uReflectionMap, planarUV + blurDir * blurAmount * 2.2).rgb * 0.15;
+      planarReflection += texture2D(uReflectionMap, planarUV - blurDir * blurAmount * 2.2).rgb * 0.15;
+      planarReflection *= vec3(0.95, 0.98, 1.0);
+      vec3 fullReflection = mix(skyReflection, planarReflection, 0.82);
+      col = mix(col, fullReflection, 0.8 + fres * 0.15);
+      float horizon = pow(1.0 - abs(reflected.y), 7.0);
+      float warmMirror = pow(max(dot(normalize(reflected), normalize(uSunDir)), 0.0), 5.0);
+      col += uSunColor * (horizon * 0.035 + warmMirror * 0.12);
       vec3 r = reflect(-normalize(uSunDir), n);
-      col += uSunColor * pow(max(dot(r, v), 0.0), 90.0) * 1.1;
+      col += uSunColor * pow(max(dot(r, v), 0.0), 70.0) * 0.42;
       float foam = smoothstep(0.72, 1.0, vCrest);
       col = mix(col, vec3(0.94, 0.98, 1.0), foam * 0.45);
-      float fogF = smoothstep(uFogRange.x, uFogRange.y, distance(cameraPosition, vWorld));
+      float fogF = smoothstep(uFogRange.x, uFogRange.y, distance(cameraPosition, vWorld)) * 0.22;
       col = mix(col, uFogColor, fogF);
       gl_FragColor = vec4(col, 1.0);
     }
@@ -564,6 +680,142 @@ const waterMat = new THREE.ShaderMaterial({
 });
 const waterMesh = new THREE.Mesh(waterGeo, waterMat);
 sailScene.add(waterMesh);
+
+// Low dark silhouettes frame the bright center exactly like the reference reel.
+const horizonIslands = new THREE.Group();
+const islandMaterial = new THREE.MeshStandardMaterial({
+  color: 0x061e24,
+  roughness: 0.96,
+  metalness: 0,
+});
+function addHorizonIsland(azimuthDeg, distance, sx, sy, sz, seed) {
+  const azimuth = THREE.MathUtils.degToRad(azimuthDeg);
+  const island = new THREE.Group();
+  island.position.set(
+    Math.sin(azimuth) * distance,
+    -0.55,
+    Math.cos(azimuth) * distance,
+  );
+  island.rotation.y = azimuth;
+  const base = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 8), islandMaterial);
+  base.position.y = sy * 0.08;
+  base.scale.set(sx * 0.92, sy * 0.22, sz * 0.86);
+  island.add(base);
+  const peaks = 7;
+  for (let i = 0; i < peaks; i++) {
+    const q = i / (peaks - 1);
+    const centerWeight = Math.sin(q * Math.PI);
+    const height = sy * (0.22 + centerWeight * (0.52 + 0.2 * Math.sin(i * 2.7 + seed)));
+    const width = sx * (0.12 + 0.035 * Math.sin(i * 4.1 + seed));
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 12), islandMaterial);
+    peak.position.set((q - 0.5) * sx * 1.55, height * 0.5, 0);
+    peak.scale.set(width, height, sz * (0.52 + 0.12 * Math.cos(i + seed)));
+    peak.rotation.y = i * 0.37 + seed;
+    island.add(peak);
+  }
+  horizonIslands.add(island);
+}
+addHorizonIsland(-112, 185, 50, 9, 18, 1);
+addHorizonIsland(-105, 202, 28, 6, 14, 2);
+addHorizonIsland(-171, 205, 26, 5.5, 12, 3);
+sailScene.add(horizonIslands);
+
+// Cinematic composite: preserve the central ship while pulling the background
+// toward the measured vanishing point from the reference (50%, 53%).
+const sailTarget = new THREE.WebGLRenderTarget(1, 1, {
+  minFilter: THREE.LinearFilter,
+  magFilter: THREE.LinearFilter,
+  depthBuffer: true,
+});
+sailTarget.texture.colorSpace = THREE.NoColorSpace;
+sailTarget.texture.generateMipmaps = false;
+
+const postUniforms = {
+  uScene: { value: sailTarget.texture },
+  uResolution: { value: new THREE.Vector2(1, 1) },
+  uStrength: { value: 0.02 },
+  uBloom: { value: 0.16 },
+};
+const postScene = new THREE.Scene();
+const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postMaterial = new THREE.ShaderMaterial({
+  uniforms: postUniforms,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: true,
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D uScene;
+    uniform vec2 uResolution;
+    uniform float uStrength;
+    uniform float uBloom;
+    varying vec2 vUv;
+
+    vec3 sceneSample(vec2 uv) {
+      return texture2D(uScene, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+    }
+    vec3 brightPart(vec3 c) {
+      float l = max(max(c.r, c.g), c.b);
+      return c * smoothstep(0.86, 0.99, l);
+    }
+    void main() {
+      vec2 vanishingPoint = vec2(0.5, 0.47);
+      vec2 delta = vUv - vanishingPoint;
+      float aspect = uResolution.x / max(uResolution.y, 1.0);
+      float radius = length(delta * vec2(aspect, 1.0));
+      float edgeMask = smoothstep(0.22, 0.92, radius);
+
+      // An ellipse masks both the ship and its reflection from the zoom blur.
+      float shipEllipse = length((vUv - vec2(0.5, 0.505)) / vec2(0.155, 0.41));
+      float shipProtection = 1.0 - smoothstep(0.88, 1.18, shipEllipse);
+      float blur = uStrength * edgeMask * (1.0 - shipProtection);
+
+      vec3 col = sceneSample(vUv) * 0.26;
+      for (int i = 1; i <= 8; i++) {
+        float stepAmount = float(i) / 8.0;
+        col += sceneSample(vUv - delta * blur * stepAmount) * 0.0925;
+      }
+
+      vec2 px = 1.0 / max(uResolution, vec2(1.0));
+      vec3 bloom = vec3(0.0);
+      bloom += brightPart(sceneSample(vUv + vec2(3.0, 0.0) * px));
+      bloom += brightPart(sceneSample(vUv - vec2(3.0, 0.0) * px));
+      bloom += brightPart(sceneSample(vUv + vec2(0.0, 3.0) * px));
+      bloom += brightPart(sceneSample(vUv - vec2(0.0, 3.0) * px));
+      bloom += brightPart(sceneSample(vUv + vec2(11.0, 7.0) * px));
+      bloom += brightPart(sceneSample(vUv - vec2(11.0, 7.0) * px));
+      bloom += brightPart(sceneSample(vUv + vec2(11.0, -7.0) * px));
+      bloom += brightPart(sceneSample(vUv - vec2(11.0, -7.0) * px));
+      col += bloom * (uBloom / 8.0);
+
+      col = pow(max(col, 0.0), vec3(1.08));
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, 1.36);
+      col = (col - 0.5) * 1.12 + 0.5;
+      float vignette = smoothstep(0.48, 1.02, radius);
+      col *= 1.0 - vignette * 0.16;
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      #include <tonemapping_fragment>
+      #include <encodings_fragment>
+    }
+  `,
+});
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMaterial));
+
+function resizeSailTarget(w, h) {
+  const scale = Math.min(renderer.getPixelRatio(), 1.5);
+  const rw = Math.min(2048, Math.ceil(w * scale));
+  const rh = Math.min(1280, Math.ceil(h * scale));
+  sailTarget.setSize(rw, rh);
+  postUniforms.uResolution.value.set(rw, rh);
+}
+resizeSailTarget(window.innerWidth, window.innerHeight);
 
 // --- 冰山(極地限定)---
 const icebergs = [];
@@ -1024,7 +1276,7 @@ function setDrive(on) {
   sailControls.enabled = !on && mode === "sail";
   el.hint.textContent = on ? HINT_DRIVE : HINT_VIEW;
   if (!on) {
-    sailControls.target.copy(shipRig.position).setY(2);
+    sailControls.target.copy(shipRig.position).setY(5.0);
   }
 }
 
@@ -1154,13 +1406,14 @@ function themeSail(lat, lon) {
   waterUniforms.uFogRange.value.set(zone.fogNear, zone.fogFar);
 
   const elev = THREE.MathUtils.degToRad(zone.sunElev);
-  const azim = THREE.MathUtils.degToRad(-48);
+  const azim = THREE.MathUtils.degToRad(-151);
   const sunDir = new THREE.Vector3(
     Math.cos(elev) * Math.sin(azim),
     Math.sin(elev),
     Math.cos(elev) * Math.cos(azim),
   );
   waterUniforms.uSunDir.value.copy(sunDir);
+  skyUniforms.uSunDir.value.copy(sunDir);
   sunLight.color.setHex(zone.sun);
   sunLight.position.copy(sunDir).multiplyScalar(100);
   sunSprite.position.copy(sunDir).multiplyScalar(390);
@@ -1211,8 +1464,8 @@ function enterSail(lat, lon) {
     drive.speed = 0;
     clearWake();
     setDrive(false);
-    sailCamera.position.set(11, 5.5, 13);
-    sailControls.target.set(0, 2, 0);
+    sailCamera.position.set(12.5, 3.6, 15.5);
+    sailControls.target.set(0, 5.0, 0);
     el.location.classList.add("visible");
     el.controls.classList.add("visible");
     el.back.classList.add("visible");
@@ -1280,6 +1533,37 @@ const camDesired = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 let lastT = 0;
 
+function renderWaterReflection() {
+  sailCamera.getWorldDirection(reflectionLook);
+  reflectionLook.add(sailCamera.position);
+  reflectionLook.y *= -1;
+
+  reflectionCamera.position.copy(sailCamera.position);
+  reflectionCamera.position.y *= -1;
+  reflectionCamera.up.set(0, 1, 0).applyQuaternion(sailCamera.quaternion);
+  reflectionCamera.up.y *= -1;
+  reflectionCamera.projectionMatrix.copy(sailCamera.projectionMatrix);
+  reflectionCamera.projectionMatrixInverse.copy(sailCamera.projectionMatrixInverse);
+  reflectionCamera.lookAt(reflectionLook);
+  reflectionCamera.updateMatrixWorld();
+
+  reflectionMatrix.copy(reflectionBias)
+    .multiply(reflectionCamera.projectionMatrix)
+    .multiply(reflectionCamera.matrixWorldInverse);
+
+  const previousTarget = renderer.getRenderTarget();
+  const waterWasVisible = waterMesh.visible;
+  const wakeWasVisible = wakePoints.visible;
+  waterMesh.visible = false;
+  wakePoints.visible = false;
+  renderer.setRenderTarget(reflectionTarget);
+  renderer.clear();
+  renderer.render(sailScene, reflectionCamera);
+  renderer.setRenderTarget(previousTarget);
+  waterMesh.visible = waterWasVisible;
+  wakePoints.visible = wakeWasVisible;
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const t = clock.getElapsedTime();
@@ -1294,6 +1578,7 @@ function animate() {
 
   // --- 航行場景 ---
   waterUniforms.uTime.value = t;
+  skyUniforms.uTime.value = t;
 
   // 開船物理
   if (drive.on) {
@@ -1344,13 +1629,13 @@ function animate() {
   // 鏡頭:開船時追尾,否則自由環繞
   if (drive.on) {
     const dist = 15 + Math.max(drive.speed, 0) * 0.35;
-    camDesired.set(px - fx * dist, 6.6 + h0 * 0.3, pz - fz * dist);
+    camDesired.set(px - fx * dist, 3.6 + h0 * 0.3, pz - fz * dist);
     sailCamera.position.lerp(camDesired, 1 - Math.exp(-2.6 * dt));
-    camLook.set(px + fx * 5, 2.6, pz + fz * 5);
+    camLook.set(px + fx * 5, 5.0, pz + fz * 5);
     sailCamera.lookAt(camLook);
     el.speed.textContent = `航速 ${(Math.abs(drive.speed) * 1.94).toFixed(1)} 節`;
   } else {
-    sailControls.target.lerp(camLook.set(px, 2, pz), 0.12);
+    sailControls.target.lerp(camLook.set(px, 5.0, pz), 0.12);
     sailControls.update();
   }
 
@@ -1434,7 +1719,20 @@ function animate() {
     if (bp.z - pz < -400) bp.z += 800;
   }
 
+  const savedToneMapping = renderer.toneMapping;
+  const savedExposure = renderer.toneMappingExposure;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderWaterReflection();
+  postUniforms.uStrength.value = 0.018
+    + THREE.MathUtils.clamp(Math.abs(drive.speed) / 16, 0, 1) * 0.012;
+  renderer.setRenderTarget(sailTarget);
+  renderer.clear();
   renderer.render(sailScene, sailCamera);
+  renderer.setRenderTarget(null);
+  renderer.toneMapping = savedToneMapping;
+  renderer.toneMappingExposure = 0.7;
+  renderer.render(postScene, postCamera);
+  renderer.toneMappingExposure = savedExposure;
 }
 
 // ---------------------------------------------------------------------------
@@ -1445,6 +1743,8 @@ window.addEventListener("resize", () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.setSize(w, h);
+  resizeReflectionTarget(w, h);
+  resizeSailTarget(w, h);
   globeCamera.aspect = w / h;
   globeCamera.updateProjectionMatrix();
   sailCamera.aspect = w / h;

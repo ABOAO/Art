@@ -127,6 +127,8 @@ class Fluid {
   }
 
   step(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    dt = Math.min(dt, 0.05);
     this.confine(dt);
 
     this.u0.set(this.u);
@@ -135,13 +137,13 @@ class Fluid {
     this.advect(2, this.v, this.v0, this.u0, this.v0, dt);
     this.project(this.u, this.v, this.p, this.div);
 
-    const vd = this.velDecay;
+    const vd = Math.pow(this.velDecay, dt * 60);
     for (let i = 0; i < this.size; i++) {
       this.u[i] *= vd;
       this.v[i] *= vd;
     }
 
-    const dd = this.dyeDecay;
+    const dd = Math.pow(this.dyeDecay, dt * 60);
     for (let ch = 0; ch < 3; ch++) {
       this.dye0[ch].set(this.dye[ch]);
       this.advect(0, this.dye[ch], this.dye0[ch], this.u, this.v, dt);

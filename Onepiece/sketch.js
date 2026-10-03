@@ -25,14 +25,16 @@ const el = {
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+window.ArtRuntime.bindRenderer(renderer);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.28;
 app.appendChild(renderer.domElement);
 
-const clock = new THREE.Clock();
+const tick = window.ArtRuntime.createClock();
+let transitionToken = 0;
+let transitioning = false;
 let mode = "globe"; // 'globe' | 'sail'
 
 // ---------------------------------------------------------------------------
@@ -664,7 +666,8 @@ const waterMat = new THREE.ShaderMaterial({
       planarReflection += texture2D(uReflectionMap, planarUV - blurDir * blurAmount * 2.2).rgb * 0.15;
       planarReflection *= vec3(0.95, 0.98, 1.0);
       vec3 fullReflection = mix(skyReflection, planarReflection, 0.82);
-      col = mix(col, fullReflection, 0.8 + fres * 0.15);
+      // Water reflects more at grazing angles, and reveals its depth when viewed from above.
+      col = mix(col, fullReflection, 0.12 + fres * 0.83);
       float horizon = pow(1.0 - abs(reflected.y), 7.0);
       float warmMirror = pow(max(dot(normalize(reflected), normalize(uSunDir)), 0.0), 5.0);
       col += uSunColor * (horizon * 0.035 + warmMirror * 0.12);
@@ -1258,7 +1261,8 @@ const KEYMAP = {
 
 window.addEventListener("keydown", (e) => {
   const k = KEYMAP[e.code];
-  if (k && mode === "sail" && drive.on) {
+  if (e.target?.closest("input,textarea,select,[contenteditable=true]")) return;
+  if (k && mode === "sail" && drive.on && !window.ArtRuntime.paused()) {
     drive.keys.add(k);
     e.preventDefault();
   }
@@ -1268,8 +1272,14 @@ window.addEventListener("keyup", (e) => {
   if (k) drive.keys.delete(k);
 });
 
+window.addEventListener("blur", () => drive.keys.clear());
+document.addEventListener("art:input-reset", () => drive.keys.clear());
+
 function setDrive(on) {
+  if (on && mode !== "sail") return;
   drive.on = on;
+  document.body.dataset.driving = String(on);
+  el.btnDrive.setAttribute("aria-pressed", String(on));
   drive.keys.clear();
   el.btnDrive.classList.toggle("active", on);
   el.speed.classList.toggle("visible", on);
@@ -1454,10 +1464,12 @@ function themeSail(lat, lon) {
 // ---------------------------------------------------------------------------
 
 function enterSail(lat, lon) {
+  const token = ++transitionToken; transitioning = true;
   themeSail(lat, lon);
   el.fader.classList.add("on");
   setTimeout(() => {
-    mode = "sail";
+    if (token !== transitionToken) return;
+    transitioning = false; mode = "sail"; document.body.dataset.mode = "sail";
     globeControls.enabled = false;
     drive.pos.set(0, 0, 0);
     drive.heading = 0;
@@ -1474,9 +1486,11 @@ function enterSail(lat, lon) {
 }
 
 function enterGlobe() {
+  const token = ++transitionToken; transitioning = true; drive.keys.clear();
   el.fader.classList.add("on");
   setTimeout(() => {
-    mode = "globe";
+    if (token !== transitionToken) return;
+    transitioning = false; mode = "globe"; document.body.dataset.mode = "globe";
     setDrive(false);
     sailControls.enabled = false;
     globeControls.enabled = true;
@@ -1497,13 +1511,16 @@ const pointer = new THREE.Vector2();
 let downPos = null;
 
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  downPos = [e.clientX, e.clientY];
+  if (downPos) { downPos = null; return; }
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  downPos = [e.clientX, e.clientY, e.pointerId];
 });
 
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (mode !== "globe" || !downPos || !globeMesh) return;
-  const moved = Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]);
+  const start = downPos;
   downPos = null;
+  if (mode !== "globe" || transitioning || !start || !globeMesh || start[2] !== e.pointerId || window.ArtRuntime.paused()) return;
+  const moved = Math.hypot(e.clientX - start[0], e.clientY - start[1]);
   if (moved > 6) return;
 
   pointer.set(
@@ -1523,6 +1540,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   }
 });
 
+renderer.domElement.addEventListener("pointercancel", () => { downPos = null; });
+document.addEventListener("art:input-reset", () => { downPos = null; });
+
 // ---------------------------------------------------------------------------
 // 主迴圈
 // ---------------------------------------------------------------------------
@@ -1531,7 +1551,6 @@ const tmpEuler = new THREE.Euler();
 const tmpQuat = new THREE.Quaternion();
 const camDesired = new THREE.Vector3();
 const camLook = new THREE.Vector3();
-let lastT = 0;
 
 function renderWaterReflection() {
   sailCamera.getWorldDirection(reflectionLook);
@@ -1566,11 +1585,11 @@ function renderWaterReflection() {
 
 function animate() {
   requestAnimationFrame(animate);
-  const t = clock.getElapsedTime();
-  const dt = Math.min(Math.max(t - lastT, 0.001), 0.05);
-  lastT = t;
+  const { dt, time: t, active } = tick();
+  if (!active) return;
 
   if (mode === "globe") {
+    globeControls.autoRotateSpeed = 0.55 * dt * 60;
     globeControls.update();
     renderer.render(globeScene, globeCamera);
     return;
@@ -1582,14 +1601,15 @@ function animate() {
 
   // 開船物理
   if (drive.on) {
-    const throttle = drive.keys.has("up") ? 1 : drive.keys.has("down") ? -0.55 : 0;
-    drive.speed += (throttle * 8 - drive.speed * 0.45) * dt;
+    const throttle = (drive.keys.has("up") ? 1 : 0) - (drive.keys.has("down") ? 0.55 : 0);
+    const targetSpeed = throttle * 8 / 0.45;
+    drive.speed += (targetSpeed - drive.speed) * (1 - Math.exp(-0.45 * dt));
     drive.speed = THREE.MathUtils.clamp(drive.speed, -5, 16);
     const turn = (drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0);
-    const agility = THREE.MathUtils.clamp(Math.abs(drive.speed) / 6, 0.15, 1);
+    const agility = THREE.MathUtils.clamp(Math.abs(drive.speed) / 6, 0, 1);
     drive.heading += turn * dt * 1.05 * agility * (drive.speed >= 0 ? 1 : -1);
   } else {
-    drive.speed *= Math.max(0, 1 - dt * 0.8);
+    drive.speed *= Math.exp(-dt * 0.8);
   }
   const fx = Math.sin(drive.heading);
   const fz = Math.cos(drive.heading);
@@ -1617,7 +1637,7 @@ function animate() {
     -roll * 0.6 - (drive.on ? ((drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0)) * Math.min(Math.abs(drive.speed) / 16, 1) * 0.12 : 0),
     "YXZ",
   );
-  shipRig.quaternion.slerp(tmpQuat.setFromEuler(tmpEuler), 0.08);
+  shipRig.quaternion.slerp(tmpQuat.setFromEuler(tmpEuler), 1 - Math.exp(-5 * dt));
 
   // 世界跟著船走:海面、天空、太陽
   waterMesh.position.set(px, 0, pz);
@@ -1635,7 +1655,7 @@ function animate() {
     sailCamera.lookAt(camLook);
     el.speed.textContent = `航速 ${(Math.abs(drive.speed) * 1.94).toFixed(1)} 節`;
   } else {
-    sailControls.target.lerp(camLook.set(px, 5.0, pz), 0.12);
+    sailControls.target.lerp(camLook.set(px, 5.0, pz), 1 - Math.exp(-7.7 * dt));
     sailControls.update();
   }
 
@@ -1742,6 +1762,7 @@ function animate() {
 window.addEventListener("resize", () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  renderer.setPixelRatio(window.ArtRuntime.pixelRatio());
   renderer.setSize(w, h);
   resizeReflectionTarget(w, h);
   resizeSailTarget(w, h);
@@ -1767,3 +1788,16 @@ async function init() {
 }
 
 init();
+
+// Multi-touch helm: each held pointer controls its own direction.
+for (const button of document.querySelectorAll("[data-helm]")) {
+  const key = button.dataset.helm;
+  const release = () => { drive.keys.delete(key); button.classList.remove("held"); };
+  button.addEventListener("pointerdown", event => {
+    if (!drive.on || window.ArtRuntime.paused()) return;
+    event.preventDefault(); button.setPointerCapture(event.pointerId); drive.keys.add(key); button.classList.add("held");
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(event, release);
+  document.addEventListener("art:input-reset", release);
+}
+window.__sail = { state: () => ({ mode, driving: drive.on, speed: drive.speed, position: drive.pos.toArray(), heading: drive.heading, keys: [...drive.keys], ship: activeShip, transitioning }), enter: enterSail, back: enterGlobe };

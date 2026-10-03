@@ -74,7 +74,16 @@
     }
     return {
       ensure,
-      toggle() { muted = !muted; if (muted && windGain) windGain.gain.value = 0; return muted; },
+      toggle() {
+        muted = !muted;
+        if (master) master.gain.setTargetAtTime(muted ? 0 : 0.4, ac.currentTime, 0.015);
+        if (muted && windGain) windGain.gain.value = 0;
+        return muted;
+      },
+      pause(paused) {
+        if (!ac) return;
+        (paused ? ac.suspend() : ac.resume()).catch(() => {});
+      },
       coin(streak) { tone(760 * Math.pow(2, Math.min(streak || 0, 9) / 12), 0.09, { type: "triangle", vol: 0.14, slide: 240 }); },
       trick(n) { tone(440, 0.1, { type: "square", vol: 0.09 }); tone(660 * (1 + 0.12 * Math.min(n || 1, 4)), 0.16, { type: "square", vol: 0.11, delay: 0.07 }); },
       air() { tone(520, 0.14, { type: "sine", vol: 0.09, slide: 200 }); },
@@ -88,6 +97,7 @@
       wind(v) { if (!ac || muted || !windGain) return; windGain.gain.value = v * 0.25; windFilt.frequency.value = 300 + v * 900; },
     };
   })();
+  document.addEventListener("art:pause", event => SFX.pause(event.detail.paused));
 
   // ---- vehicles ----
   // Every vehicle reuses the same two-wheel + frame + rider skeleton so the
@@ -132,7 +142,7 @@
                bars: { spd: 3, climb: 2, agi: 4, wt: 1 } },
       layout: {
         rear: [0, 0], front: [76, 0], bb: [34, 2], seat: [34, -48], bar: [72, -80],
-        pelvis: [36, -58], chest: [38, -98], head: [40, -126], hand: [70, -74], foot: [33, 4],
+        pelvis: [36, -58], chest: [38, -98], head: [40, -126], hand: [70, -74], foot: [33, -18],
       },
     },
     {
@@ -156,7 +166,7 @@
                bars: { spd: 4, climb: 1, agi: 5, wt: 2 } },
       layout: {
         rear: [0, 0], front: [64, 0], bb: [32, 0], seat: [32, -36], bar: [58, -2],
-        pelvis: [28, -38], chest: [34, -68], head: [40, -92], hand: [54, -64], foot: [36, 2],
+        pelvis: [28, -38], chest: [34, -68], head: [40, -92], hand: [54, -64], foot: [36, -19],
       },
     },
   ];
@@ -200,8 +210,12 @@
   let stains = [];    // permanent splats on ground
   let health = 100;
   let dead = false, deadAt = 0, deadReason = "";
-  let started = 0, distMax = 0;
+  let distMax = 0;
   let wheelAngle = 0;
+  let crankAngle = 0;
+  let jumpQueued = false;
+  let elapsedMs = 0;
+  let runId = 0;
   let pedalPow = 0;
   let leanInput = 0;
   let camShake = 0;
@@ -236,17 +250,20 @@
   window.addEventListener("keydown", (e) => {
     const typing = e.target && /input|textarea|select/i.test(e.target.tagName);
     const key = e.key.toLowerCase();
-    if (typing) return;
+    if (typing || e.target?.isContentEditable || window.ArtRuntime.paused()) return;
+    if (e.target?.closest("button,a") && ["Enter", " "].includes(e.key)) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+    if (state !== "playing" && !["m", "r", "escape", "enter"].includes(key)) return;
     keys[key] = true;
+    if (key === " " && !e.repeat && state === "playing") jumpQueued = true;
     // record a genuine ↑ tap for the power climb (e.repeat = held key, not a tap)
     if ((key === "arrowup" || key === "w") && !e.repeat && state === "playing") registerUpTap();
     if (key === "z" && !e.repeat && state === "playing") eject();
     if (key === "m" && !e.repeat) {
-      const m = SFX.toggle();
+      const m = window.SED.toggleSound();
       addPopup(camX, camY - 40, m ? "🔇 MUTED" : "🔊 SOUND ON", "#cdd6e4", 15);
     }
-    if (key === "r" && state !== "menu" && window.__currentData) {
+    if (key === "r" && !e.repeat && state !== "menu" && window.__currentData) {
       e.preventDefault();
       restart();
     }
@@ -261,6 +278,9 @@
     }
   });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+  function clearInput() { for (const key in keys) delete keys[key]; jumpQueued = false; upTaps = []; }
+  window.addEventListener("blur", clearInput);
+  document.addEventListener("art:input-reset", clearInput);
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -445,8 +465,11 @@
     const L = vehicle.layout;
     const st = vehicle.stats;
     const wr = vehicle.wheelR;
-    world = new World({ gravity: BASE_GRAVITY * st.weight, air: 0.994, iterations: 7, terrainY: terrainYAt, onImpact });
-    const P = (key, o) => world.add(new Point(x0 + L[key][0], y0 + L[key][1], o));
+    world = new World({ gravity: BASE_GRAVITY, air: 0.994, iterations: 7, terrainY: terrainYAt, onImpact });
+    const P = (key, o) => world.add(new Point(x0 + L[key][0], y0 + L[key][1], {
+      mass: ['rear', 'front', 'bb', 'seat', 'bar'].includes(key) ? st.weight * 1.5 : key === 'chest' || key === 'pelvis' ? 2 : 0.7,
+      ...o
+    }));
 
     const rear = P("rear", { r: wr, kind: "wheel", friction: 0.985, rollingFriction: st.roll, bounce: st.bounce });
     const front = P("front", { r: wr, kind: "wheel", friction: 0.985, rollingFriction: st.roll, bounce: st.bounce });
@@ -726,7 +749,8 @@
   }
 
   function kill(reason) {
-    if (dead) return;
+    if (dead || state !== "playing") return;
+    const id = runId; clearInput();
     dead = true; deadReason = reason; deadAt = performance.now(); state = "dead";
     ragdoll(); // rider comes apart
     camShake = Math.min(26, camShake + 16);
@@ -734,11 +758,11 @@
     SFX.death();
     document.getElementById("hud").classList.add("hidden");
     setTouch(false);
-    setTimeout(() => { if (state === "dead") showOverlay(reason); }, 900);
+    setTimeout(() => { if (runId === id && state === "dead") showOverlay(reason); }, 900);
   }
 
   // ---- input / control ----
-  function perfNow() { return performance.now(); }
+  function perfNow() { return elapsedMs; }
   function registerUpTap() {
     upTaps.push(perfNow());
     if (upTaps.length > 16) upTaps.shift();
@@ -774,11 +798,15 @@
 
     // pedal: push wheels forward when grounded
     pedalPow += ((accel ? 1 : 0) - pedalPow) * 0.18;
-    if (accel && grounded) {
-      const f = 0.94 * pedalPow * vehicle.stats.pedal;
-      parts.rear.addVel(tx * f, ty * f);
-      parts.front.addVel(tx * f * 0.64, ty * f * 0.64);
+    const forwardSpeed = (parts.rear.vx + parts.front.vx) * tx * 0.5 + (parts.rear.vy + parts.front.vy) * ty * 0.5;
+    const topSpeed = { bike: 12, bmx: 10, scooter: 10, moto: 27, skate: 14 }[vehicle.id];
+    if (accel && grounded && !brake) {
+      const f = 2.8 * pedalPow * vehicle.stats.pedal * Math.max(0, 1 - Math.pow(Math.max(0, forwardSpeed) / topSpeed, 2));
+      // A driven tire needs contact with the road to deliver traction.
+      if (parts.rear.grounded) parts.rear.addVel(tx * f, ty * f);
+      if (parts.front.grounded && vehicle.style !== "moto") parts.front.addVel(tx * f * 0.5, ty * f * 0.5);
     }
+    if (accel && !brake) crankAngle += 0.09 * pedalPow + Math.min(Math.abs(forwardSpeed) * 0.025, 0.28);
     // 強力上坡 / power climb: rapid ↑ taps build a charge that delivers extra
     // tangential force, biased uphill so steep grades become climbable.
     const nowT = perfNow();
@@ -789,23 +817,24 @@
       : 0;
     if (target > climbPower) climbPower += (target - climbPower) * CLIMB_RISE;
     else climbPower = Math.max(0, climbPower - CLIMB_DECAY);
-    if (climbPower > 0.04 && grounded) {
+    if (climbPower > 0.04 && grounded && !brake) {
       const upBias = clamp(-ty, 0, 1);          // ty < 0 ⇒ the surface climbs ahead
       const f = CLIMB_FORCE * climbPower * (0.55 + upBias) * vehicle.stats.climb;
       parts.rear.addVel(tx * f, ty * f);
       parts.front.addVel(tx * f * 0.7, ty * f * 0.7);
     }
-    if (brake) {
+    if (brake && grounded) {
       const rearRoll = parts.rear.vx * tx + parts.rear.vy * ty;
       const frontRoll = parts.front.vx * tx + parts.front.vy * ty;
-      parts.rear.addVel(-tx * rearRoll * 0.16, -ty * rearRoll * 0.16);
-      parts.front.addVel(-tx * frontRoll * 0.14, -ty * frontRoll * 0.14);
+      if (parts.rear.grounded) parts.rear.addVel(-tx * rearRoll * 0.26, -ty * rearRoll * 0.26);
+      if (parts.front.grounded) parts.front.addVel(-tx * frontRoll * 0.26, -ty * frontRoll * 0.26);
       // holding ↓ past a stop reverses, Happy Wheels style
-      if (grounded) parts.rear.addVel(-tx * 0.5, -ty * 0.5);
+      if (parts.rear.grounded && Math.abs(forwardSpeed) < 2) parts.rear.addVel(-tx * 0.65, -ty * 0.65);
     }
     // Space — bunny hop off the terrain normal (each vehicle jumps differently)
     jumpCd--;
-    if (keys[" "] && jumpCd <= 0 && grounded) {
+    const wantsJump = jumpQueued; jumpQueued = false;
+    if (wantsJump && jumpCd <= 0 && grounded) {
       jumpCd = 30;
       const [jnx, jny] = world.normalAt(midX);
       const J = 5.6 * (vehicle.stats.jump || 1);
@@ -838,17 +867,17 @@
   }
 
   // ---- loop ----
-  let last = 0;
-  function loop(now) {
-    requestAnimationFrame(loop);
-    const dt = Math.min(33, now - (last || now)); last = now;
-
+  const tick = window.ArtRuntime.createClock();
+  let accumulator = 0;
+  function simulateStep() {
+    elapsedMs += 1000 / 60;
     frameNo++;
     if (state === "playing") {
       control();
       world.step();
       syncGibs();
-      detectCrash();
+      if (state === "playing") detectCrash();
+      if (state !== "playing") return;
       trackTricks();
       collectCoins();
       updateBlood();
@@ -857,8 +886,15 @@
       const vA = ejected ? parts.chest : parts.rear;
       const vB = ejected ? parts.head : parts.front;
       const vx = (vA.vx + vB.vx) * 0.5;
-      wheelAngle += vx / 21;
-      speedKmh = Math.abs(vx) * 3.6 * 1.6;
+      for (const point of [parts.rear, parts.front]) {
+        const [tx, ty] = terrainTangentAt(point.x);
+        if (point.grounded) point.spin = (point.vx * tx + point.vy * ty) / point.r;
+        else point.spin = (point.spin || 0) * 0.999;
+        point.angle = (point.angle || 0) + point.spin;
+      }
+      wheelAngle = parts.rear.angle || 0;
+      speedKmh = Math.hypot((vA.vx + vB.vx) * 0.5, (vA.vy + vB.vy) * 0.5) * 60 / 45 * 3.6;
+      if (speedKmh < 1 && parts.rear.grounded && parts.front.grounded) speedKmh = 0;
       if ((parts.rear.grounded || parts.front.grounded) && Math.abs(vx) > 7 && frameNo % 3 === 0) {
         spawnDust(parts.rear.x - vx * 0.4, parts.rear.y + parts.rear.r * 0.7, 1, 2);
       }
@@ -877,11 +913,18 @@
       SFX.wind(0);
     }
 
-    render();
-    updateHud();
+  }
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const timing = tick(now);
+    if (!timing.active) { accumulator = 0; SFX.wind(0); return; }
+    accumulator += timing.dt;
+    while (accumulator >= 1 / 60) { simulateStep(); accumulator -= 1 / 60; }
+    render(timing.dt); updateHud();
   }
 
   function checkProgress() {
+    if (state !== "playing" || dead) return;
     const x = ejected ? parts.chest.x : parts.rear.x; // ejected body carries progress
     if (x > distMax) score += (x - distMax) * 0.06; // steady points for forward progress
     distMax = Math.max(distMax, x);
@@ -896,7 +939,8 @@
       spawnConfetti((parts.rear.x + parts.front.x) / 2, parts.head.y - 40);
       document.getElementById("hud").classList.add("hidden");
       setTouch(false);
-      setTimeout(() => { if (state === "finished") showOverlay("ride complete"); }, 900);
+      clearInput(); const id = runId;
+      setTimeout(() => { if (runId === id && state === "finished") showOverlay("ride complete"); }, 900);
     }
     if (health <= 0 && !dead) kill("失血過多 — MARGIN CALL");
   }
@@ -925,7 +969,7 @@
   }
 
   // ---- render ----
-  function render() {
+  function render(dt = 1 / 60) {
     const w = innerWidth, h = innerHeight;
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, w, h);
@@ -940,8 +984,8 @@
     const lead = state === "playing" ? clamp(vx * 14, 70, 260) : 0;
     let tcx = bikeX + lead;
     let tcy = bikeY * 0.72 + terrainYAt(bikeX + lead) * 0.28 - 54;
-    camX += (tcx - camX) * 0.12;
-    camY += (tcy - camY) * 0.08;
+    camX += (tcx - camX) * (1 - Math.exp(-7.7 * dt));
+    camY += (tcy - camY) * (1 - Math.exp(-5 * dt));
     let shx = 0, shy = 0;
     if (camShake > 0.2) {
       shx = (Math.random() - 0.5) * camShake;
@@ -958,6 +1002,7 @@
     drawTerrain();
     drawStains();
     drawCoins();
+    drawContactShadow();
     drawBike();
     drawRider();
     drawClimbFx();
@@ -1093,7 +1138,7 @@
 
     // tinted band just under the line, colored by local direction
     ctx.lineJoin = "miter"; ctx.lineCap = "square"; ctx.miterLimit = 8;
-    for (let i = 0; i < terrain.length - 1; i++) {
+    for (let i = Math.max(0, Math.floor((camX - innerWidth) / STEP)); i < Math.min(terrain.length - 1, Math.ceil((camX + innerWidth) / STEP)); i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
       const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
@@ -1108,7 +1153,7 @@
       ctx.fill();
     }
     // glow + price line itself (the rideable surface)
-    for (let i = 0; i < terrain.length - 1; i++) {
+    for (let i = Math.max(0, Math.floor((camX - innerWidth) / STEP)); i < Math.min(terrain.length - 1, Math.ceil((camX + innerWidth) / STEP)); i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
       const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
@@ -1134,6 +1179,7 @@
   }
   function drawTrendMarkers() {
     for (let i = 1; i < chart.length; i++) {
+      if (Math.abs(chart[i].x - camX) > innerWidth) continue;
       const p = chart[i], prev = chart[i - 1];
       const chg = (p.price - prev.price) / (prev.price || p.price || 1);
       const mag = Math.abs(chg);
@@ -1182,6 +1228,16 @@
     }
   }
 
+  function drawContactShadow() {
+    const x = (parts.rear.x + parts.front.x) * 0.5;
+    const y = terrainYAt(x); const gap = Math.max(0, y - (parts.rear.y + parts.front.y) * 0.5 - vehicle.wheelR);
+    ctx.save(); ctx.translate(x, y + 5); ctx.rotate(Math.atan(terrainSlopeAt(x)));
+    ctx.scale(1, 0.12); const radius = 64 + gap * 0.1;
+    const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    shadow.addColorStop(0, `rgba(0,0,0,${0.42 * Math.exp(-gap / 100)})`); shadow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = shadow; ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+
   function drawBike() {
     const col = vehicle.colors;
     ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -1200,7 +1256,7 @@
     ctx.beginPath();
     ctx.moveTo(rear.x, rear.y); ctx.lineTo(bb.x, bb.y);
     ctx.lineTo(seat.x, seat.y); ctx.lineTo(rear.x, rear.y);
-    ctx.lineTo(front.x, front.y); ctx.lineTo(bb.x, bb.y);
+    ctx.moveTo(bb.x, bb.y); ctx.lineTo(front.x, front.y);
     ctx.moveTo(seat.x, seat.y); ctx.lineTo(bar.x, bar.y); ctx.lineTo(front.x, front.y);
     ctx.stroke();
     saddle(seat, bar, col);
@@ -1211,7 +1267,7 @@
   // spinning crank arms + pedals — the rider's feet track these
   function drawCrank(col) {
     const { bb } = parts;
-    const a = wheelAngle * 0.55, cr = riderDims.crank;
+    const a = crankAngle, cr = riderDims.crank;
     ctx.strokeStyle = col.dark; ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(bb.x - Math.cos(a) * cr, bb.y - Math.sin(a) * cr);
@@ -1232,7 +1288,7 @@
     ctx.beginPath();
     ctx.moveTo(rear.x, rear.y); ctx.lineTo(bb.x, bb.y);
     ctx.lineTo(seat.x, seat.y); ctx.lineTo(rear.x, rear.y);
-    ctx.lineTo(front.x, front.y); ctx.lineTo(bb.x, bb.y);
+    ctx.moveTo(bb.x, bb.y); ctx.lineTo(front.x, front.y);
     ctx.moveTo(seat.x, seat.y); ctx.lineTo(bar.x, bar.y); ctx.lineTo(front.x, front.y);
     ctx.stroke();
     // stubby seat post + small saddle
@@ -1351,17 +1407,22 @@
   function unit(x, y) { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; }
 
   function spokeWheel(p, col, n) {
-    ctx.strokeStyle = col.frame; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke();
-    ctx.strokeStyle = col.dark; ctx.lineWidth = 1.4;
-    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
-    for (let i = 0; i < n; i++) {
-      ctx.rotate((Math.PI * 2) / n);
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.r - 2, 0); ctx.stroke();
+    // Rubber tire, machined rim, alternating spoke lacing, and axle.
+    ctx.strokeStyle = "#10161b"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 1, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#65717c"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 1, Math.PI * 1.06, Math.PI * 1.83); ctx.stroke();
+    ctx.strokeStyle = "#b1bbc4"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r - 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle || 0);
+    ctx.strokeStyle = "#9aa7b580"; ctx.lineWidth = 0.7;
+    for (let i = 0; i < n * 2; i++) {
+      const angle = i * Math.PI / n; const offset = (i % 2 ? 1 : -1) * 2;
+      ctx.beginPath(); ctx.moveTo(offset, 0); ctx.lineTo(Math.cos(angle) * (p.r - 4), Math.sin(angle) * (p.r - 4)); ctx.stroke();
     }
-    ctx.restore();
-    ctx.fillStyle = col.frame;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, 7); ctx.fill();
+    ctx.restore(); ctx.fillStyle = col.dark;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#d6e0e8"; ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2); ctx.fill();
   }
 
   function solidWheel(p, col) {
@@ -1369,7 +1430,7 @@
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
     ctx.strokeStyle = col.frame; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke();
-    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle || 0);
     ctx.strokeStyle = col.accent; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.moveTo(-p.r + 2, 0); ctx.lineTo(p.r - 2, 0); ctx.stroke();
     ctx.restore();
@@ -1383,7 +1444,7 @@
     // rim + a few thick spokes
     ctx.strokeStyle = col.frame; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.5, 0, 7); ctx.stroke();
-    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(wheelAngle);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle || 0);
     ctx.lineWidth = 3;
     for (let i = 0; i < 3; i++) {
       ctx.rotate((Math.PI * 2) / 3);
@@ -1452,13 +1513,14 @@
 
   function drawHeadAt(hx, hy, tilt, expr) {
     const R = vehicle.rider;
-    const r = parts.head.r + 2; // cartoon oversized head
+    const r = parts.head.r;
     ctx.save();
     ctx.translate(hx, hy); ctx.rotate(tilt);
     const full = R.hat === "full";
     if (!full) {
-      ctx.fillStyle = R.skin;
-      ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+      const skin = ctx.createLinearGradient(-r, -r, r, r);
+      skin.addColorStop(0, R.skin); skin.addColorStop(1, dk(R.skin, 0.7)); ctx.fillStyle = skin;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.88, r, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = dk(R.skin, 0.86);
       ctx.beginPath(); ctx.arc(-r * 0.2, r * 0.08, r * 0.2, 0, 7); ctx.fill(); // ear
     }
@@ -1499,7 +1561,7 @@
     } else {
       const wide = expr === "scream" || expr === "pain" ? 1.3 : 1;
       ctx.fillStyle = "#fff";
-      ctx.beginPath(); ctx.ellipse(ex, ey, r * 0.3 * wide, r * 0.34 * wide, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(ex, ey, r * 0.19 * wide, r * 0.21 * wide, 0, 0, 7); ctx.fill();
       ctx.fillStyle = "#1c2230";
       ctx.beginPath(); ctx.arc(ex + r * 0.09, ey + (expr === "worry" ? r * 0.07 : 0), r * 0.13, 0, 7); ctx.fill();
       if (!full) {
@@ -1551,7 +1613,7 @@
     // limb targets: pedal cranks / deck stance / footpegs, physics points when ragdolled
     let f1, f2, h1, h2;
     if (!rag && vehicle.pedals) {
-      const a = wheelAngle * 0.55, cr = riderDims.crank;
+      const a = crankAngle, cr = riderDims.crank;
       f1 = [bb.x + Math.cos(a) * cr, bb.y + Math.sin(a) * cr];
       f2 = [bb.x - Math.cos(a) * cr, bb.y - Math.sin(a) * cr];
     } else if (!rag) {
@@ -1584,7 +1646,9 @@
       ctx.strokeStyle = skinN; ctx.lineWidth = 6;
       ctx.beginPath(); ctx.moveTo(chest.x, chest.y); ctx.lineTo(head.x, head.y); ctx.stroke();
     }
-    ctx.strokeStyle = R.shirt; ctx.lineWidth = 13;
+    const fabric = ctx.createLinearGradient(pelvis.x - 6, pelvis.y, pelvis.x + 6, pelvis.y);
+    fabric.addColorStop(0, dk(R.shirt, 0.65)); fabric.addColorStop(0.65, R.shirt); fabric.addColorStop(1, dk(R.shirt, 0.88));
+    ctx.strokeStyle = fabric; ctx.lineWidth = 13;
     ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y); ctx.lineTo(chest.x, chest.y); ctx.stroke();
     ctx.strokeStyle = pantsN; ctx.lineWidth = 12; // hip / belt
     ctx.beginPath(); ctx.moveTo(pelvis.x, pelvis.y);
@@ -1717,7 +1781,7 @@
   // ---- HUD ----
   function updateHud() {
     if (!data) return;
-    const price = state === "playing" ? priceAt(parts.rear.x) : (data ? data.prices[data.prices.length - 1] : 0);
+    const price = priceAt(ejected ? parts.chest.x : parts.rear.x);
     const first = data.prices[0];
     const chg = ((price - first) / first) * 100;
     document.getElementById("hud-price").textContent = data.currency + fmt(price);
@@ -1786,17 +1850,19 @@
   }
 
   function start(dataset, vehicleId) {
+    if (!dataset || !Array.isArray(dataset.prices) || dataset.prices.length < 2 || dataset.prices.some(p => !Number.isFinite(p) || p <= 0)) throw new Error("賽道價格資料無效");
+    runId++; clearInput(); elapsedMs = 0; accumulator = 0; pedalPow = 0; speedKmh = 0; crankAngle = 0;
     if (vehicleId && VEHICLE_BY_ID[vehicleId]) vehicle = VEHICLE_BY_ID[vehicleId];
     buildTerrain(dataset);
     document.getElementById("hud-sym").textContent = data.sym;
     document.getElementById("hud-name").textContent = data.name;
     const src = document.getElementById("hud-source");
     if (src) {
-      src.textContent = data.source === "live" ? "LIVE" : "SIM";
+      src.textContent = data.source === "live" ? "歷史" : "模擬";
       src.style.color = data.source === "live" ? C.up : C.amber;
     }
     const x0 = 44;
-    const y0 = terrainYAt(x0) - 60;
+    const y0 = terrainYAt(x0) - vehicle.wheelR - 1;
     blood = []; stains = []; health = 100; dead = false; distMax = x0;
     camX = x0; camY = y0; camShake = 0; wheelAngle = 0; leanInput = 0; invFrames = 0;
     upTaps = []; climbPower = 0;
@@ -1808,10 +1874,9 @@
     damageFlash = 0; slowmo = 0; boostPlayed = false;
     buildBike(x0, y0);
     state = "playing";
-    started = performance.now();
     SFX.ensure(); // user gesture just happened — safe to unlock audio
     document.getElementById("menu").classList.remove("show");
-    setTimeout(() => document.getElementById("menu").classList.add("hidden"), 350);
+    document.getElementById("menu").classList.add("hidden");
     document.getElementById("result").classList.remove("show", "hidden");
     document.getElementById("result").classList.add("hidden");
     document.getElementById("hud").classList.remove("hidden");
@@ -1819,14 +1884,12 @@
   }
 
   function restart() {
-    document.getElementById("result").classList.remove("show");
-    setTimeout(() => {
-      document.getElementById("result").classList.add("hidden");
-      start(window.__currentData, window.__currentVehicle);
-    }, 250);
+    if (!window.__currentData) return;
+    start(window.__currentData, window.__currentVehicle);
   }
+
   function toMenu() {
-    state = "menu";
+    runId++; clearInput(); state = "menu";
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("result").classList.add("hidden");
     setTouch(false);
@@ -1847,6 +1910,8 @@
       const off = (e) => { e.preventDefault(); keys[k] = false; };
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        if (state !== "playing" || window.ArtRuntime.paused()) return;
+        if (k === " ") jumpQueued = true;
         try { b.setPointerCapture(e.pointerId); } catch (err) {}
         keys[k] = true;
         if (k === "arrowup" && state === "playing") registerUpTap();
@@ -1854,6 +1919,7 @@
       });
       b.addEventListener("pointerup", off);
       b.addEventListener("pointercancel", off);
+      b.addEventListener("lostpointercapture", off);
       b.addEventListener("contextmenu", (e) => e.preventDefault());
     });
   })();
@@ -1864,36 +1930,26 @@
     startWith(dataset, vehicleId) { window.__currentData = dataset; window.__currentVehicle = vehicleId; start(dataset, vehicleId); },
     restart,
     toMenu,
+    notify(message) { addPopup(parts.head.x, parts.head.y - 60, message, C.amber, 15); },
+    toggleSound() {
+      const muted = SFX.toggle(); const button = document.getElementById("sound-btn");
+      button.textContent = muted ? "音效 關" : "音效 開"; button.setAttribute("aria-pressed", String(!muted)); return muted;
+    },
     // offline frame pump (rAF is throttled in hidden/preview iframes).
     // mode: falsy = coast · true|"pedal" = hold ↑ · "mash" = rapid-tap ↑ (power climb)
     _pump(n, mode) {
       const pedal = mode === true || mode === "pedal" || mode === "mash";
-      const mash = mode === "mash";
       for (let i = 0; i < (n || 1); i++) {
-        if (state === "playing") {
-          if (pedal) keys["arrowup"] = true;
-          if (mash && i % 2 === 0) registerUpTap();
-          control();
-          world.step();
-          detectCrash();
-          trackTricks();
-          collectCoins();
-          updateBlood();
-          updateParticles();
-          checkProgress();
-          const vx = (parts.rear.vx + parts.front.vx) * 0.5;
-          wheelAngle += vx / 21;
-          speedKmh = Math.abs(vx) * 3.6 * 1.6;
-        } else if (state === "dead") {
-          world.step(); updateBlood();
-        }
+        if (pedal) keys.arrowup = true;
+        if (mode === "mash" && i % 8 === 0) registerUpTap();
+        simulateStep();
       }
-      keys["arrowup"] = false;
-      render(); updateHud();
+      keys.arrowup = false; render(); updateHud();
     },
     _dbg() {
       return {
-        state,
+        state, speed: speedKmh, score, crankAngle, elapsedMs, jumpCd, grounded: parts.rear.grounded || parts.front.grounded,
+        velocity: [parts.rear.vx, parts.rear.vy],
         rear: [Math.round(parts.rear.x), Math.round(parts.rear.y)],
         head: [Math.round(parts.head.x), Math.round(parts.head.y)],
         cam: [Math.round(camX), Math.round(camY)],

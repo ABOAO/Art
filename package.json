@@ -1,0 +1,10 @@
+{
+  "name": "art-collection",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "python3 -m http.server 8765 --bind 127.0.0.1",
+    "test": "node --test tests/*.test.cjs",
+    "check": "node tools/check.mjs"
+  }
+}

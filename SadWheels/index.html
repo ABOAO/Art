@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script src="../shared/art-runtime.js"></script>
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SED WHEELS</title>
+<title>SAD WHEELS · 股票賽道</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -83,7 +85,7 @@
 
   .ticker-tools { display: flex; gap: 8px; align-items: center; }
   .ticker-search {
-    flex: 1; min-width: 0; height: 40px;
+    flex: 1; min-width: 0; height: 40px; min-height: 40px;
     font-family: var(--mono); font-size: 14px; color: var(--text);
     background: rgba(120,140,170,0.07); border: 1px solid var(--line);
     border-radius: 8px; padding: 0 12px; outline: none;
@@ -196,6 +198,10 @@
     #hud .nm { display: none; }
     .ticker-tools { align-items: stretch; flex-direction: column; }
   }
+  .hud-controls { gap:4px!important;flex-direction:row!important;align-items:center; }
+  .hud-controls button { background:#ffffff08;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:10px var(--mono);cursor:pointer;min-height:32px; }
+  @media(max-width:700px) { #hud {flex-wrap:wrap;gap:1px;} #hud .cell {padding:8px 10px;flex:1;} #hud .val {font-size:14px;} #hud .health-wrap {min-width:80px;} #hud .lab {font-size:8px;} #hud .ticker {flex:1 0 25%;} }
+  @media(max-width:560px) { .panel-head {padding:20px;} .panel-body {padding:18px;gap:18px;} .logo {font-size:44px;} .vehicles {grid-template-columns:repeat(2,1fr);} #touch {padding:0 8px 100px;} .tside {gap:5px;} .tbtn {width:42px;height:44px;font-size:18px;} .tbtn.big {width:56px;height:56px;font-size:24px;} .health-wrap {flex-basis:20%!important;} .keys {font-size:10px;} }
 </style>
 </head>
 <body>
@@ -219,20 +225,21 @@
       <span class="lab">Body integrity</span>
       <div class="health-track"><div id="health-bar"></div></div>
     </div>
+    <div class="cell hud-controls"><button id="sound-btn" type="button" aria-label="切換音效" aria-pressed="true">音效 開</button><button id="exit-btn" type="button">選單</button></div>
   </div>
 
   <!-- MENU -->
   <div id="menu" class="scrim">
     <div class="panel">
       <div class="panel-head">
-        <div class="logo"><span class="red">SED</span> <span class="grn">WHEELS</span></div>
+        <div class="logo"><span class="red">SAD</span> <span class="grn">WHEELS</span></div>
         <div class="tag">騎著腳踏車衝下股票走勢線。漲勢是上坡，崩盤是死亡斜坡。吃金幣、甩後空翻刷分 — 撐到收盤，別爆倉。</div>
       </div>
       <div class="panel-body">
         <div class="field">
           <span class="flab">市場 Market</span>
           <div class="seg" id="market-seg">
-            <button data-mk="TW" class="on">台股 TWSE</button>
+            <button data-mk="TW" class="on" aria-pressed="true">台股 TWSE</button>
             <button data-mk="US">美股 US</button>
           </div>
         </div>
@@ -255,6 +262,12 @@
         <div class="field">
           <span class="flab">載具 Vehicle</span>
           <div class="vehicles" id="vehicle-grid"></div>
+        </div>
+        <div class="field">
+          <span class="flab">資料來源</span>
+          <div class="seg" id="source-seg"><button class="on" data-source="sim" aria-pressed="true">模擬賽道</button><button data-source="history" aria-pressed="false">嘗試歷史行情</button></div>
+          <p class="keys">模擬賽道可立即遊玩；歷史行情無法取得時會標明並使用模擬資料。</p>
+          <p id="data-notice" class="keys" role="status" aria-live="polite"></p>
         </div>
         <div class="row">
           <div class="keys">
@@ -304,7 +317,8 @@
   <script src="game.js"></script>
   <script>
   (function () {
-    const S = { market: "TW", tf: "M", sym: "2330", vehicle: "bike" };
+    const S = { market: "TW", tf: "M", sym: "2330", vehicle: "bike", source: "sim" };
+    const notice = document.getElementById("data-notice");
     const grid = document.getElementById("ticker-grid");
     const search = document.getElementById("ticker-search");
     const count = document.getElementById("ticker-count");
@@ -326,6 +340,7 @@
           `<div class="vtop"><span class="vdot"></span><div><div class="vname">${v.name}</div><div class="vtag">${v.tag}</div></div></div>` +
           `<div class="vbars">${bars}</div>` +
           `<div class="vdesc">${v.desc}</div>`;
+        c.setAttribute("aria-pressed", String(v.id === S.vehicle));
         c.onclick = () => { S.vehicle = v.id; renderVehicles(); };
         vehGrid.appendChild(c);
       });
@@ -335,12 +350,18 @@
       const query = search.value;
       const all = window.STOCKS.MARKETS[S.market].tickers;
       const list = window.STOCKS.search(S.market, query, 48);
-      if (!query && !all.find((t) => t.sym === S.sym)) S.sym = all[0].sym;
+      // Keep an explicitly chosen custom symbol selected when the search clears.
+      if (!query.trim() && !list.some(t => t.sym === S.sym)) {
+        const selected = all.find(t => t.sym === S.sym) || window.STOCKS.search(S.market, S.sym, 1)[0];
+        if (selected) list.unshift(selected);
+      }
       grid.innerHTML = "";
       list.forEach((t) => {
         const b = document.createElement("button");
         b.className = "tk" + (t.sym === S.sym ? " on" : "") + (t.custom ? " custom" : "");
-        b.innerHTML = `<div class="ts">${t.sym}</div><div class="tn">${t.name}</div>`;
+        const symbol = document.createElement("div"); symbol.className = "ts"; symbol.textContent = t.sym;
+        const name = document.createElement("div"); name.className = "tn"; name.textContent = t.name;
+        b.append(symbol, name); b.setAttribute("aria-pressed", String(t.sym === S.sym));
         b.onclick = () => {
           S.sym = t.sym;
           search.value = "";
@@ -348,7 +369,8 @@
         };
         grid.appendChild(b);
       });
-      count.textContent = query.trim() ? `${list.length} 檔` : `${all.length}+ 檔`;
+      count.textContent = query.trim() ? `${list.length} 檔 · 已選 ${S.sym}` : `${all.length} 檔 · 已選 ${S.sym}`;
+      if (!list.length) { const empty = document.createElement("p"); empty.textContent = "找不到標的，請重新輸入代號或名稱。"; grid.append(empty); }
     }
     search.oninput = renderTickers;
     search.onkeydown = (e) => {
@@ -358,7 +380,9 @@
       b.onclick = () => {
         document.querySelectorAll("#market-seg button").forEach((x) => x.classList.remove("on"));
         b.classList.add("on");
+        b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
         S.market = b.dataset.mk;
+        S.sym = S.market === "TW" ? "2330" : "AAPL";
         search.value = "";
         renderTickers();
       };
@@ -366,31 +390,56 @@
     document.querySelectorAll("#tf-seg button").forEach((b) => {
       b.onclick = () => {
         document.querySelectorAll("#tf-seg button").forEach((x) => x.classList.remove("on"));
-        b.classList.add("on"); S.tf = b.dataset.tf;
+        b.classList.add("on");
+        b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); S.tf = b.dataset.tf;
       };
     });
 
+    document.querySelectorAll("#source-seg button").forEach(button => {
+      button.onclick = () => {
+        S.source = button.dataset.source;
+        document.querySelectorAll("#source-seg button").forEach(item => {
+          item.classList.toggle("on", item === button); item.setAttribute("aria-pressed", String(item === button));
+        });
+      };
+    });
     async function launch() {
+      if (startBtn.disabled) return;
       const typed = search.value.trim();
-      if (typed) S.sym = window.STOCKS.normalizeSymbol(S.market, typed);
+      if (typed) {
+        const normalized = window.STOCKS.normalizeSymbol(S.market, typed);
+        const matches = window.STOCKS.search(S.market, typed, 48);
+        if (window.STOCKS.isValidSymbol(S.market, normalized)) S.sym = normalized;
+        else if (matches.length) S.sym = matches[0].sym;
+        else { notice.textContent = "請選擇搜尋結果，或輸入有效的股票代號。"; return; }
+      }
+      notice.textContent = "";
+      const config = { ...S };
+      const controls = [...document.querySelectorAll("#menu button, #menu input")];
+      controls.forEach(control => { control.disabled = true; });
       startBtn.disabled = true;
       const oldText = startBtn.textContent;
       startBtn.textContent = "載入 ▸";
       try {
-        const ds = await window.STOCKS.load(S.market, S.sym, S.tf);
+        const ds = config.source === "sim" ? window.STOCKS.generate(config.market, config.sym, config.tf) : await window.STOCKS.load(config.market, config.sym, config.tf);
         S.sym = ds.sym;
         document.getElementById("hud-sym").textContent = ds.sym;
         document.getElementById("hud-name").textContent = ds.name;
         const src = document.getElementById("hud-source");
-        src.textContent = ds.source === "live" ? "LIVE" : "SIM";
+        src.textContent = ds.source === "live" ? "歷史" : "模擬";
         src.style.color = ds.source === "live" ? "var(--up)" : "var(--amber)";
-        window.SED.startWith(ds, S.vehicle);
+        window.SED.startWith(ds, config.vehicle);
+        if (config.source === "history" && ds.source === "sim") window.SED.notify("行情無法取得 · 使用模擬賽道");
+      } catch (error) {
+        notice.textContent = error.message || "載入失敗，請再試一次。";
       } finally {
-        startBtn.disabled = false;
+        controls.forEach(control => { control.disabled = false; });
         startBtn.textContent = oldText;
       }
     }
     startBtn.onclick = launch;
+    document.getElementById("exit-btn").onclick = () => window.SED.toMenu();
+    document.getElementById("sound-btn").onclick = () => window.SED.toggleSound();
     document.getElementById("retry-btn").onclick = () => window.SED.restart();
     document.getElementById("menu-btn").onclick = () => window.SED.toMenu();
 

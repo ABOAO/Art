@@ -1315,7 +1315,7 @@ export function buildRealBuildingMesh(THREE, buildings) {
       map: loadFacadeTexture(THREE, `${fv.file}_Color.jpg`),
       emissive: 0xffffff,
       emissiveMap: loadFacadeTexture(THREE, `${fv.file}_Emission.jpg`),
-      emissiveIntensity: fv.emissive,
+      emissiveIntensity: fv.emissive * 0.55,
       roughness: 0.78,
       metalness: 0.1,
     }));
@@ -2065,7 +2065,7 @@ function makeTowerTextWall(THREE, modules) {
   const sample = document.createElement("canvas");
   sample.width = COLS;
   sample.height = ROWS;
-  const smg = sample.getContext("2d");
+  const smg = sample.getContext("2d", { willReadFrequently: true });
 
   const texture = new THREE.CanvasTexture(display);
   texture.colorSpace = THREE.SRGBColorSpace;

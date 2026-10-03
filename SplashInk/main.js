@@ -31,7 +31,7 @@
 
   /* ---------- simulation ---------- */
 
-  const LONG_SIDE = 252;
+  const LONG_SIDE = matchMedia("(pointer: coarse)").matches ? 252 : 360;
   let fluid, simW, simH, simCanvas, simCtx, simImage;
 
   function initSim() {
@@ -154,10 +154,10 @@
       if (b.has) {
         const dx = (x - b.px) / Math.max(dt, 1e-3);
         const dy = (y - b.py) / Math.max(dt, 1e-3);
-        fluid.splatVel(x, y, dx * 0.5, dy * 0.5, simW * 0.014);
+        fluid.splatVel(x, y, dx * 0.5 * dt * 60, dy * 0.5 * dt * 60, simW * 0.014);
         const colorIdx = (Math.floor(t / 9) + b.cOff) % PALETTE.length;
         fluid.splatDye(x, y, hexToAbsorb(PALETTE[colorIdx].hex),
-          0.05 + 0.04 * Math.sin(t * 0.9 + b.phase), simW * 0.012);
+          (0.05 + 0.04 * Math.sin(t * 0.9 + b.phase)) * dt * 60, simW * 0.012);
       }
       b.px = x;
       b.py = y;
@@ -185,14 +185,16 @@
 
   let washing = false;
 
-  function washStep() {
+  function washStep(dt) {
+    const fade = Math.pow(0.88, dt * 60);
+    const damp = Math.pow(0.9, dt * 60);
     const dR = fluid.dye[0], dG = fluid.dye[1], dB = fluid.dye[2];
     for (let i = 0; i < fluid.size; i++) {
-      dR[i] *= 0.88;
-      dG[i] *= 0.88;
-      dB[i] *= 0.88;
-      fluid.u[i] *= 0.9;
-      fluid.v[i] *= 0.9;
+      dR[i] *= fade;
+      dG[i] *= fade;
+      dB[i] *= fade;
+      fluid.u[i] *= damp;
+      fluid.v[i] *= damp;
     }
     if (fluid.maxDye() < 0.01) washing = false;
   }
@@ -200,6 +202,7 @@
   /* ---------- pointer ---------- */
 
   let pointerDown = false;
+  let activePointer = null;
   let lastPX = null, lastPY = null, lastPT = 0;
   let interacted = false;
 
@@ -212,7 +215,9 @@
   }
 
   canvas.addEventListener("pointerdown", (e) => {
-    pointerDown = true;
+    if (window.ArtRuntime.paused() || activePointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+    activePointer = e.pointerId; pointerDown = true; washing = false;
+    eventQueue.length = 0;
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toSim(e);
     lastPX = x; lastPY = y; lastPT = performance.now();
@@ -224,6 +229,7 @@
   });
 
   canvas.addEventListener("pointermove", (e) => {
+    if (window.ArtRuntime.paused() || (activePointer !== null && activePointer !== e.pointerId)) return;
     const [x, y] = toSim(e);
     const now = performance.now();
     if (lastPX !== null) {
@@ -234,20 +240,29 @@
       const cap = simW * 1.6;
       if (mag > cap) { dx *= cap / mag; dy *= cap / mag; }
       /* hover stirs the water; press releases ink */
-      fluid.splatVel(x, y, dx * (pointerDown ? 0.55 : 0.3), dy * (pointerDown ? 0.55 : 0.3),
-        simW * (pointerDown ? 0.016 : 0.011));
-      if (pointerDown) {
-        const slow = Math.max(0, 1 - mag / cap);
-        fluid.splatDye(x, y, hexToAbsorb(PALETTE[currentColor].hex),
-          0.10 + 0.22 * slow, simW * 0.012);
+      const distance = Math.hypot(x - lastPX, y - lastPY);
+      const steps = Math.max(1, Math.min(32, Math.ceil(distance / Math.max(1, simW * 0.007))));
+      const pressure = e.pointerType === "pen" ? Math.max(0.1, e.pressure) : 0.5;
+      for (let i = 1; i <= steps; i++) {
+        const px = lastPX + (x - lastPX) * i / steps;
+        const py = lastPY + (y - lastPY) * i / steps;
+        // Integrate by time/distance, rather than by the device's pointer-event frequency.
+        const impulse = Math.min(dt, 0.05) * 60 / steps;
+        fluid.splatVel(px, py, dx * (pointerDown ? 0.55 : 0.3) * impulse, dy * (pointerDown ? 0.55 : 0.3) * impulse,
+          simW * (pointerDown ? 0.016 : 0.011));
+        if (pointerDown) fluid.splatDye(px, py, hexToAbsorb(PALETTE[currentColor].hex),
+          (distance / simW * 4.5 + Math.min(dt, 0.05) * 1.5) / steps * pressure * 2, simW * 0.012);
       }
     }
     lastPX = x; lastPY = y; lastPT = now;
   });
 
-  function endPointer() {
-    pointerDown = false;
+  function endPointer(e) {
+    if (e && activePointer !== e.pointerId) return;
+    pointerDown = false; activePointer = null; lastPX = lastPY = null;
   }
+  canvas.addEventListener("lostpointercapture", endPointer);
+  document.addEventListener("art:input-reset", () => endPointer());
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
   canvas.addEventListener("pointerleave", () => { lastPX = null; lastPY = null; });
@@ -261,10 +276,12 @@
     b.style.setProperty("--c", c.hex);
     b.title = c.name;
     b.setAttribute("aria-label", c.name);
+    b.setAttribute("aria-pressed", String(i === currentColor));
     b.addEventListener("click", () => {
       currentColor = i;
       swatchHolder.querySelectorAll(".swatch").forEach((el, k) => {
         el.classList.toggle("active", k === i);
+        el.setAttribute("aria-pressed", String(k === i));
       });
     });
     swatchHolder.appendChild(b);
@@ -273,23 +290,28 @@
   autoBtn.addEventListener("click", () => {
     autoMode = !autoMode;
     autoBtn.classList.toggle("active", autoMode);
+    autoBtn.setAttribute("aria-pressed", String(autoMode));
+    autoBtn.textContent = autoMode ? "停止演出" : "自動演出";
     for (const b of brushes) b.has = false;
   });
 
   washBtn.addEventListener("click", () => {
-    washing = true;
+    eventQueue.length = 0; autoMode = false;
+    autoBtn.classList.remove("active"); autoBtn.setAttribute("aria-pressed", "false"); autoBtn.textContent = "自動演出";
+    endPointer(); washing = true;
   });
 
   /* ---------- main loop ---------- */
 
-  let lastT = performance.now();
+  const tick = window.ArtRuntime.createClock();
   let elapsed = 0;
 
   function frame(now) {
-    let dt = (now - lastT) / 1000;
-    lastT = now;
-    if (dt > 0.05) dt = 0.05;
-    elapsed += dt;
+    requestAnimationFrame(frame);
+    const timing = tick(now);
+    if (!timing.active) return;
+    const dt = timing.dt;
+    elapsed = timing.time;
 
     while (eventQueue.length && eventQueue[0].t <= elapsed) {
       const ev = eventQueue.shift();
@@ -298,12 +320,14 @@
     }
 
     ambient(elapsed, dt);
-    if (autoMode) autoStep(elapsed, dt);
-    if (washing) washStep();
+    if (autoMode && !washing) autoStep(elapsed, dt);
+    if (pointerDown && lastPX !== null && performance.now() - lastPT > 100 && !washing) {
+      fluid.splatDye(lastPX, lastPY, hexToAbsorb(PALETTE[currentColor].hex), dt * 1.5, simW * 0.012);
+    }
+    if (washing) washStep(dt);
 
     fluid.step(dt);
     render();
-    requestAnimationFrame(frame);
   }
 
   /* ---------- boot ---------- */
@@ -311,6 +335,21 @@
   initSim();
   resizeCanvas();
   seedScene();
-  window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    const old = fluid;
+    initSim();
+    for (let j = 1; j <= simH; j++) for (let i = 1; i <= simW; i++) {
+      const ox = Math.min(old.w, Math.max(1, Math.round(i / simW * old.w)));
+      const oy = Math.min(old.h, Math.max(1, Math.round(j / simH * old.h)));
+      const a = old.ix(ox, oy), b = fluid.ix(i, j);
+      for (let c = 0; c < 3; c++) fluid.dye[c][b] = old.dye[c][a];
+      fluid.u[b] = old.u[a] * simW / old.w; fluid.v[b] = old.v[a] * simH / old.h;
+    }
+    endPointer();
+    for (const brush of brushes) brush.has = false;
+    eventQueue.length = 0;
+  });
+  window.__ink = { state: () => ({ auto: autoMode, washing, pointerDown, maxDye: fluid.maxDye(), width: simW, height: simH }) };
   requestAnimationFrame(frame);
 })();

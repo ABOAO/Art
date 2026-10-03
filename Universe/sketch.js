@@ -458,21 +458,9 @@ function buildTimeConversionText(bodyName, info) {
     return `地球 ${earthTimeText} -> ${bodyName} 自轉資料不足，暫時無法可靠換算`;
   }
 
-  const planetDayMs = info.dayHours * 3600000;
-  const elapsedInPlanetDayMs = ((now.getTime() % planetDayMs) + planetDayMs) % planetDayMs;
-  const normalizedClockMinutes =
-    (elapsedInPlanetDayMs / planetDayMs) * 24 * 60;
-  const localHour = Math.floor(normalizedClockMinutes / 60) % 24;
-  const localMinute = Math.floor(normalizedClockMinutes % 60);
-  const localSecond = Math.floor(((normalizedClockMinutes % 1) * 60)) % 60;
-  const localTimeText = [
-    String(localHour).padStart(2, "0"),
-    String(localMinute).padStart(2, "0"),
-    String(localSecond).padStart(2, "0")
-  ].join(":");
   const dayLengthText = formatPlanetDayLength(info.dayHours);
+  return `地球 ${earthTimeText} · 自轉一圈約 ${dayLengthText}（週期比較）`;
 
-  return `地球 ${earthTimeText} -> ${bodyName} ${localTimeText}（當地 1 日約 ${dayLengthText}）`;
 }
 const LEGACY_VIEWPOINT_BODY_DEFS = [
   {
@@ -864,9 +852,14 @@ const CATALOG_VIEWPOINT_BODY_DEFS = CATALOG_BODY_NAMES.map((name, index) => {
   };
 });
 
+const canonicalBodies = new Map();
+for (const definition of [...LEGACY_VIEWPOINT_BODY_DEFS, ...CATALOG_VIEWPOINT_BODY_DEFS]) {
+  const name = BODY_INFO_ALIASES[definition.name] || definition.name;
+  if (name !== "地球" && !canonicalBodies.has(name)) canonicalBodies.set(name, { ...definition, name });
+}
 const VIEWPOINT_BODY_DEFS = [
-  ...LEGACY_VIEWPOINT_BODY_DEFS,
-  ...CATALOG_VIEWPOINT_BODY_DEFS
+  { name: "地球", label: "地球 Earth", radius: EARTH_RADIUS, position: EARTH_POSITION.clone(), textureType: "earth", rotationSpeed: 0 },
+  ...canonicalBodies.values()
 ];
 const INTERGALACTIC_LANDMARK_DEFS = [
   {
@@ -916,7 +909,8 @@ let sunGroup;
 let sunMesh;
 let sunGlowSprites = [];
 
-const clock = new THREE.Clock();
+const tick = window.ArtRuntime.createClock();
+let sceneTimeMs = 0;
 // Several bodies share the same map file (legacy + catalog copies) — cache so
 // each file is fetched once.
 THREE.Cache.enabled = true;
@@ -947,7 +941,7 @@ function init() {
   setupControls();
   setupEvents();
 
-  randomizeCamera(true);
+  moveCameraToBody(viewpointBodies.find(body => body.name === "地球") || viewpointBodies[0], true);
   loadEarthTextures();
   animate();
 }
@@ -978,7 +972,7 @@ function setupScene() {
     antialias: true,
     alpha: true
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  window.ArtRuntime.bindRenderer(renderer);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1062,8 +1056,8 @@ function setupEarth() {
   const earthGeometry = new THREE.SphereGeometry(EARTH_RADIUS, 96, 96);
   const earthMaterial = new THREE.MeshPhongMaterial({
     color: 0x4b74b6,
-    shininess: 22,
-    specular: new THREE.Color(0x355281)
+    shininess: 80,
+    specular: new THREE.Color(0x303030)
   });
 
   earthMesh = new THREE.Mesh(earthGeometry, earthMaterial);
@@ -1082,17 +1076,18 @@ function setupEarth() {
   scene.add(cloudMesh);
 
   // A subtle additive shell makes the planet glow without needing post-processing.
-  const atmosphereGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.09, 64, 64);
+  const atmosphereGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.028, 64, 64);
   const atmosphereMaterial = new THREE.ShaderMaterial({
     uniforms: {
-      glowColor: { value: new THREE.Color(0x58a6ff) }
+      glowColor: { value: new THREE.Color(0x58a6ff) },
+      sunPosition: { value: SUN_POSITION.clone() }
     },
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vWorldPosition;
 
       void main() {
-        vNormal = normalize(normalMatrix * normal);
+        vNormal = normalize(mat3(modelMatrix) * normal);
         vec4 worldPosition = modelMatrix * vec4(position, 1.0);
         vWorldPosition = worldPosition.xyz;
         gl_Position = projectionMatrix * viewMatrix * worldPosition;
@@ -1100,13 +1095,15 @@ function setupEarth() {
     `,
     fragmentShader: `
       uniform vec3 glowColor;
+      uniform vec3 sunPosition;
       varying vec3 vNormal;
       varying vec3 vWorldPosition;
 
       void main() {
         vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
-        float intensity = pow(0.82 - dot(vNormal, viewDirection), 4.0);
-        gl_FragColor = vec4(glowColor, intensity * 0.5);
+        float rim = pow(1.0 - abs(dot(normalize(vNormal), viewDirection)), 4.0);
+        float daySide = smoothstep(-0.2, 0.4, dot(normalize(vNormal), normalize(sunPosition - vWorldPosition)));
+        gl_FragColor = vec4(glowColor, rim * (0.03 + daySide * 0.22));
       }
     `,
     blending: THREE.AdditiveBlending,
@@ -1121,6 +1118,7 @@ function setupEarth() {
 
 function setupViewpointBodies() {
   viewpointBodies = VIEWPOINT_BODY_DEFS.map((definition) => {
+    if (definition.name === "地球") return { ...definition, mesh: earthMesh, group: null, ring: null };
     const group = new THREE.Group();
     group.position.copy(definition.position);
 
@@ -1844,13 +1842,23 @@ function paintStripedTexture(context, width, height, options) {
   context.fillStyle = options.base;
   context.fillRect(0, 0, width, height);
 
-  for (let index = 0; index < 18; index += 1) {
-    const bandHeight = 18 + Math.random() * 44;
-    const y = (index / 18) * height + THREE.MathUtils.randFloatSpread(18);
-    context.fillStyle =
-      options.stripes[index % options.stripes.length];
-    context.globalAlpha = 0.38 + Math.random() * 0.35;
-    context.fillRect(0, y, width, bandHeight);
+  const random = seededRandom(options.base.split("").reduce((n, c) => n + c.charCodeAt(0), 0));
+  for (let index = 0; index < 26; index++) {
+    const baseY = index / 26 * height;
+    const thickness = height / 26 * (0.55 + random());
+    context.fillStyle = options.stripes[index % options.stripes.length];
+    context.globalAlpha = 0.25 + random() * 0.3;
+    context.beginPath();
+    for (let x = 0; x <= width; x += 4) {
+      const phase = x / width * Math.PI * 2;
+      const warp = Math.sin(phase * 3 + index) * 4 + Math.sin(phase * 7 - index * 0.6) * 2;
+      if (x === 0) context.moveTo(x, baseY + warp); else context.lineTo(x, baseY + warp);
+    }
+    for (let x = width; x >= 0; x -= 4) {
+      const phase = x / width * Math.PI * 2;
+      context.lineTo(x, baseY + thickness + Math.sin(phase * 3 + index) * 4 + Math.sin(phase * 7 - index * 0.6) * 2);
+    }
+    context.closePath(); context.fill();
   }
 
   context.globalAlpha = 1;
@@ -2315,6 +2323,12 @@ function setupControls() {
 }
 
 function setupEvents() {
+  selectorMenu.inert = true; selectorMenu.setAttribute("aria-hidden", "true");
+  document.getElementById("hud-details").addEventListener("click", event => {
+    const open = document.body.dataset.info !== "open";
+    document.body.dataset.info = open ? "open" : "closed";
+    event.currentTarget.setAttribute("aria-expanded", String(open)); event.currentTarget.textContent = open ? "收起資料 −" : "星球資料 ＋";
+  });
   window.addEventListener("resize", onResize);
   randomButton.addEventListener("click", () => {
     randomizeCamera(false);
@@ -2372,7 +2386,7 @@ function moveCameraToBody(viewpointBody, immediate = false) {
   // Animate between spherical positions so the viewpoint feels like drifting through space.
   triggerTransitionPulse();
   cameraTransition = {
-    startTime: performance.now(),
+    startTime: sceneTimeMs,
     from: camera.position.clone(),
     to: nextFrame.position,
     fromTarget: controls.target.clone(),
@@ -2765,6 +2779,8 @@ function buildBodyMeta(body) {
 function setMenuOpen(nextState) {
   menuOpen = nextState;
   selectorMenu.classList.toggle("is-open", menuOpen);
+  selectorMenu.inert = !menuOpen;
+  selectorMenu.setAttribute("aria-hidden", String(!menuOpen));
   menuButton.setAttribute("aria-expanded", String(menuOpen));
 
   if (!menuSearchInput) {
@@ -2867,6 +2883,7 @@ async function loadEarthTextures() {
 
   if (colorTexture.status === "fulfilled") {
     colorTexture.value.colorSpace = THREE.SRGBColorSpace;
+    earthMesh.material.color.setHex(0xffffff);
     earthMesh.material.map = colorTexture.value;
     // Subtle terrain relief from the color map — reads as coastline/mountain
     // texture without needing a separate elevation map.
@@ -2931,17 +2948,17 @@ function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(window.ArtRuntime.pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
 function animate(now = performance.now()) {
   requestAnimationFrame(animate);
 
-  const delta = clock.getDelta();
-  const elapsed = clock.elapsedTime;
-
-  updateCameraTransition(now);
+  const { dt: delta, time: elapsed, active } = tick(now);
+  if (!active) return;
+  sceneTimeMs = elapsed * 1000;
+  updateCameraTransition(sceneTimeMs);
 
   if (currentHudBody && now - lastHudRefreshAt >= 1000) {
     updateHud(currentHudBody);
@@ -2981,7 +2998,7 @@ function animate(now = performance.now()) {
 
   viewpointBodies.forEach((body, index) => {
     body.mesh.rotation.y += delta * body.rotationSpeed;
-    body.mesh.rotation.x = Math.sin(elapsed * 0.18 + index) * 0.04;
+    // Keep each body's axial tilt stable; a whole planet does not wobble every few seconds.
 
     if (body.ring) {
       body.ring.rotation.z += delta * 0.02;
@@ -2989,14 +3006,22 @@ function animate(now = performance.now()) {
   });
 
   nebulaSprites.forEach((sprite, index) => {
-    sprite.material.opacity += Math.sin(elapsed * 0.18 + index) * 0.0005;
+    sprite.userData.baseOpacity ??= sprite.material.opacity;
+    sprite.material.opacity = Math.max(0, Math.min(1, sprite.userData.baseOpacity + Math.sin(elapsed * 0.18 + index) * 0.025));
   });
 
   intergalacticSprites.forEach((sprite, index) => {
     sprite.material.rotation += delta * (0.002 + index * 0.0005);
-    sprite.material.opacity += Math.sin(elapsed * 0.08 + index) * 0.00025;
+    sprite.userData.baseOpacity ??= sprite.material.opacity;
+    sprite.material.opacity = Math.max(0, Math.min(1, sprite.userData.baseOpacity + Math.sin(elapsed * 0.08 + index) * 0.015));
   });
 
   controls.update();
   renderer.render(scene, camera);
 }
+
+window.__universe = {
+  state: () => ({ body: currentViewpointName, mode: activeViewMode, transition: Boolean(cameraTransition), position: camera.position.toArray(), target: controls.target.toArray(), bodies: viewpointBodies.length }),
+  select(name) { const body = viewpointBodies.find(b => b.name === name); if (body) moveCameraToBody(body, true); },
+  camera, controls
+};

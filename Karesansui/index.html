@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="zh-Hant">
 <head>
+<script src="../shared/art-runtime.js"></script>
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>枯山水 — Karesansui</title>
@@ -300,13 +302,26 @@
         font-size: 12px;
       }
     }
+  #garden-settings {display:none;position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:6;min-height:44px;border:1px solid #ffffff80;border-radius:9px;padding:0 14px;background:#ece5d3e6;box-shadow:0 6px 24px #0002;cursor:pointer}
+    @media(max-width:880px) {
+      #garden-settings {display:block}
+      .topbar {gap:8px;padding:8px;max-width:calc(100vw - 20px)}
+      .wordmark strong {font-size:18px;letter-spacing:.08em}
+      .segmented {gap:4px}.segmented button {font-size:11px;padding:6px;min-width:40px;min-height:40px}
+      .segmented .glyph {display:none}
+      .panel.left,.panel.right {top:auto;bottom:70px;max-height:55dvh;width:calc(50vw - 18px);overflow:auto;}
+      .panel.left{left:12px}.panel.right{right:12px}
+      body:not([data-settings=open]) .panel {display:none}
+      .control-button {min-height:40px}
+    }
   </style>
 </head>
 <body>
+  <button id="garden-settings" type="button" aria-expanded="false" aria-controls="garden-ui">庭園設定</button>
   <main id="viewport" aria-label="可互動的枯山水庭園"></main>
   <div id="ambience"></div>
 
-  <div class="ui-layer" aria-label="庭園控制">
+  <div class="ui-layer" id="garden-ui" aria-label="庭園控制">
     <header class="topbar glass">
       <div class="wordmark">
         <strong>枯山水</strong>

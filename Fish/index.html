@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script src="../shared/art-runtime.js"></script>
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>魚群 · 大魚追小魚</title>
@@ -102,6 +104,9 @@
     .compass{bottom:20px;right:18px}
     .tower-text{right:18px;bottom:140px}
   }
+#flight {display:none;position:fixed;left:12px;right:12px;bottom:110px;z-index:6;justify-content:space-between;pointer-events:none}
+  #flight div{display:flex;gap:6px} #flight button{pointer-events:auto;touch-action:none;width:42px;height:44px;border-radius:9px;background:#08101bcc;border:1px solid #ffffff30;color:#d7edff;font-size:18px}
+  #flight button.held{background:#27536d} @media(pointer:coarse){body[data-view-mode=free] #flight{display:flex}body[data-view-mode=free] .tower-text{display:none}}
 </style>
 </head>
 <body>
@@ -110,7 +115,7 @@
 <div class="plate">
   <div class="zh">魚群</div>
   <div class="en">XINYI DISTRICT · TAIPEI 101</div>
-  <div class="desc">一直追一直吃一直爽</div>
+  <div class="desc">魚群穿過城市的街道，大魚循著流向追逐。</div>
 </div>
 
 <div class="view-switch" aria-label="視角切換">
@@ -134,6 +139,10 @@
   <text x="23" y="15" fill="rgba(190,220,255,0.8)" font-size="7" text-anchor="middle" font-family="sans-serif">N</text>
 </svg>
 
+<div id="flight" aria-label="觸控自由飛行">
+  <div><button type="button" data-flight="KeyA" aria-label="向左">←</button><button type="button" data-flight="KeyD" aria-label="向右">→</button></div>
+  <div><button type="button" data-flight="KeyS" aria-label="後退">↓</button><button type="button" data-flight="KeyW" aria-label="前進">↑</button><button type="button" data-flight="KeyE" aria-label="上升">＋</button><button type="button" data-flight="KeyQ" aria-label="下降">−</button></div>
+</div>
 <div class="loading" id="loading">建構信義區中…</div>
 
 <script type="module" src="sketch.js"></script>

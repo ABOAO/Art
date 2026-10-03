@@ -8,12 +8,14 @@
       this.px = x; this.py = y;
       this.r = opts.r != null ? opts.r : 6;
       this.kind = opts.kind || "body"; // wheel | frame | body | head
-      this.pinned = false;
+      this.pinned = Boolean(opts.pinned);
+      this.mass = Math.max(0.001, opts.mass ?? 1);
       this.grounded = false;
       this.friction = opts.friction != null ? opts.friction : 0.985;
       this.rollingFriction = opts.rollingFriction != null ? opts.rollingFriction : null;
       this.bounce = opts.bounce != null ? opts.bounce : 0.18;
     }
+    get invMass() { return this.pinned ? 0 : 1 / this.mass; }
     get vx() { return this.x - this.px; }
     get vy() { return this.y - this.py; }
     addVel(dx, dy) { this.px -= dx; this.py -= dy; }
@@ -33,14 +35,12 @@
       let dx = b.x - a.x, dy = b.y - a.y;
       let d = Math.hypot(dx, dy) || 0.0001;
       const diff = (this.len - d) / d * this.stiff;
-      if (Math.abs(d - this.len) / this.len > this.breakAt) { this.broken = true; return; }
-      const ox = dx * 0.5 * diff, oy = dy * 0.5 * diff;
-      const am = a.pinned ? 0 : 1, bm = b.pinned ? 0 : 1;
-      const tot = am + bm || 1;
-      a.x -= ox * (am / tot) * 2 * (bm ? 0.5 : 1);
-      a.y -= oy * (am / tot) * 2 * (bm ? 0.5 : 1);
-      b.x += ox * (bm / tot) * 2 * (am ? 0.5 : 1);
-      b.y += oy * (bm / tot) * 2 * (am ? 0.5 : 1);
+      if (Math.abs(d - this.len) / Math.max(this.len, 0.001) > this.breakAt) { this.broken = true; return; }
+      const am = a.invMass, bm = b.invMass;
+      const total = am + bm;
+      if (!total) return;
+      a.x -= dx * diff * am / total; a.y -= dy * diff * am / total;
+      b.x += dx * diff * bm / total; b.y += dy * diff * bm / total;
     }
   }
 
@@ -78,6 +78,7 @@
     // preserving velocity by moving px/py by the same correction.
     resolvePenetration() {
       for (const p of this.points) {
+        if (p.pinned) continue;
         const gy = this.terrainY(p.x);
         const [nx, ny] = this.normalAt(p.x);
         const distFromSurface = (p.y - gy) * ny;
@@ -92,8 +93,9 @@
     // once per step: tangential friction, normal bounce, impact callback
     applyContacts() {
       for (const p of this.points) {
-        if (!p.grounded) continue;
+        if (!p.grounded || p.pinned) continue;
         const [nx, ny] = this.normalAt(p.x);
+        if ((p.y - this.terrainY(p.x)) * ny > p.r + 0.75) { p.grounded = false; continue; }
         const vx = p.vx, vy = p.vy;
         const vdotn = vx * nx + vy * ny; // <0 means moving into ground
         let tvx = vx - vdotn * nx, tvy = vy - vdotn * ny;

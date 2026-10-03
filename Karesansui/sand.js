@@ -93,7 +93,8 @@ export function createSand() {
   microTex.repeat.set(26, 16.7);
 
   // ---- mesh ----
-  const geometry = new THREE.PlaneGeometry(FIELD.w, FIELD.d, 420, 270);
+  const mobile = matchMedia("(pointer: coarse)").matches;
+  const geometry = new THREE.PlaneGeometry(FIELD.w, FIELD.d, mobile ? 210 : 420, mobile ? 135 : 270);
   geometry.rotateX(-Math.PI / 2);
 
   const material = new THREE.MeshStandardMaterial({
@@ -102,7 +103,7 @@ export function createSand() {
     roughness: 1,
     metalness: 0,
     bumpMap: heightTex,
-    bumpScale: 0.78,
+    bumpScale: 0.38,
     displacementMap: heightTex,
     displacementScale: 0.125,
     displacementBias: -0.0625
@@ -118,7 +119,7 @@ export function createSand() {
       )
       .replace(
         "#include <normal_fragment_maps>",
-        `#include <normal_fragment_maps>\n        {\n          vec2 mUv = vBumpMapUv * vec2(26.0, 16.7);\n          float mh = texture2D(uMicroMap, mUv).r - 0.5;\n          vec2 dxy = vec2(dFdx(mh), dFdy(mh)) * 14.0;\n          normal = normalize(normal + vec3(-dxy.x, -dxy.y, 0.0) * 0.55);\n        }`
+        `#include <normal_fragment_maps>\n        {\n          vec2 mUv = vBumpMapUv * vec2(26.0, 16.7);\n          float mh = texture2D(uMicroMap, mUv).r - 0.5;\n          vec2 dxy = vec2(dFdx(mh), dFdy(mh)) * 7.0;\n          normal = normalize(normal + vec3(-dxy.x, -dxy.y, 0.0) * 0.3);\n        }`
       );
   };
 
@@ -130,6 +131,8 @@ export function createSand() {
   let tines = 5;
   const spacing = 12;   // px between tines (= 12.5 cm)
   let last = null;
+  let loadVersion = 0;
+  let pendingLoad = false;
   const hooks = { stroke: null };
 
   function toPx(point) {
@@ -187,6 +190,8 @@ export function createSand() {
   }
 
   function begin(worldPoint) {
+    loadVersion++;
+    pendingLoad = false;
     last = toPx(worldPoint);
   }
 
@@ -220,6 +225,8 @@ export function createSand() {
   }
 
   function smooth() {
+    loadVersion++;
+    pendingLoad = false;
     ctx.fillStyle = BASE;
     ctx.fillRect(0, 0, CW, CH);
     heightTex.needsUpdate = true;
@@ -273,6 +280,7 @@ export function createSand() {
 
   // ---- persistence ----
   function save(storageKey) {
+    if (pendingLoad) return false;
     try {
       const small = document.createElement("canvas");
       small.width = CW / 2;
@@ -285,7 +293,7 @@ export function createSand() {
     }
   }
 
-  function load(storageKey) {
+  function load(storageKey, onError) {
     let url = null;
     try {
       url = localStorage.getItem(storageKey);
@@ -293,11 +301,21 @@ export function createSand() {
       return false;
     }
     if (!url) return false;
+    const version = ++loadVersion;
+    pendingLoad = true;
     const img = new Image();
     img.onload = () => {
+      if (version !== loadVersion) return;
+      pendingLoad = false;
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(img, 0, 0, CW, CH);
       heightTex.needsUpdate = true;
+    };
+    img.onerror = () => {
+      if (version !== loadVersion) return;
+      pendingLoad = false;
+      try { localStorage.removeItem(storageKey); } catch (error) {}
+      onError?.();
     };
     img.src = url;
     return true;
@@ -313,6 +331,7 @@ export function createSand() {
     classic,
     save,
     load,
+    cancelLoad() { loadVersion++; pendingLoad = false; },
     setTone(hex) {
       material.color.set(hex);
     },

@@ -1,10 +1,30 @@
 // Shared garden parts: walls, rocks (with winter snow caps), stone lanterns.
 import * as THREE from "./vendor/three.module.js";
 
+// Reusable surface maps, generated locally with deterministic grain and mineral veins.
+function surfaceTexture(kind) {
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d"); const pixels = ctx.createImageData(256, 256);
+  let seed = 9127;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const grain = (random() - 0.5) * (kind === "stone" ? 45 : 12);
+    const vein = kind === "wood" ? Math.sin(y * 0.27 + Math.sin(x * 0.018) * 2) * 15
+      : kind === "stone" ? Math.sin(x * 0.075 + y * 0.12 + Math.sin(y * 0.04) * 3) * 13 : 0;
+    const value = Math.max(0, Math.min(255, 210 + grain + vein)); const p = (y * 256 + x) * 4;
+    pixels.data[p] = value; pixels.data[p + 1] = value; pixels.data[p + 2] = value; pixels.data[p + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0); const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4; return map;
+}
+const stoneMap = surfaceTexture("stone"), woodMap = surfaceTexture("wood"), plasterMap = surfaceTexture("plaster");
+function wettable(material) { material.userData.dryRoughness = material.roughness; material.userData.dryColor = material.color.clone(); return material; }
+
 export const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.9 });
-export const plasterMat = new THREE.MeshStandardMaterial({ color: 0xd9cfb8, roughness: 0.96 });
-export const tileMat = new THREE.MeshStandardMaterial({ color: 0x3c4146, roughness: 0.6 });
-export const woodMat = new THREE.MeshStandardMaterial({ color: 0x4f3a28, roughness: 0.88 });
+export const plasterMat = wettable(new THREE.MeshStandardMaterial({ color: 0xe0ddd1, map: plasterMap, bumpMap: plasterMap, bumpScale: 0.015, roughness: 0.96 }));
+export const tileMat = wettable(new THREE.MeshStandardMaterial({ color: 0x3c4146, map: stoneMap, roughness: 0.72 }));
+export const woodMat = wettable(new THREE.MeshStandardMaterial({ color: 0x4f3a28, map: woodMap, bumpMap: woodMap, bumpScale: 0.018, roughness: 0.88 }));
 
 export function buildWall(length, height = 1.42) {
   const wall = new THREE.Group();
@@ -48,7 +68,14 @@ export function createRock(parent, snowGroup, seed, sx, sy, sz, x, z, ry) {
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x6e6f68, roughness: 0.93 });
+  // Icosahedron triangles duplicate their vertices: average shared normals to remove faceted plastic lighting.
+  const normals = geo.attributes.normal, sums = new Map(), keys = [];
+  for (let i = 0; i < pos.count; i++) {
+    const key = [pos.getX(i), pos.getY(i), pos.getZ(i)].map(n => n.toFixed(5)).join(","); keys.push(key);
+    const sum = sums.get(key) || new THREE.Vector3(); sum.add(new THREE.Vector3().fromBufferAttribute(normals, i)); sums.set(key, sum);
+  }
+  for (let i = 0; i < pos.count; i++) { const n = sums.get(keys[i]).clone().normalize(); normals.setXYZ(i, n.x, n.y, n.z); }
+  const mat = wettable(new THREE.MeshStandardMaterial({ color: 0x767b72, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.055, roughness: 0.93 }));
   mat.color.offsetHSL((Math.sin(seed * 3.1) * 0.5) * 0.03, 0, Math.cos(seed * 2.3) * 0.05);
   const rock = new THREE.Mesh(geo, mat);
   rock.scale.set(sx, sy, sz);

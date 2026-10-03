@@ -15,7 +15,7 @@ const viewButtons = [...document.querySelectorAll("button[data-view-mode]")];
 
 let scene, camera, renderer, controls;
 let city, flow;
-const clock = new THREE.Clock();
+const tick = window.ArtRuntime.createClock();
 const mapCenter = new THREE.Vector3();
 const AUTO_ORBIT_IDLE_DELAY = 1.0;
 const AUTO_ORBIT_SPEED = 0.42;
@@ -73,14 +73,14 @@ function init() {
 
   renderer = new THREE.WebGLRenderer({
     antialias: true,
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  window.ArtRuntime.bindRenderer(renderer);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.58;
+  renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   mount.appendChild(renderer.domElement);
@@ -140,16 +140,17 @@ function init() {
 }
 
 function setupLights() {
-  scene.add(new THREE.AmbientLight(0x344260, 1.08));
+  scene.add(new THREE.AmbientLight(0x344260, 0.35));
 
-  const hemi = new THREE.HemisphereLight(0xb7d2ff, 0x111827, 1.24);
+  const hemi = new THREE.HemisphereLight(0xb7d2ff, 0x111827, 0.7);
   scene.add(hemi);
 
   // cool moonlight, casts soft shadows
-  const moon = new THREE.DirectionalLight(0xc8dcff, 1.7);
+  const moon = new THREE.DirectionalLight(0xc8dcff, 1.35);
   moon.position.set(-480, 620, 360);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(4096, 4096);
+  const shadowSize = matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+  moon.shadow.mapSize.set(shadowSize, shadowSize);
   moon.shadow.radius = 3;
   const d = 1100;
   moon.shadow.camera.left = -d; moon.shadow.camera.right = d;
@@ -159,7 +160,7 @@ function setupLights() {
   scene.add(moon);
 
   // warm city bounce from the SE
-  const bounce = new THREE.DirectionalLight(0xffd9ac, 0.72);
+  const bounce = new THREE.DirectionalLight(0xffd9ac, 0.38);
   bounce.position.set(500, 160, -420);
   scene.add(bounce);
 }
@@ -174,7 +175,7 @@ function setupViewModes() {
   }
 
   renderer.domElement.addEventListener("click", () => {
-    if (viewMode === "free") toggleFreePointerLock();
+    if (viewMode === "free" && !matchMedia("(pointer: coarse)").matches) toggleFreePointerLock();
   });
   renderer.domElement.addEventListener("pointerdown", onViewPointerDown);
   renderer.domElement.addEventListener("pointermove", onViewPointerMove);
@@ -185,6 +186,9 @@ function setupViewModes() {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", () => freeState.keys.clear());
+  document.addEventListener("art:input-reset", () => {
+    freeState.keys.clear(); followState.dragging = false; followState.pointerId = null;
+  });
   document.addEventListener("mousemove", onFreeMouseMove);
   document.addEventListener("pointerlockchange", onPointerLockChange);
 }
@@ -199,8 +203,7 @@ function updateOrbitCamera(dt) {
   orbitIdleTimer += dt;
   if (orbitIdleTimer >= AUTO_ORBIT_IDLE_DELAY) {
     controls.autoRotate = true;
-    controls.autoRotateSpeed = AUTO_ORBIT_SPEED;
-    controls.target.lerp(mapCenter, 1 - Math.exp(-dt * 1.8));
+    controls.autoRotateSpeed = AUTO_ORBIT_SPEED * dt * 60;
   } else {
     controls.autoRotate = false;
   }
@@ -212,7 +215,7 @@ function onViewPointerDown(event) {
     return;
   }
 
-  if (viewMode !== "follow" || event.button !== 0) return;
+  if (!['follow', 'free'].includes(viewMode) || event.button !== 0 || window.ArtRuntime.paused()) return;
   followState.dragging = true;
   followState.pointerId = event.pointerId;
   followState.lastX = event.clientX;
@@ -222,12 +225,17 @@ function onViewPointerDown(event) {
 }
 
 function onViewPointerMove(event) {
-  if (!followState.dragging || viewMode !== "follow" || followState.pointerId !== event.pointerId) return;
+  if (!followState.dragging || !['follow', 'free'].includes(viewMode) || followState.pointerId !== event.pointerId) return;
 
   const dx = event.clientX - followState.lastX;
   const dy = event.clientY - followState.lastY;
   followState.lastX = event.clientX;
   followState.lastY = event.clientY;
+  if (viewMode === "free") {
+    freeState.yaw -= dx * 0.005; freeState.pitch -= dy * 0.005;
+    freeState.pitch = THREE.MathUtils.clamp(freeState.pitch, -Math.PI * 0.49, Math.PI * 0.49);
+    applyFreeLook(); return;
+  }
   followState.angle -= dx * 0.006;
   followState.height = THREE.MathUtils.clamp(followState.height + dy * 0.62, 70, 420);
   followState.manualT = 2.0;
@@ -336,7 +344,7 @@ function onPointerLockChange() {
 }
 
 function onKeyDown(event) {
-  if (event.defaultPrevented || isTypingTarget(event.target)) return;
+  if (event.defaultPrevented || window.ArtRuntime.paused() || isTypingTarget(event.target)) return;
 
   if (event.code === "Digit1") {
     setViewMode("orbit");
@@ -444,6 +452,11 @@ function updateFreeCamera(dt) {
     const fast = freeState.keys.has("ShiftLeft") || freeState.keys.has("ShiftRight");
     const speed = fast ? 720 : 320;
     camera.position.addScaledVector(freeMove.normalize(), speed * dt);
+    camera.position.y = Math.max(18, camera.position.y);
+    if (city.bounds) {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, city.bounds.minX - 400, city.bounds.maxX + 400);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, city.bounds.minZ - 400, city.bounds.maxZ + 400);
+    }
     camera.updateMatrixWorld();
   }
 }
@@ -458,6 +471,7 @@ function setupTowerText() {
     camera,
     controls,
     city,
+    state: () => ({ mode: viewMode, position: camera.position.toArray(), keys: [...freeState.keys], predator: flow.predator ? { x: flow.predator.x, y: flow.predator.y, z: flow.predator.z } : null }),
   });
 
   if (!input) return;
@@ -488,30 +502,36 @@ function setupInteraction() {
     }
   }
 
-  let downX = 0, downY = 0, moved = false;
+  let downX = 0, downY = 0, moved = false, pointerId = null;
   renderer.domElement.addEventListener("pointerdown", (e) => {
-    downX = e.clientX; downY = e.clientY; moved = false;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (pointerId !== null) { moved = true; return; }
+    pointerId = e.pointerId; downX = e.clientX; downY = e.clientY; moved = false;
   });
   renderer.domElement.addEventListener("pointermove", (e) => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) moved = true;
   });
   renderer.domElement.addEventListener("pointerup", (e) => {
-    if (viewMode === "free") return;
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    if (viewMode === "free" || window.ArtRuntime.paused()) return;
     if (!moved) poke(e.clientX, e.clientY); // tap, not orbit-drag
   });
+  renderer.domElement.addEventListener("pointercancel", () => { pointerId = null; moved = true; });
+  document.addEventListener("art:input-reset", () => { pointerId = null; moved = true; });
 }
 
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(window.ArtRuntime.pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
-  const time = clock.elapsedTime;
+  const { dt, time, active } = tick();
+  if (!active) return;
 
   flow.update(dt, time);
 
@@ -524,4 +544,15 @@ function animate() {
     controls.update();
   }
   renderer.render(scene, camera);
+}
+
+for (const button of document.querySelectorAll("[data-flight]")) {
+  const code = button.dataset.flight;
+  const release = () => { freeState.keys.delete(code); button.classList.remove("held"); };
+  button.addEventListener("pointerdown", event => {
+    if (viewMode !== "free" || window.ArtRuntime.paused()) return;
+    event.preventDefault(); button.setPointerCapture(event.pointerId); freeState.keys.add(code); button.classList.add("held");
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(event, release);
+  document.addEventListener("art:input-reset", release);
 }

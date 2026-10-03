@@ -30,7 +30,7 @@ const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerH
 camera.position.set(4.6, 5.6, 10.8);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+window.ArtRuntime.bindRenderer(renderer);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -296,6 +296,9 @@ function applySeason(season, silent) {
   state.season = season;
   Object.values(gardens).forEach((g) => g.applySeason(season));
   sand.setTone(SEASONS[season].sand);
+  const rainButton = document.querySelector('[data-weather="rain"]');
+  rainButton.querySelector(".glyph").textContent = season === "winter" ? "雪" : "雨";
+  rainButton.querySelector("span:last-child").textContent = season === "winter" ? "雪" : "雨";
   particles.configure(activeGarden().particleConfig(season));
   refreshAtmosphere();
   setActive("[data-season]", season);
@@ -326,10 +329,15 @@ function applyWeather(weather, silent) {
 }
 
 function applyGarden(garden, silent) {
+  if (state.raking) endRake();
+  clearTimeout(state.saveTimer);
+  if (activeGarden()?.group.visible) sand.save(sandKey(state.garden));
+  sand.cancelLoad();
   state.garden = garden;
   Object.entries(gardens).forEach(([name, g]) => { g.group.visible = name === garden; });
   const g = activeGarden();
-  if (!sand.load(sandKey(garden))) sand.classic(g.sandFeatures);
+  sand.classic(g.sandFeatures);
+  sand.load(sandKey(garden), () => sand.classic(g.sandFeatures));
   particles.configure(g.particleConfig(state.season));
   refreshAtmosphere();
   setActive("[data-scene]", garden);
@@ -357,10 +365,12 @@ function insideField(p) {
 }
 
 renderer.domElement.addEventListener("pointerdown", (event) => {
-  if (state.tool !== "rake" || event.button !== 0) return;
+  if (window.ArtRuntime.paused() || state.raking || state.tool !== "rake" || event.button !== 0) return;
   const p = pointerToGround(event);
   if (!p || !insideField(p)) return;
+  if (activeGarden().sandFeatures.some(f => Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.82)) return;
   state.raking = true;
+  state.rakePointer = event.pointerId;
   controls.enabled = false;
   sand.begin(p);
   renderer.domElement.setPointerCapture(event.pointerId);
@@ -368,17 +378,19 @@ renderer.domElement.addEventListener("pointerdown", (event) => {
 });
 
 renderer.domElement.addEventListener("pointermove", (event) => {
-  if (!state.raking) return;
+  if (!state.raking || event.pointerId !== state.rakePointer) return;
   const p = pointerToGround(event);
   if (!p) return;
   p.x = Math.max(-FIELD.w / 2 + 0.05, Math.min(FIELD.w / 2 - 0.05, p.x));
   p.z = Math.max(-FIELD.d / 2 + 0.05, Math.min(FIELD.d / 2 - 0.05, p.z));
-  sand.move(p);
+  if (activeGarden().sandFeatures.some(f => Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.82)) { sand.end(); state.rakeInterrupted = true; return; }
+  if (state.rakeInterrupted) { sand.begin(p); state.rakeInterrupted = false; } else sand.move(p);
 });
 
 function endRake(event) {
-  if (!state.raking) return;
+  if (!state.raking || (event && event.pointerId !== state.rakePointer)) return;
   state.raking = false;
+  state.rakeInterrupted = false;
   controls.enabled = true;
   sand.end();
   renderer.domElement.classList.remove("raking");
@@ -390,11 +402,15 @@ function endRake(event) {
 }
 renderer.domElement.addEventListener("pointerup", endRake);
 renderer.domElement.addEventListener("pointercancel", endRake);
+renderer.domElement.addEventListener("lostpointercapture", endRake);
+document.addEventListener("art:input-reset", () => endRake());
+window.addEventListener("pagehide", () => { endRake(); sand.save(sandKey(state.garden)); });
 
 // ---------- UI ----------
 function setActive(selector, value) {
   document.querySelectorAll(selector).forEach((button) => {
-    button.classList.toggle("active", Object.values(button.dataset).includes(value));
+    const active = Object.values(button.dataset).includes(value);
+    button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
   });
 }
 
@@ -406,6 +422,7 @@ function showToast(message) {
 }
 
 function setTool(tool) {
+  endRake();
   state.tool = tool;
   setActive("[data-tool]", tool);
   renderer.domElement.classList.toggle("rake-cursor", tool === "rake");
@@ -421,11 +438,13 @@ document.querySelectorAll("[data-weather]").forEach((b) => b.addEventListener("c
 document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
 
 document.querySelector("#smoothSand").addEventListener("click", () => {
+  endRake();
   sand.smooth();
   sand.save(sandKey(state.garden));
   showToast("沙面已撫平");
 });
 document.querySelector("#classicSand").addEventListener("click", () => {
+  endRake();
   sand.classic(activeGarden().sandFeatures);
   sand.save(sandKey(state.garden));
   showToast("已鋪上古典紋樣");
@@ -442,6 +461,7 @@ const volumeRange = document.querySelector("#volumeRange");
 
 function reflectSound() {
   const on = !audio.muted;
+  soundToggle.setAttribute("aria-pressed", String(on));
   soundToggle.classList.toggle("active", on);
   soundGlyph.textContent = on ? "音" : "默";
   soundLabel.textContent = on ? "環境音 開" : "環境音 關";
@@ -512,15 +532,30 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const wetMaterials = new Set();
+scene.traverse(object => { if (object.material?.userData.dryColor) wetMaterials.add(object.material); });
+let wetness = 0;
 const shishiHooks = { onClack: () => audio.shishiClack() };
-const clock = new THREE.Clock();
+document.addEventListener("art:pause", event => {
+  if (!audio.ctx) return;
+  if (event.detail.paused) audio.ctx.suspend().catch(() => {});
+  else audio.ctx.resume().catch(() => {});
+});
+window.__garden = { state: () => ({ garden: state.garden, season: state.season, weather: state.weather, time: state.time, tool: state.tool, raking: state.raking, wetness }), camera, controls };
+const tick = window.ArtRuntime.createClock();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
+  const { dt, time: t, active } = tick();
+  if (!active) return;
   controls.update();
   lerpEnv(dt);
+  const wetTarget = state.weather === "rain" && state.season !== "winter" ? 1 : 0;
+  wetness += (wetTarget - wetness) * (1 - Math.exp(-dt * 0.7));
+  wetMaterials.forEach(material => {
+    material.roughness = material.userData.dryRoughness * (1 - wetness * 0.5);
+    material.color.copy(material.userData.dryColor).multiplyScalar(1 - wetness * 0.22);
+  });
   applyEnv();
   sky.update(dt, t);
   weatherFx.update(dt, t);
@@ -529,3 +564,10 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
+
+const settingsButton = document.getElementById("garden-settings");
+settingsButton.addEventListener("click", () => {
+  const open = document.body.dataset.settings !== "open";
+  document.body.dataset.settings = open ? "open" : "closed";
+  settingsButton.setAttribute("aria-expanded", String(open)); settingsButton.textContent = open ? "收起設定" : "庭園設定";
+});

@@ -105,6 +105,10 @@
     if (market === "US") s = s.replace(/-/g, ".");
     return s || mk.tickers[0].sym;
   }
+  function isValidSymbol(market, raw) {
+    const symbol = normalizeSymbol(market, raw);
+    return market === "TW" ? /^\d{4,6}$/.test(symbol) : /^[A-Z][A-Z0-9]{0,6}(?:\.[A-Z]{1,2})?$/.test(symbol);
+  }
   function findTicker(market, sym) {
     const mk = MARKETS[market] || MARKETS.TW;
     const normalized = normalizeSymbol(market, sym);
@@ -134,7 +138,7 @@
     if (q) {
       list = mk.tickers.filter((t) => t.sym.includes(q) || t.name.toUpperCase().includes(q));
       const exact = normalizeSymbol(market, q);
-      if (exact && !list.some((t) => t.sym === exact)) list = [tickerFor(market, exact), ...list];
+      if (isValidSymbol(market, exact) && !list.some((t) => t.sym === exact)) list = [tickerFor(market, exact), ...list];
     }
     return list.slice(0, limit);
   }
@@ -233,6 +237,7 @@
   }
 
   async function load(market, sym, timeframe) {
+    if (!isValidSymbol(market, sym)) throw new Error("請選擇搜尋結果，或輸入有效的股票代號");
     try {
       return await fetchLive(market, sym, timeframe);
     } catch (err) {
@@ -242,5 +247,5 @@
     }
   }
 
-  global.STOCKS = { MARKETS, TF, normalizeSymbol, search, generate, load };
+  global.STOCKS = { MARKETS, TF, normalizeSymbol, isValidSymbol, search, generate, load };
 })(window);

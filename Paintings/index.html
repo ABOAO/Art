@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
+<script src="../shared/art-runtime.js"></script>
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>360 環景 · 走進名畫</title>
@@ -288,7 +290,7 @@
     </style>
   </head>
   <body>
-    <canvas id="scene" aria-label="360 度環景,可拖曳或用手機轉動身體環視整個場景"></canvas>
+    <canvas tabindex="0" id="scene" aria-label="360 度環景,可拖曳或用手機轉動身體環視整個場景"></canvas>
 
     <button id="gyroBtn" type="button">📱 開啟陀螺儀環視</button>
 
@@ -310,7 +312,7 @@
     </div>
 
     <div id="vignette" aria-hidden="true"></div>
-    <div class="hint" id="hint">拖曳環視四周 · 滾輪走近退後</div>
+    <div class="hint" id="hint">拖曳環視四周 · 滾輪／雙指縮放</div>
     <div id="fade"></div>
     <div id="loading">載入環景中…</div>
     <div id="fallback"></div>
@@ -364,7 +366,7 @@
           showFallback("此瀏覽器不支援 WebGL,360 環景無法啟動。");
           return;
         }
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        window.ArtRuntime.bindRenderer(renderer);
         renderer.setSize(window.innerWidth, window.innerHeight, false);
         if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
         else if ("outputEncoding" in renderer && THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
@@ -699,7 +701,8 @@
           loader.load(
             file,
             function (tex) {
-              tex.minFilter = THREE.LinearFilter;
+              tex.minFilter = THREE.LinearMipmapLinearFilter;
+              tex.wrapS = THREE.RepeatWrapping;
               tex.magFilter = THREE.LinearFilter;
               tex.anisotropy = renderer.capabilities.getMaxAnisotropy() || 1;
               if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
@@ -717,14 +720,17 @@
 
         // ---- 場景切換(淡出 → 換圖 → 淡入) ----
         var current = null;
+        var sceneRequest = 0;
         function loadScene(sc) {
+          var requestId = ++sceneRequest;
           current = sc;
           updateSwitcherUI();
-          tDolly = 0; // 換場景時退回起點,避免一進場就貼在牆上
+          dragging = false;
+          targetFov = 75;
           fadeEl.classList.add("is-on");
           var ready = null, coverDone = false;
           function tryApply() {
-            if (!ready || !coverDone) return;
+            if (!ready || !coverDone || requestId !== sceneRequest) return;
             material.uniforms.map.value = ready;
             if (ready.image && ready.image.width && ready.image.height) {
               var aspect = ready.image.width / ready.image.height;
@@ -811,19 +817,27 @@
         // ---- 視角:用經緯度 (lon/lat) 控制朝向 ----
         var lon = 0, lat = 0;       // 目前朝向(度)
         var tLon = 0, tLat = 0;     // 目標朝向(平滑追蹤用)
-        // 空間感的關鍵:相機不死釘在球心。
-        // EYE_OFFSET 模擬「眼睛繞著脖子轉」—— 轉頭時視點會微幅平移,產生運動視差;
-        // dolly 則讓滾輪變成「往前走近 / 往後退開」,而不是改 FOV 的平面縮放。
-        var EYE_OFFSET = 1.6;                // 視點離旋轉軸的距離(球半徑 50)
-        var dolly = 0, tDolly = 0;           // 目前 / 目標推軌距離
-        var DOLLY_MAX = 20;
+        // 全景圖沒有深度資料；視點保持球心，縮放只調整視野角度。
+        var targetFov = 75;
         var dragging = false, lastX = 0, lastY = 0;
+        var activePointer = null;
+        var touchPoints = new Map();
+        var pinchDistance = 0;
         // 點擊 vs 拖曳:用來觸發彩蛋
         var downX = 0, downY = 0, moved = false;
 
         function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 
         canvas.addEventListener("pointerdown", function (e) {
+          if (window.ArtRuntime.paused() || (e.pointerType === "mouse" && e.button !== 0)) return;
+          touchPoints.set(e.pointerId, [e.clientX, e.clientY]);
+          if (touchPoints.size > 1) {
+            moved = true; dragging = false;
+            var pts = Array.from(touchPoints.values());
+            pinchDistance = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+            return;
+          }
+          activePointer = e.pointerId;
           dragging = true;
           moved = false;
           downX = lastX = e.clientX;
@@ -831,7 +845,15 @@
           if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         });
         window.addEventListener("pointermove", function (e) {
-          if (!dragging) return;
+          if (!touchPoints.has(e.pointerId)) return;
+          touchPoints.set(e.pointerId, [e.clientX, e.clientY]);
+          if (touchPoints.size > 1) {
+            var pts = Array.from(touchPoints.values());
+            var dist = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+            if (pinchDistance > 0) targetFov = clamp(targetFov * pinchDistance / Math.max(dist, 1), 35, 90);
+            pinchDistance = dist; moved = true; return;
+          }
+          if (!dragging || activePointer !== e.pointerId) return;
           // 拖曳方向 = 場景跟著手指走,像在原地轉頭
           tLon -= (e.clientX - lastX) * 0.13;
           tLat += (e.clientY - lastY) * 0.13;
@@ -839,10 +861,15 @@
           lastX = e.clientX; lastY = e.clientY;
           if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) moved = true;
         });
-        window.addEventListener("pointerup", function () {
+        window.addEventListener("pointerup", function (e) {
+          touchPoints.delete(e.pointerId);
+          if (activePointer !== e.pointerId) return;
           if (dragging && !moved) handleTap();
-          dragging = false;
+          dragging = false; activePointer = null; pinchDistance = 0;
         });
+        function cancelDrag() { dragging = false; activePointer = null; touchPoints.clear(); pinchDistance = 0; }
+        window.addEventListener("pointercancel", cancelDrag);
+        document.addEventListener("art:input-reset", cancelDrag);
 
         // 點擊處理:
         //   · 梵谷「過去」臥房 → 點畫作走進《星夜》(彩蛋)
@@ -877,18 +904,23 @@
         function openLightbox() {
           if (!lightboxImg.getAttribute("src")) lightboxImg.src = PHONE_PHOTO;
           lightbox.hidden = false;
+          document.getElementById("lightboxClose").focus();
         }
-        function closeLightbox() { lightbox.hidden = true; }
-        lightbox.addEventListener("click", closeLightbox);
+        function closeLightbox() { lightbox.hidden = true; canvas.focus(); }
+        lightbox.setAttribute("role", "dialog"); lightbox.setAttribute("aria-modal", "true");
+        lightbox.setAttribute("aria-label", "原圖");
+        lightbox.addEventListener("click", function (e) { if (e.target === lightbox || e.target.closest("#lightboxClose")) closeLightbox(); });
         document.addEventListener("keydown", function (e) {
           if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+          else if (e.key === "Tab" && !lightbox.hidden) {
+            e.preventDefault(); document.getElementById("lightboxClose").focus();
+          }
         });
 
         canvas.addEventListener("wheel", function (e) {
           e.preventDefault();
-          // 滾輪 = 推軌(dolly):相機沿視線前進/後退,近處放大快、遠處慢,
-          // 透視會自然變形 —— 比改 FOV 更像「走進空間」。
-          tDolly = clamp(tDolly - e.deltaY * 0.018, 0, DOLLY_MAX);
+          if (window.ArtRuntime.paused()) return;
+          targetFov = clamp(targetFov + e.deltaY * (e.deltaMode === 1 ? 0.5 : 0.035), 35, 90);
         }, { passive: false });
 
         // ---- 手機陀螺儀(可選) ----
@@ -914,17 +946,26 @@
         function enableGyro() {
           window.addEventListener("deviceorientation", onDeviceOrientation, true);
           gyroOn = true;
-          gyroBtn.classList.add("is-on");
+          gyroBtn.classList.add("is-on"); gyroBtn.setAttribute("aria-pressed", "true");
           gyroBtn.textContent = "📱 陀螺儀已開啟";
         }
         if (window.DeviceOrientationEvent) {
           gyroBtn.style.display = "block";
           gyroBtn.addEventListener("click", function () {
-            if (gyroOn) return;
+            if (gyroOn) {
+              gyroOn = false; deviceQuat = null;
+              window.removeEventListener("deviceorientation", onDeviceOrientation, true);
+              var direction = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+              tLon = lon = Math.atan2(direction.z, direction.x) * 180 / Math.PI;
+              tLat = lat = Math.asin(clamp(direction.y, -1, 1)) * 180 / Math.PI;
+              gyroBtn.classList.remove("is-on"); gyroBtn.textContent = "📱 開啟陀螺儀環視";
+              gyroBtn.setAttribute("aria-pressed", "false"); return;
+            }
             if (typeof DeviceOrientationEvent.requestPermission === "function") {
               DeviceOrientationEvent.requestPermission().then(function (res) {
                 if (res === "granted") enableGyro();
-              }).catch(function () {});
+                else gyroBtn.textContent = "📱 未獲授權，點此重試";
+              }).catch(function () { gyroBtn.textContent = "📱 無法開啟，點此重試"; });
             } else {
               enableGyro();
             }
@@ -933,34 +974,27 @@
 
         // ---- 算出相機朝向與位置 ----
         var fwd = new THREE.Vector3();
-        var right = new THREE.Vector3();
-        var upv = new THREE.Vector3();
         var target = new THREE.Vector3();
-        var clock = new THREE.Clock();
-        // 依視線方向擺放相機:視點偏移 + 推軌 + 怠速晃動(站立時身體的微幅搖晃),
-        // 三者都會讓全景球面相對視點移動,持續產生視差 —— 空間感就是從這裡來的。
-        function placeCamera(elapsed) {
-          right.crossVectors(fwd, camera.up).normalize();
-          upv.crossVectors(right, fwd).normalize();
-          var swayX = Math.sin(elapsed * 0.43) * 0.30;
-          var swayY = Math.sin(elapsed * 0.31 + 1.7) * 0.22;
-          var breathe = Math.sin(elapsed * 0.23 + 0.6) * 0.18;
-          camera.position.copy(fwd).multiplyScalar(EYE_OFFSET + dolly + breathe)
-            .addScaledVector(right, swayX)
-            .addScaledVector(upv, swayY);
+        var tick = window.ArtRuntime.createClock();
+        function placeCamera() {
+          camera.position.set(0, 0, 0);
         }
         function animate() {
           requestAnimationFrame(animate);
-          var elapsed = clock.getElapsedTime();
+          var timing = tick();
+          if (!timing.active) return;
+          var elapsed = timing.time;
+          var follow = 1 - Math.exp(-7.7 * timing.dt);
+          camera.fov += (targetFov - camera.fov) * follow;
+          camera.updateProjectionMatrix();
           material.uniforms.uTime.value = elapsed;
-          dolly += (tDolly - dolly) * 0.08;
           if (gyroOn && deviceQuat) {
             camera.quaternion.copy(deviceQuat);
             fwd.set(0, 0, -1).applyQuaternion(deviceQuat).normalize();
             placeCamera(elapsed);
           } else {
-            lon += (tLon - lon) * 0.12;
-            lat += (tLat - lat) * 0.12;
+            lon += (tLon - lon) * follow;
+            lat += (tLat - lat) * follow;
             var phi = (90 - lat) * Math.PI / 180;
             var theta = lon * Math.PI / 180;
             fwd.set(
@@ -993,11 +1027,11 @@
         // 除錯/驗證用:可在主控台切換場景與視角(對最終體驗無影響)
         window.__pano = {
           go: function (id) {
-            var all = PAINTERS.concat([STARRY]);
+            var all = PAINTERS.concat([STARRY, VANGOGH_NOW]);
             for (var i = 0; i < all.length; i++) if (all[i].id === id) { loadScene(all[i]); return; }
           },
           look: function (lonDeg, latDeg) { tLon = lon = lonDeg; tLat = lat = (latDeg || 0); },
-          walk: function (d) { tDolly = dolly = clamp(d || 0, 0, DOLLY_MAX); },
+          state: function () { return { scene: current && current.id, texture: material.uniforms.map.value?.image?.src, fov: camera.fov, targetFov: targetFov, position: camera.position.toArray(), dragging: dragging }; },
           debugLights: function (on) { material.uniforms.uDebug.value = on ? 1 : 0; }
         };
       })();

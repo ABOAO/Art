@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
+<script src="../shared/art-runtime.js"></script>
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
@@ -498,19 +500,31 @@
           text-align: center;
         }
       }
+    #hud-details {display:none;color:#bfdcff;background:#ffffff0d;border:1px solid #ffffff20;border-radius:8px;padding:8px 10px;min-height:40px;margin-top:10px;font:inherit;font-size:12px;cursor:pointer}
+      .selector-menu {visibility:hidden}.selector-menu.is-open {visibility:visible}
+      @media(max-width:720px) {
+        #hud-details {display:block}
+        .hud {max-width:min(235px,calc(100vw - 32px));max-height:42dvh;overflow:auto}
+        .hud p {font-size:12px;line-height:1.65}
+        body:not([data-info=open]) #hudInfo {display:none!important}
+        body:not([data-info=open]) .scale-note {display:none}
+        #hudLabel {font-size:12px}
+      }
     </style>
   </head>
   <body>
     <div id="scene" aria-label="Interactive 3D space scene"></div>
 
-    <aside id="hud" class="hud" aria-hidden="true">
+    <aside id="hud" class="hud" aria-label="目前星球資料">
       <span id="hudLabel" class="hud-label">Deep Space</span>
       <p id="hudDesc">拖曳旋轉視角，滾輪縮放，像漂浮在整個宇宙中觀看地球。</p>
+      <p class="scale-note" style="font-size:11px;line-height:1.6;opacity:.6;margin-top:10px">距離與尺寸經縮放；系外行星與小說世界為視覺想像。</p>
+      <button id="hud-details" type="button" aria-expanded="false" aria-controls="hudInfo">星球資料 ＋</button>
       <div id="hudInfo" class="hud-info" style="display:none">
         <dl class="hud-dl">
           <dt>構成成份</dt><dd id="hudComposition"></dd>
           <dt>重力</dt><dd id="hudGravity"></dd>
-          <dt>時間換算</dt><dd id="hudTimeConversion"></dd>
+          <dt>自轉週期</dt><dd id="hudTimeConversion"></dd>
           <dt>小知識</dt><dd id="hudFact"></dd>
         </dl>
       </div>

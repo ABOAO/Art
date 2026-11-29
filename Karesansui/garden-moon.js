@@ -1,6 +1,6 @@
 // Garden 3 — 月庭: bamboo grove, kōgetsudai sand cone, pine, lanterns and
 // a working shishi-odoshi (bamboo deer-scarer that clacks).
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 import {
   buildDeciduousTree, buildPine, buildMossMound, buildBambooGrove,
   setLeafPalette, SEASON_FLORA

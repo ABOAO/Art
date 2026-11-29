@@ -6,8 +6,8 @@ import { REAL_MAP } from "./realMapData.js";
 
 const REAL_MAP_EDGE_MARGIN = 72;
 
-export function buildCity(THREE) {
-  return buildRealCity(THREE);
+export function buildCity(THREE, groundSize = 4096) {
+  return buildRealCity(THREE, groundSize);
 }
 
 function buildProceduralCity(THREE) {
@@ -230,7 +230,7 @@ function buildProceduralCity(THREE) {
   return { group, nodes, edges, worldSize, theta, tower101, groundTex, roadHalf };
 }
 
-function buildRealCity(THREE) {
+function buildRealCity(THREE, groundSize) {
   const map = REAL_MAP;
   const group = new THREE.Group();
   const bounds = realMapBounds(map);
@@ -241,8 +241,7 @@ function buildRealCity(THREE) {
   };
   const roadHalf = 18;
 
-  // 4096px ≈ 每公尺 2.3px;整張貼圖鋪滿 1.7km 街區,2048 在中低空會糊掉
-  const TS = 4096;
+  const TS = groundSize;
   const tex = document.createElement("canvas");
   tex.width = tex.height = TS;
   const g = tex.getContext("2d");
@@ -283,7 +282,7 @@ function buildRealCity(THREE) {
 
   // 路燈光暈自發光層:沿車道灑鈉燈色光點與光帶,夜裡路網自己會亮,
   // 不吃月光方向,也讓陰影區的街道保有城市光感。
-  const GS = 2048;
+  const GS = TS / 2;
   const glowCanvas = document.createElement("canvas");
   glowCanvas.width = glowCanvas.height = GS;
   const glowCtx = glowCanvas.getContext("2d");

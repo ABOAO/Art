@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../shared/art-runtime.css">
+    <script src="../shared/art-runtime.js"></script>
     <title>ONE PIECE — 世界航行</title>
     <style>
       :root {
@@ -80,6 +80,8 @@
         line-height: 1.6;
         color: var(--text-secondary);
       }
+      #depart { margin-top: 10px; padding: 8px 14px; min-height: 40px; color: var(--accent-strong); }
+      body[data-mode=sail] #depart { display: none; }
 
       #location {
         top: 20px;
@@ -220,6 +222,9 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        flex-direction: column;
+        text-align: center;
+        padding: 20px;
         background: #02040c;
         z-index: 30;
         font-size: 15px;
@@ -237,7 +242,7 @@
       #helm button { pointer-events:auto;touch-action:none;width:52px;height:52px;padding:0;background:#091d28cc;border:1px solid #ffffff40;color:white;border-radius:50%;font-size:22px; }
       #helm button.held { background:#619dabb0; }
       @media(pointer:coarse) { body[data-driving=true] #helm { display:flex; } }
-    @media(max-width:600px) {
+    @media(max-width:760px) {
         #title{top:12px;left:12px;max-width:calc(100vw - 24px);padding:12px}
         #title h1{font-size:17px}#title p{font-size:11px}
         #location{top:112px;right:12px;max-width:calc(100vw - 24px);padding:12px}
@@ -254,6 +259,7 @@
     <div id="title" class="panel">
       <h1>ONE PIECE・世界航行</h1>
       <p id="hint">拖曳旋轉地球,點選任何一片海洋,草帽一伙就會航向那裡。</p>
+      <button type="button" id="depart" disabled>從太平洋出航</button>
     </div>
 
     <div id="location" class="panel">
@@ -264,9 +270,9 @@
     </div>
 
     <div id="controls" class="panel">
-      <button id="ship-sunny" class="active">千陽號</button>
-      <button id="ship-merry">黃金梅利號</button>
-      <button id="drive">🧭 開船模式</button>
+      <button id="ship-sunny" class="active" aria-pressed="true">千陽號</button>
+      <button id="ship-merry" aria-pressed="false">黃金梅利號</button>
+      <button id="drive" aria-pressed="false">🧭 開船模式</button>
     </div>
 
     <button id="back" class="panel">⟵ 回到世界地圖</button>
@@ -275,7 +281,7 @@
       <div><button type="button" data-helm="left" aria-label="左轉">←</button><button type="button" data-helm="right" aria-label="右轉">→</button></div>
       <div><button type="button" data-helm="down" aria-label="減速倒退">↓</button><button type="button" data-helm="up" aria-label="加速">↑</button></div>
     </div>
-    <div id="toast">這裡是陸地——請選擇海洋!</div>
+    <div id="toast" role="status"></div>
     <div id="fader"></div>
     <div id="loading">出航準備中⋯⋯</div>
 

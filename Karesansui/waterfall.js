@@ -1,6 +1,6 @@
 // Waterfall corner: rock cliff, two layered falling-water shader sheets,
 // pond, foam, mist sprites. Freezes over in winter.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 const NOISE_GLSL = `
   float wfHash(vec2 p) {

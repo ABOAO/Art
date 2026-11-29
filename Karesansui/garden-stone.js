@@ -1,6 +1,6 @@
 // Garden 2 — 石庭: fifteen stones in five groups on open gravel,
 // low walls on three sides, distant mountain ridges beyond.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 import { buildDeciduousTree, buildMossMound, setLeafPalette, SEASON_FLORA } from "./flora.js";
 import { buildWall, createRock } from "./parts.js";
 

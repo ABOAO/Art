@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../shared/art-runtime.css">
+<script src="../shared/art-runtime.js"></script>
 <title>SAD WHEELS · 股票賽道</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 <style>
   :root {
     --bg: #06080c;
@@ -51,7 +52,7 @@
   .scrim {
     position: fixed; inset: 0; z-index: 50;
     display: flex; align-items: flex-start; justify-content: center;
-    overflow-y: auto; padding: 24px 0;
+    overflow-y: auto; padding: 24px 0 max(76px, calc(env(safe-area-inset-bottom) + 64px));
     background: radial-gradient(120% 90% at 50% 0%, rgba(13,17,25,0.7), rgba(6,8,12,0.94));
     backdrop-filter: blur(2px);
     opacity: 0; transition: opacity .35s ease;
@@ -205,7 +206,7 @@
 </style>
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <canvas id="game" tabindex="-1" aria-label="股票賽道騎乘畫面"></canvas>
 
   <!-- HUD -->
   <div id="hud" class="hidden">
@@ -240,11 +241,11 @@
           <span class="flab">市場 Market</span>
           <div class="seg" id="market-seg">
             <button data-mk="TW" class="on" aria-pressed="true">台股 TWSE</button>
-            <button data-mk="US">美股 US</button>
+            <button data-mk="US" aria-pressed="false">美股 US</button>
           </div>
         </div>
         <div class="field">
-          <span class="flab">標的 Ticker</span>
+          <label class="flab" for="ticker-search">標的 Ticker</label>
           <div class="ticker-tools">
             <input class="ticker-search" id="ticker-search" type="search" autocomplete="off" spellcheck="false" placeholder="輸入代號或名稱" />
             <span class="ticker-meta" id="ticker-count">—</span>
@@ -254,9 +255,9 @@
         <div class="field">
           <span class="flab">區間 Timeframe</span>
           <div class="seg" id="tf-seg">
-            <button data-tf="D">日 1D</button>
-            <button data-tf="M" class="on">月 1M</button>
-            <button data-tf="Y">年 1Y</button>
+            <button data-tf="D" aria-pressed="false">日 1D</button>
+            <button data-tf="M" aria-pressed="true" class="on">月 1M</button>
+            <button data-tf="Y" aria-pressed="false">年 1Y</button>
           </div>
         </div>
         <div class="field">
@@ -341,7 +342,11 @@
           `<div class="vbars">${bars}</div>` +
           `<div class="vdesc">${v.desc}</div>`;
         c.setAttribute("aria-pressed", String(v.id === S.vehicle));
-        c.onclick = () => { S.vehicle = v.id; renderVehicles(); };
+        c.onclick = () => {
+          S.vehicle = v.id;
+          renderVehicles();
+          vehGrid.querySelector(".on").focus({ preventScroll: true });
+        };
         vehGrid.appendChild(c);
       });
     }
@@ -349,10 +354,10 @@
     function renderTickers() {
       const query = search.value;
       const all = window.STOCKS.MARKETS[S.market].tickers;
-      const list = window.STOCKS.search(S.market, query, 48);
+      const list = window.STOCKS.search(S.market, query, Infinity);
       // Keep an explicitly chosen custom symbol selected when the search clears.
       if (!query.trim() && !list.some(t => t.sym === S.sym)) {
-        const selected = all.find(t => t.sym === S.sym) || window.STOCKS.search(S.market, S.sym, 1)[0];
+        const selected = window.STOCKS.search(S.market, S.sym, Infinity).find(t => t.sym === S.sym);
         if (selected) list.unshift(selected);
       }
       grid.innerHTML = "";
@@ -366,6 +371,7 @@
           S.sym = t.sym;
           search.value = "";
           renderTickers();
+          grid.querySelector(".on")?.focus({ preventScroll: true });
         };
         grid.appendChild(b);
       });
@@ -374,7 +380,7 @@
     }
     search.oninput = renderTickers;
     search.onkeydown = (e) => {
-      if (e.key === "Enter") launch();
+      if (e.key === "Enter" && !e.isComposing) launch();
     };
     document.querySelectorAll("#market-seg button").forEach((b) => {
       b.onclick = () => {
@@ -407,10 +413,8 @@
       if (startBtn.disabled) return;
       const typed = search.value.trim();
       if (typed) {
-        const normalized = window.STOCKS.normalizeSymbol(S.market, typed);
-        const matches = window.STOCKS.search(S.market, typed, 48);
-        if (window.STOCKS.isValidSymbol(S.market, normalized)) S.sym = normalized;
-        else if (matches.length) S.sym = matches[0].sym;
+        const matches = window.STOCKS.search(S.market, typed, 1);
+        if (matches.length) S.sym = matches[0].sym;
         else { notice.textContent = "請選擇搜尋結果，或輸入有效的股票代號。"; return; }
       }
       notice.textContent = "";

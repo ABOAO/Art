@@ -4,7 +4,7 @@
 
 ## 操作
 
-- **地球儀模式**:拖曳旋轉、滾輪縮放,點選任一片海洋出航(點到陸地會提示重選)。
+- **地球儀模式**：拖曳旋轉、滾輪縮放，點選任一片海洋出航。也可用鍵盤選取「從太平洋出航」，前往赤道附近的偉大航路。
 - **航行模式**:拖曳環繞船身、滾輪縮放;下方按鈕切換 **千陽號** / **黃金梅利號**;左下角回到世界地圖。
 - **開船模式**:按下「🧭 開船模式」後,以 `W/↑` 加速、`S/↓` 減速倒退、`A/←`・`D/→` 轉向,鏡頭自動追尾,船尾會拖出浪花航跡;再按一次交還鏡頭。
 
@@ -24,6 +24,8 @@
 - [Thousand Sunny Ship](https://sketchfab.com/3d-models/thousand-sunny-ship-59b59a3fb0c04113af5520bce3534a20) — CC BY-SA 4.0
 - [GOIN MERRY](https://sketchfab.com/3d-models/goin-merry-c6d252d9b62b4a79b4521e19b469cc37) — CC BY 4.0
 
+本版將梅利號的船身貼圖從 8192 × 8192 縮為 4096 × 4096 JPEG。船隻模型在首次選用時載入，等候期間可用內建造型繼續航行。
+
 註:千陽號原始模型為無材質白模,`models/sunny.glb` 是以 `tools/paint_sunny.py`
 按零件烘焙頂點色的修改版(依 CC BY-SA 4.0 同授權釋出);原始檔備份於
 `models/sunny_white_original.glb`,想調整配色可改腳本內的調色盤後重跑。
@@ -41,12 +43,12 @@
 需要本機伺服器(ES modules 與 fetch 不支援 file://):
 
 ```bash
-cd Onepiece
-python3 -m http.server 8631
-# 開啟 http://127.0.0.1:8631
+# 在作品集的根目錄執行
+npm start
+# 開啟 http://127.0.0.1:8765/Onepiece/
 ```
 
 ## 資料來源
 
 - `data/land-110m.json`:Natural Earth 1:110m Land(公有領域)。
-- `vendor/`:three.js r152 與 OrbitControls。
+- `../shared/vendor/` 提供 Three.js r152 與 OrbitControls，`vendor/` 提供船隻模型的 glTF 載入器。

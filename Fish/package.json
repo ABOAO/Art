@@ -1,15 +1,11 @@
 {
   "name": "xinyi-fish-traffic",
   "version": "2.0.0",
-  "description": "信義 · 魚群車流 — a slowly rotating 3D night-model of Taipei's Xinyi District where glowing fish-schools stream along the streets, a whale glides overhead, and a big white fish hunts the schools (Three.js, no build step).",
+  "description": "信義 · 魚群車流 — glowing schools of fish and a hunting predator in a 3D night model of Taipei.",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
-  },
-  "dependencies": {
-    "vite": "latest"
-  },
-  "devDependencies": {}
+    "dev": "npm --prefix .. start",
+    "build": "node ../tools/build.mjs --fish",
+    "preview": "python3 -m http.server 4173 --bind 127.0.0.1 --directory dist"
+  }
 }

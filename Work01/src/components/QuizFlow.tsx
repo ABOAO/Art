@@ -91,12 +91,9 @@ export function QuizFlow() {
 
   const resume = useCallback(() => {
     if (!resumeCandidate) return;
-    const answeredIds = QUIZ_QUESTIONS.filter((q) => resumeCandidate.answers[q.id]).map((q) => q.id);
-    const lastAnswered = answeredIds.length > 0 ? Math.max(...answeredIds) : 0;
-    const nextIndex = Math.min(lastAnswered, TOTAL_QUESTIONS - 1);
-
+    const nextIndex = QUIZ_QUESTIONS.findIndex((q) => !resumeCandidate.answers[q.id]);
     setAnswers(resumeCandidate.answers);
-    setIndex(nextIndex);
+    setIndex(nextIndex === -1 ? TOTAL_QUESTIONS - 1 : nextIndex);
     setResumeCandidate(null);
   }, [resumeCandidate]);
 

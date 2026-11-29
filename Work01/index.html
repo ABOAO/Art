@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5f0">
+  <title>旅行人格測驗 · 你的命定國家</title>
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="preview/quiz.css">
+  <script type="module" src="preview/quiz.js"></script>
+</head>
+<body>
+  <header><a href="../">← 作品集</a><span>旅行人格測驗</span></header>
+  <main>
+    <section id="start">
+      <p class="kicker">10 題・約 60 秒</p>
+      <h1>如果明天可以消失七天，<em>你最適合去哪裡？</em></h1>
+      <p class="intro">從日常的小選擇，找到與你旅行步調相近的國家。</p>
+      <button class="primary" id="begin" type="button" disabled>開始測驗</button>
+      <noscript><p>請開啟 JavaScript 以進行測驗。</p></noscript>
+    </section>
+    <section id="quiz" hidden>
+      <label class="kicker" for="progress" id="count"></label>
+      <progress id="progress"></progress>
+      <h2 id="question" tabindex="-1"></h2>
+      <div id="answers" class="options"></div>
+      <button type="button" class="back" id="back">← 上一題</button>
+    </section>
+    <section id="result" hidden>
+      <p class="kicker">你的旅行人格</p>
+      <h2 id="persona" tabindex="-1"></h2>
+      <p class="destination" id="destination"></p>
+      <p class="intro" id="description"></p>
+      <dl><dt>推薦城市</dt><dd id="cities"></dd><dt>合拍的季節</dt><dd id="season"></dd></dl>
+      <button type="button" class="primary" id="restart">再測一次</button>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // Weather visuals: rain streaks (snow flurry in winter) + ground mist for fog.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 const RAIN_COUNT = 640;
 const AREA = { x: 19, z: 14, h: 9 };

@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ui/States';
 import { postJson } from '@/lib/client/api';
 import { trackEvent } from '@/lib/client/analytics';
 import { cacheResult, clearProgress, loadProgress } from '@/lib/client/quizStorage';
+import { isComplete } from '@/lib/quiz/scoring';
 import type { ResultView } from '@/lib/services/resultService';
 
 const CHECKS = ['旅行節奏', '探索慾', '社交偏好', '環境偏好', '計畫程度', '冒險程度'];
@@ -24,18 +25,16 @@ export function AnalysisLoader() {
   const [phase, setPhase] = useState<Phase>('analyzing');
   const [checked, setChecked] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
-  const started = useRef(false);
+  const submission = useRef<Promise<{ result: ResultView }> | null>(null);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-
     const progress = loadProgress();
-    if (!progress || Object.keys(progress.answers).length === 0) {
+    if (!progress || !isComplete(progress.answers)) {
       router.replace('/quiz');
       return;
     }
 
+    let active = true;
     const startedAt = Date.now();
     const timers: number[] = [];
 
@@ -47,10 +46,11 @@ export function AnalysisLoader() {
 
     void (async () => {
       try {
-        const { result } = await postJson<{ result: ResultView }>('/api/quiz/complete', {
+        submission.current ??= postJson<{ result: ResultView }>('/api/quiz/complete', {
           answers: progress.answers,
         });
-
+        const { result } = await submission.current;
+        if (!active) return;
         cacheResult(result);
         clearProgress();
         trackEvent('quiz_complete', {
@@ -66,12 +66,16 @@ export function AnalysisLoader() {
           }, Math.max(0, MIN_DURATION - elapsed)),
         );
       } catch (error) {
+        if (!active) return;
         setErrorMessage(error instanceof Error ? error.message : '分析失敗，請重新作答。');
         setPhase('error');
       }
     })();
 
-    return () => timers.forEach((id) => window.clearTimeout(id));
+    return () => {
+      active = false;
+      timers.forEach((id) => window.clearTimeout(id));
+    };
   }, [router]);
 
   if (phase === 'error') {

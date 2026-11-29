@@ -138,7 +138,11 @@
     if (q) {
       list = mk.tickers.filter((t) => t.sym.includes(q) || t.name.toUpperCase().includes(q));
       const exact = normalizeSymbol(market, q);
-      if (isValidSymbol(market, exact) && !list.some((t) => t.sym === exact)) list = [tickerFor(market, exact), ...list];
+      if (isValidSymbol(market, exact)) {
+        const known = findTicker(market, exact);
+        if (known) list = [known, ...list.filter(t => t.sym !== exact)];
+        else list = [...list, tickerFor(market, exact)];
+      }
     }
     return list.slice(0, limit);
   }

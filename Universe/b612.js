@@ -1,4 +1,4 @@
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 // ——— B612 · 小王子的星球 ———
 // 依照《小王子》原著還原的場景道具:

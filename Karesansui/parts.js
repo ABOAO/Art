@@ -1,5 +1,5 @@
 // Shared garden parts: walls, rocks (with winter snow caps), stone lanterns.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 // Reusable surface maps, generated locally with deterministic grain and mineral veins.
 function surfaceTexture(kind) {
@@ -75,8 +75,9 @@ export function createRock(parent, snowGroup, seed, sx, sy, sz, x, z, ry) {
     const sum = sums.get(key) || new THREE.Vector3(); sum.add(new THREE.Vector3().fromBufferAttribute(normals, i)); sums.set(key, sum);
   }
   for (let i = 0; i < pos.count; i++) { const n = sums.get(keys[i]).clone().normalize(); normals.setXYZ(i, n.x, n.y, n.z); }
-  const mat = wettable(new THREE.MeshStandardMaterial({ color: 0x767b72, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.055, roughness: 0.93 }));
+  const mat = new THREE.MeshStandardMaterial({ color: 0x767b72, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.055, roughness: 0.93 });
   mat.color.offsetHSL((Math.sin(seed * 3.1) * 0.5) * 0.03, 0, Math.cos(seed * 2.3) * 0.05);
+  wettable(mat);
   const rock = new THREE.Mesh(geo, mat);
   rock.scale.set(sx, sy, sz);
   rock.position.set(x, sy * 0.62, z);

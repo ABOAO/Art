@@ -131,8 +131,8 @@ class Fluid {
     dt = Math.min(dt, 0.05);
     this.confine(dt);
 
-    this.u0.set(this.u);
-    this.v0.set(this.v);
+    [this.u, this.u0] = [this.u0, this.u];
+    [this.v, this.v0] = [this.v0, this.v];
     this.advect(1, this.u, this.u0, this.u0, this.v0, dt);
     this.advect(2, this.v, this.v0, this.u0, this.v0, dt);
     this.project(this.u, this.v, this.p, this.div);
@@ -144,12 +144,31 @@ class Fluid {
     }
 
     const dd = Math.pow(this.dyeDecay, dt * 60);
-    for (let ch = 0; ch < 3; ch++) {
-      this.dye0[ch].set(this.dye[ch]);
-      this.advect(0, this.dye[ch], this.dye0[ch], this.u, this.v, dt);
-      const d = this.dye[ch];
-      for (let i = 0; i < this.size; i++) d[i] *= dd;
+    [this.dye, this.dye0] = [this.dye0, this.dye];
+    this.advectPigment(dt, dd);
+  }
+
+  // All three pigments trace back through the same velocity field.
+  advectPigment(dt, decay) {
+    const stride = this.w + 2;
+    for (let j = 1; j <= this.h; j++) {
+      let idx = 1 + stride * j;
+      for (let i = 1; i <= this.w; i++, idx++) {
+        const x = Math.max(0.5, Math.min(this.w + 0.5, i - dt * this.u[idx]));
+        const y = Math.max(0.5, Math.min(this.h + 0.5, j - dt * this.v[idx]));
+        const left = Math.floor(x), top = Math.floor(y);
+        const fx = x - left, fy = y - top;
+        const corner = left + stride * top;
+        const a = (1 - fx) * (1 - fy), b = fx * (1 - fy);
+        const c = (1 - fx) * fy, d = fx * fy;
+        for (let ch = 0; ch < 3; ch++) {
+          const src = this.dye0[ch];
+          this.dye[ch][idx] = decay * (a * src[corner] + b * src[corner + 1]
+            + c * src[corner + stride] + d * src[corner + stride + 1]);
+        }
+      }
     }
+    for (const channel of this.dye) this.setBnd(0, channel);
   }
 
   /* x, y in cell coords. dx, dy in cells/sec. */
@@ -197,7 +216,7 @@ class Fluid {
   maxDye() {
     let m = 0;
     const dR = this.dye[0], dG = this.dye[1], dB = this.dye[2];
-    for (let i = 0; i < this.size; i += 7) {
+    for (let i = 0; i < this.size; i++) {
       const s = dR[i] + dG[i] + dB[i];
       if (s > m) m = s;
     }

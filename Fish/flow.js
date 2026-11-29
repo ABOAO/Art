@@ -784,11 +784,11 @@ export class FlowSystem {
     const glowTex = makeGlow(THREE);
     this._glowTex = glowTex;
     this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({
-      size: 14,
+      size: 9,
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 1.0,
+      opacity: 0.45,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: true,
@@ -798,11 +798,11 @@ export class FlowSystem {
     scene.add(this.points);
 
     this.glow = new THREE.Points(this.geo, new THREE.PointsMaterial({
-      size: 40,
+      size: 32,
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.54,
+      opacity: 0.3,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: true,
@@ -811,19 +811,10 @@ export class FlowSystem {
     this.glow.frustumCulled = false;
     scene.add(this.glow);
 
-    const fishGeo = new THREE.ConeGeometry(2.6, 12, 8);
-    fishGeo.rotateZ(-Math.PI / 2);
-    fishGeo.translate(2.2, 0, 0);
+    const fishGeo = makeFishGeometry(THREE);
     this.fishMesh = new THREE.InstancedMesh(
       fishGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 1.0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        depthTest: true,
-      }),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
       N
     );
     this.fishMesh.frustumCulled = false;
@@ -841,15 +832,17 @@ export class FlowSystem {
 
   _initPredatorRender(THREE, scene) {
     const cfg = this.config;
-    this.predatorCold = new THREE.Color(0x18516a);
+    this.predatorCold = new THREE.Color(0x80dce9);
     this.predatorHot = new THREE.Color(0xff3d34);
     this.predatorHeadCold = new THREE.Color(0xf5fbff);
     this.predatorHeadHot = new THREE.Color(0xffb1a5);
 
     const group = new THREE.Group();
     this.predatorGroup = group;
-
-    group.traverse((obj) => { obj.renderOrder = 42; });
+    this.predatorMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const body = new THREE.Mesh(this.fishMesh.geometry, this.predatorMaterial);
+    body.scale.setScalar(3.2);
+    group.add(body);
     group.position.set(0, 28, 0);
     scene.add(group);
 
@@ -914,7 +907,7 @@ export class FlowSystem {
       map: this._glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 1.0,
+      opacity: 0.15,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: true,
@@ -1223,6 +1216,7 @@ export class FlowSystem {
 
     this.predatorGroup.position.set(p.x, p.y, p.z);
     this.predatorGroup.rotation.y = p.heading;
+    this.predatorMaterial.color.copy(this.predatorCold).lerp(this.predatorHot, hot);
     const scale = 1 + hot * 0.16;
     this.predatorGroup.scale.set(scale, scale, scale);
 
@@ -1235,9 +1229,9 @@ export class FlowSystem {
     this.headPos[2] = p.z;
     this.headGeo.attributes.position.needsUpdate = true;
     this.head.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
-    this.head.material.opacity = 0.92 + hot * 0.08;
+    this.head.material.opacity = 0.25 + hot * 0.12;
     this.headHalo.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
-    this.headHalo.material.opacity = 0.42 + hot * 0.34;
+    this.headHalo.material.opacity = 0.17 + hot * 0.13;
 
     p.trail.unshift({ x: p.x, y: p.y, z: p.z, hot });
     if (p.trail.length > this.trailN) p.trail.pop();
@@ -1546,6 +1540,33 @@ export class FlowSystem {
     this.fishMesh.setMatrixAt(i, this.dummy.matrix);
     this.fishMesh.setColorAt(i, this.renderColor);
   }
+}
+
+// A tapered body and split tail keep the silhouette legible from above and at street level.
+function makeFishGeometry(THREE) {
+  const positions = [];
+  const colors = [];
+  function facet(a, b, c, shade) {
+    positions.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) colors.push(shade, shade, shade);
+  }
+  const nose = [6.8, 0, 0], neck = [-3.8, 0, 0];
+  const bodyRing = [[1.5, 1.8, 0], [1.5, 0, 2.1], [1.5, -1.6, 0], [1.5, 0, -2.1]];
+  const tones = [0.95, 0.58, 0.48, 0.78];
+  bodyRing.forEach((edge, i) => {
+    const next = bodyRing[(i + 1) % bodyRing.length];
+    facet(nose, edge, next, tones[i]);
+    facet(neck, next, edge, tones[i] * 0.8);
+  });
+  const fork = [-5.6, 0, 0];
+  for (const side of [-1, 1]) {
+    facet(neck, fork, [-7.6, 1.35 * side, 2.1 * side], 0.8);
+    facet([1.4, 0, 1.2 * side], [-1.7, -0.45, 3.4 * side], [-1.6, 0, side], 0.57);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geometry;
 }
 
 function makeGlow(THREE) {

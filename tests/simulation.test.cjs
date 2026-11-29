@@ -72,6 +72,7 @@ test('a zero or invalid fluid time step cannot mutate or poison the simulation',
 test('ticker searches resolve names without inventing an invalid custom symbol', () => {
   const matches = STOCKS.search('TW', '台積電');
   assert.equal(matches.length, 1); assert.equal(matches[0].sym, '2330');
+  assert.equal(STOCKS.search('US', 'Apple')[0].sym, 'AAPL');
   assert.equal(STOCKS.search('TW', '<img src=x onerror=alert(1)>').length, 0);
 });
 test('custom symbols support numeric Taiwan tickers and US share classes', () => {
@@ -95,4 +96,37 @@ test('shared clocks freeze on pause and discard elapsed background time on resum
   close(ticker(0).time, 0); close(ticker(16).dt, 0.016);
   document.hidden = true; close(ticker(5000).dt, 0);
   document.hidden = false; close(ticker(10000).dt, 0); close(ticker(10016).time, 0.032);
+});
+
+test('pausing cancels the frame request and resuming starts exactly one fresh frame', () => {
+  const document = new EventTarget();
+  document.currentScript = { src: 'http://localhost/shared/art-runtime.js' };
+  document.hidden = false;
+  const frames = new Map();
+  let requestId = 0;
+  const { ArtRuntime } = load('shared/art-runtime.js', {
+    document, URL, CustomEvent, window: new EventTarget(),
+    requestAnimationFrame(callback) { frames.set(++requestId, callback); return requestId; },
+    cancelAnimationFrame(id) { frames.delete(id); }
+  });
+  const clock = ArtRuntime.createClock();
+  const steps = [];
+  ArtRuntime.startAnimation(now => steps.push(clock(now).dt));
+  function displayFrame(now) {
+    assert.equal(frames.size, 1);
+    const [id, callback] = frames.entries().next().value;
+    frames.delete(id);
+    callback(now);
+  }
+  displayFrame(0);
+  displayFrame(16);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(frames.size, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  displayFrame(9000);
+  displayFrame(9016);
+  assert.deepEqual(steps, [0, 0.016, 0, 0.016]);
 });

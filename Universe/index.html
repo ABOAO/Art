@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
-    <title>Universe Explorer</title>
+    <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../shared/art-runtime.css">
+    <script src="../shared/art-runtime.js"></script>
+    <title>宇宙 Universe Explorer</title>
     <style>
       :root {
         color-scheme: dark;
@@ -162,7 +162,10 @@
         flex-direction: column;
         align-items: flex-end;
         gap: 10px;
+        pointer-events: none;
       }
+      .control-cluster > :is(.view-mode-toggle, .split-button) { pointer-events: auto; }
+      .view-mode-button:disabled { opacity: .46; cursor: default; }
 
       .selector-menu {
         min-width: 220px;
@@ -513,7 +516,7 @@
     </style>
   </head>
   <body>
-    <div id="scene" aria-label="Interactive 3D space scene"></div>
+    <div id="scene" aria-label="互動宇宙場景"></div>
 
     <aside id="hud" class="hud" aria-label="目前星球資料">
       <span id="hudLabel" class="hud-label">Deep Space</span>
@@ -540,7 +543,7 @@
       <div
         id="selectorMenu"
         class="selector-menu"
-        role="menu"
+        role="region"
         aria-label="選擇視角來源"
       ></div>
 
@@ -565,7 +568,6 @@
           id="menuButton"
           class="menu-button"
           type="button"
-          aria-haspopup="menu"
           aria-expanded="false"
           aria-controls="selectorMenu"
           aria-label="展開星球選單"

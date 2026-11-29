@@ -1,5 +1,5 @@
-import * as THREE from "./vendor/three.module.js";
-import { OrbitControls } from "./vendor/OrbitControls.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
+import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 
 // ---------------------------------------------------------------------------
 // ONE PIECE・世界航行
@@ -22,6 +22,7 @@ const el = {
   btnSunny: document.getElementById("ship-sunny"),
   btnMerry: document.getElementById("ship-merry"),
   btnDrive: document.getElementById("drive"),
+  depart: document.getElementById("depart"),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -33,6 +34,7 @@ renderer.toneMappingExposure = 1.28;
 app.appendChild(renderer.domElement);
 
 const tick = window.ArtRuntime.createClock();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let transitionToken = 0;
 let transitioning = false;
 let mode = "globe"; // 'globe' | 'sail'
@@ -276,7 +278,7 @@ globeControls.dampingFactor = 0.06;
 globeControls.enablePan = false;
 globeControls.minDistance = 1.5;
 globeControls.maxDistance = 5;
-globeControls.autoRotate = true;
+globeControls.autoRotate = !reducedMotion.matches;
 globeControls.autoRotateSpeed = 0.55;
 globeControls.addEventListener("start", () => {
   globeControls.autoRotate = false;
@@ -373,15 +375,21 @@ const sunLight = new THREE.DirectionalLight(0xffe9b0, 3.6);
 sailScene.add(sunLight);
 
 // --- 天空圓頂：照片級火燒雲全景，並與海面共用以得到真正鏡射 ---
-const fireCloudTexture = new THREE.TextureLoader().load("./assets/fire-cloud-panorama.png");
-fireCloudTexture.colorSpace = THREE.SRGBColorSpace;
-fireCloudTexture.wrapS = THREE.RepeatWrapping;
-fireCloudTexture.wrapT = THREE.ClampToEdgeWrapping;
-fireCloudTexture.minFilter = THREE.LinearMipmapLinearFilter;
-fireCloudTexture.magFilter = THREE.LinearFilter;
-fireCloudTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-fireCloudTexture.mapping = THREE.EquirectangularReflectionMapping;
-sailScene.environment = fireCloudTexture;
+let skyRequested = false;
+function loadSky() {
+  if (skyRequested) return;
+  skyRequested = true;
+  new THREE.TextureLoader().load("./assets/fire-cloud-panorama.png", texture => {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    skyUniforms.uSkyMap.value = texture;
+    waterUniforms.uSkyMap.value = texture;
+    skyUniforms.uHasSkyMap.value = true;
+    sailScene.environment = texture;
+  }, undefined, () => { skyRequested = false; });
+}
 
 const skyUniforms = {
   uTop: { value: new THREE.Color(0x1b5fb8) },
@@ -389,7 +397,8 @@ const skyUniforms = {
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, 0.2).normalize() },
   uTime: { value: 0 },
   uRotation: { value: 0.25 },
-  uSkyMap: { value: fireCloudTexture },
+  uSkyMap: { value: null },
+  uHasSkyMap: { value: false },
 };
 const skyDome = new THREE.Mesh(
   new THREE.SphereGeometry(420, 32, 16),
@@ -413,6 +422,7 @@ const skyDome = new THREE.Mesh(
       varying vec3 vPos;
 
       uniform sampler2D uSkyMap;
+      uniform bool uHasSkyMap;
       const float PI = 3.141592653589793;
 
       vec2 skyUV(vec3 d) {
@@ -424,7 +434,7 @@ const skyDome = new THREE.Mesh(
         vec3 d = normalize(vPos);
         vec2 uv = skyUV(d);
         uv.x = uv.x + uRotation;
-        vec3 col = texture2D(uSkyMap, uv).rgb;
+        vec3 col = uHasSkyMap ? texture2D(uSkyMap, uv).rgb : mix(uBottom, uTop, smoothstep(0.0, 0.75, d.y));
         // The reference is deliberately punchy rather than physically neutral.
         col = pow(col, vec3(0.88));
         col *= vec3(0.96, 1.0, 1.08);
@@ -556,7 +566,7 @@ const reflectionBias = new THREE.Matrix4().set(
 const reflectionLook = new THREE.Vector3();
 
 function resizeReflectionTarget(w, h) {
-  const scale = Math.min(renderer.getPixelRatio(), 1.5);
+  const scale = Math.min(renderer.getPixelRatio(), 1.5) * (matchMedia("(pointer: coarse)").matches ? 0.5 : 0.75);
   reflectionTarget.setSize(
     Math.min(2048, Math.ceil(w * scale)),
     Math.min(1280, Math.ceil(h * scale)),
@@ -574,7 +584,7 @@ const waterUniforms = {
   uFogColor: { value: new THREE.Color(0xbdd9ee) },
   uFogRange: { value: new THREE.Vector2(120, 400) },
   uRotation: { value: 0.25 },
-  uSkyMap: { value: fireCloudTexture },
+  uSkyMap: { value: null },
   uReflectionMap: { value: reflectionTarget.texture },
   uReflectionMatrix: { value: reflectionMatrix },
 };
@@ -984,8 +994,7 @@ function ringPlace(g, geo, material, a, b, y, angles, flatten = 0.5) {
   }
 }
 
-function buildSunny() {
-  const g = new THREE.Group();
+function buildSunny(g) {
   const woodDark = mat(0x6e4423);
   const wood = mat(0xa9713d);
   const woodLight = mat(0xcb9a63);
@@ -1099,15 +1108,13 @@ function buildSunny() {
   put(g, new THREE.BoxGeometry(0.16, 1.2, 0.6), woodDark, [0, 0.05, -4.6]);
 
   g.userData.baseScale = 1;
-  return g;
 }
 
 // ---------------------------------------------------------------------------
 // 黃金梅利號 Going Merry
 // ---------------------------------------------------------------------------
 
-function buildMerry() {
-  const g = new THREE.Group();
+function buildMerry(g) {
   const tan = mat(0xcaa768);
   const tanDark = mat(0x9a7444);
   const white = mat(0xf2ecd9);
@@ -1211,11 +1218,10 @@ function buildMerry() {
 
   g.scale.setScalar(0.94);
   g.userData.baseScale = 0.94;
-  return g;
 }
 
-const shipSunny = buildSunny();
-const shipMerry = buildMerry();
+const shipSunny = new THREE.Group();
+const shipMerry = new THREE.Group();
 shipMerry.visible = false;
 const shipRig = new THREE.Group();
 shipRig.add(shipSunny, shipMerry);
@@ -1227,11 +1233,14 @@ let shipPopT = 1; // 換船時的縮放動畫進度
 function setShip(name) {
   if (activeShip === name) return;
   activeShip = name;
+  loadShip(name);
   shipSunny.visible = name === "sunny";
   shipMerry.visible = name === "merry";
   shipPopT = 0;
   el.btnSunny.classList.toggle("active", name === "sunny");
   el.btnMerry.classList.toggle("active", name === "merry");
+  el.btnSunny.setAttribute("aria-pressed", String(name === "sunny"));
+  el.btnMerry.setAttribute("aria-pressed", String(name === "merry"));
 }
 
 el.btnSunny.addEventListener("click", () => setShip("sunny"));
@@ -1365,18 +1374,17 @@ async function tryLoadGLB(name, group, targetLen) {
       `models/${name}/scene.glb`,
       `models/${name}/scene.gltf`,
     ];
-    let url = null;
+    const { GLTFLoader } = await import("./vendor/GLTFLoader.module.js");
+    const loader = new GLTFLoader();
+    let model;
     for (const candidate of candidates) {
-      const head = await fetch(candidate, { method: "HEAD" });
-      if (head.ok) {
-        url = candidate;
+      try {
+        model = (await loader.loadAsync(candidate)).scene;
         break;
+      } catch (error) {
+        if (candidate === candidates.at(-1)) throw error;
       }
     }
-    if (!url) return;
-    const { GLTFLoader } = await import("./vendor/GLTFLoader.module.js");
-    const gltf = await new GLTFLoader().loadAsync(url);
-    const model = gltf.scene;
     model.rotation.y = MODEL_YAW[name] ?? 0;
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
@@ -1387,15 +1395,31 @@ async function tryLoadGLB(name, group, targetLen) {
     model.position.x -= center.x;
     model.position.z -= center.z;
     model.position.y -= box.min.y + targetLen * 0.06; // 船底略沉入水面
+    const geometries = new Set();
+    group.traverse(child => {
+      if (child.geometry) geometries.add(child.geometry);
+      if (child.material?.map === sailTexture || child.material?.map === flagTexture) child.material.dispose();
+      if (child.userData.isFlag) flags.splice(flags.indexOf(child), 1);
+    });
     group.clear();
+    geometries.forEach(geometry => geometry.dispose());
     group.add(model);
-    console.info(`已載入自訂模型 ${url}`);
   } catch (err) {
     console.warn(`models/${name} 載入失敗,沿用內建模型`, err);
   }
 }
-tryLoadGLB("sunny", shipSunny, 11);
-tryLoadGLB("merry", shipMerry, 9);
+const requestedShips = new Set();
+function loadShip(name) {
+  if (requestedShips.has(name)) return;
+  requestedShips.add(name);
+  if (name === "sunny") {
+    buildSunny(shipSunny);
+    tryLoadGLB(name, shipSunny, 11);
+  } else {
+    buildMerry(shipMerry);
+    tryLoadGLB(name, shipMerry, 9);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 依點選位置設定航行場景的氣候與擺設
@@ -1464,11 +1488,15 @@ function themeSail(lat, lon) {
 // ---------------------------------------------------------------------------
 
 function enterSail(lat, lon) {
+  if (mode !== "globe" || transitioning || window.ArtRuntime.paused()) return;
   const token = ++transitionToken; transitioning = true;
+  loadSky();
+  loadShip(activeShip);
   themeSail(lat, lon);
   el.fader.classList.add("on");
   setTimeout(() => {
     if (token !== transitionToken) return;
+    const moveFocus = document.activeElement === el.depart;
     transitioning = false; mode = "sail"; document.body.dataset.mode = "sail";
     globeControls.enabled = false;
     drive.pos.set(0, 0, 0);
@@ -1481,29 +1509,34 @@ function enterSail(lat, lon) {
     el.location.classList.add("visible");
     el.controls.classList.add("visible");
     el.back.classList.add("visible");
+    if (moveFocus) (activeShip === "sunny" ? el.btnSunny : el.btnMerry).focus();
     el.fader.classList.remove("on");
-  }, 580);
+  }, reducedMotion.matches ? 0 : 580);
 }
 
 function enterGlobe() {
+  if (mode !== "sail" || transitioning) return;
   const token = ++transitionToken; transitioning = true; drive.keys.clear();
   el.fader.classList.add("on");
   setTimeout(() => {
     if (token !== transitionToken) return;
+    const moveFocus = document.activeElement === el.back;
     transitioning = false; mode = "globe"; document.body.dataset.mode = "globe";
     setDrive(false);
     sailControls.enabled = false;
     globeControls.enabled = true;
-    globeControls.autoRotate = true;
+    globeControls.autoRotate = !reducedMotion.matches;
     el.location.classList.remove("visible");
     el.controls.classList.remove("visible");
     el.back.classList.remove("visible");
+    if (moveFocus) el.depart.focus();
     el.hint.textContent = "拖曳旋轉地球,點選任何一片海洋,草帽一伙就會航向那裡。";
     el.fader.classList.remove("on");
-  }, 580);
+  }, reducedMotion.matches ? 0 : 580);
 }
 
 el.back.addEventListener("click", enterGlobe);
+el.depart.addEventListener("click", () => enterSail(5, -150));
 
 // 點選地球:與拖曳旋轉區分(位移小於門檻才算點擊)
 const raycaster = new THREE.Raycaster();
@@ -1583,9 +1616,8 @@ function renderWaterReflection() {
   wakePoints.visible = wakeWasVisible;
 }
 
-function animate() {
-  requestAnimationFrame(animate);
-  const { dt, time: t, active } = tick();
+function animate(now) {
+  const { dt, time: t, active } = tick(now);
   if (!active) return;
 
   if (mode === "globe") {
@@ -1645,6 +1677,8 @@ function animate() {
   const sunDir = waterUniforms.uSunDir.value;
   sunSprite.position.set(px + sunDir.x * 390, sunDir.y * 390, pz + sunDir.z * 390);
   sunLight.position.set(px + sunDir.x * 100, sunDir.y * 100, pz + sunDir.z * 100);
+  sunLight.target.position.set(px, 0, pz);
+  sunLight.target.updateMatrixWorld();
 
   // 鏡頭:開船時追尾,否則自由環繞
   if (drive.on) {
@@ -1779,11 +1813,20 @@ async function init() {
     const geojson = await res.json();
     buildGlobe(buildMapTexture(geojson));
     el.loading.classList.add("off");
-    animate();
+    el.depart.disabled = false;
+    window.ArtRuntime.startAnimation(animate);
   } catch (err) {
     console.error(err);
-    el.loading.textContent =
-      "無法載入地圖資料——請用本機伺服器開啟(例如:python3 -m http.server)";
+    const message = document.createElement("p");
+    message.textContent = "無法載入世界地圖，請檢查連線後再試一次。";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "重新載入地圖";
+    retry.onclick = () => {
+      el.loading.textContent = "正在重新載入地圖…";
+      init().then(() => { if (!el.depart.disabled) el.depart.focus(); });
+    };
+    el.loading.replaceChildren(message, retry);
   }
 }
 

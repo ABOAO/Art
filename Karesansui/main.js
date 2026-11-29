@@ -1,6 +1,6 @@
 // Karesansui v2 — three gardens, four times of day, weather, synthesized ambience.
-import * as THREE from "./vendor/three.module.js";
-import { OrbitControls } from "./vendor/OrbitControls.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
+import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 import { createSand, FIELD } from "./sand.js";
 import { FallingParticles } from "./flora.js";
 import { createSky } from "./sky.js";
@@ -28,6 +28,12 @@ scene.fog = new THREE.Fog(0xf2dcc0, 15, 38);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 160);
 camera.position.set(4.6, 5.6, 10.8);
+function fitCamera() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.zoom = Math.min(1, Math.max(0.42, camera.aspect));
+  camera.updateProjectionMatrix();
+}
+fitCamera();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 window.ArtRuntime.bindRenderer(renderer);
@@ -57,7 +63,8 @@ scene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xffdfad, 4.0);
 keyLight.position.set(6.5, 5.2, 6.0);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+const shadowSize = matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+keyLight.shadow.mapSize.set(shadowSize, shadowSize);
 keyLight.shadow.camera.left = -11;
 keyLight.shadow.camera.right = 11;
 keyLight.shadow.camera.top = 11;
@@ -120,17 +127,11 @@ for (let i = 0; i < 14; i += 1) {
 scene.add(veranda);
 
 // ---------- gardens ----------
-const gardens = {
-  island: buildIslandGarden(),
-  stone: buildStoneGarden(),
-  moon: buildMoonGarden()
-};
-Object.values(gardens).forEach((g) => {
-  g.group.visible = false;
-  scene.add(g.group);
-});
+const gardenBuilders = { island: buildIslandGarden, stone: buildStoneGarden, moon: buildMoonGarden };
+const gardens = new Map();
+let wetMaterials = [];
 const particles = new FallingParticles(scene);
-const activeGarden = () => gardens[state.garden];
+const activeGarden = () => gardens.get(state.garden);
 
 // ---------- environment (time × weather × season) ----------
 const C = (hex) => new THREE.Color(hex);
@@ -267,9 +268,7 @@ function applyEnv() {
   scene.fog.near = env.fogNear;
   scene.fog.far = env.fogFar;
   sky.apply(env);
-  Object.values(gardens).forEach((g) => {
-    g.lanternLights.forEach((l) => { l.intensity = env.lantern; });
-  });
+  activeGarden().lanternLights.forEach((light) => { light.intensity = env.lantern; });
 }
 
 // ---------- seasons / sand tones ----------
@@ -294,7 +293,7 @@ function refreshAtmosphere() {
 
 function applySeason(season, silent) {
   state.season = season;
-  Object.values(gardens).forEach((g) => g.applySeason(season));
+  activeGarden().applySeason(season);
   sand.setTone(SEASONS[season].sand);
   const rainButton = document.querySelector('[data-weather="rain"]');
   rainButton.querySelector(".glyph").textContent = season === "winter" ? "雪" : "雨";
@@ -329,15 +328,31 @@ function applyWeather(weather, silent) {
 }
 
 function applyGarden(garden, silent) {
-  if (state.raking) endRake();
+  const previous = activeGarden();
+  if (previous && garden === state.garden) return;
+  endRake();
   clearTimeout(state.saveTimer);
-  if (activeGarden()?.group.visible) sand.save(sandKey(state.garden));
+  if (previous) {
+    saveSand();
+    scene.remove(previous.group);
+  }
   sand.cancelLoad();
   state.garden = garden;
-  Object.entries(gardens).forEach(([name, g]) => { g.group.visible = name === garden; });
+  if (!gardens.has(garden)) {
+    const built = gardenBuilders[garden]();
+    const materials = new Set();
+    built.group.traverse(object => {
+      if (object.material?.userData.dryColor) materials.add(object.material);
+    });
+    built.wetMaterials = [...materials];
+    gardens.set(garden, built);
+  }
   const g = activeGarden();
-  sand.classic(g.sandFeatures);
-  sand.load(sandKey(garden), () => sand.classic(g.sandFeatures));
+  scene.add(g.group);
+  wetMaterials = g.wetMaterials;
+  g.applySeason(state.season);
+  sand.classic(g.sandFeatures, false);
+  sand.load(sandKey(garden), () => sand.classic(g.sandFeatures, false));
   particles.configure(g.particleConfig(state.season));
   refreshAtmosphere();
   setActive("[data-scene]", garden);
@@ -350,6 +365,7 @@ const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const hitPoint = new THREE.Vector3();
+const previousRakePoint = new THREE.Vector3();
 
 function pointerToGround(event) {
   const rect = renderer.domElement.getBoundingClientRect();
@@ -364,47 +380,73 @@ function insideField(p) {
   return Math.abs(p.x) < FIELD.w / 2 - 0.1 && Math.abs(p.z) < FIELD.d / 2 - 0.1;
 }
 
+function crossesIsland(from, to) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const lengthSq = dx * dx + dz * dz;
+  return activeGarden().sandFeatures.some(f => {
+    const t = lengthSq ? THREE.MathUtils.clamp(((f.x - from.x) * dx + (f.z - from.z) * dz) / lengthSq, 0, 1) : 0;
+    return Math.hypot(from.x + t * dx - f.x, from.z + t * dz - f.z) < f.r * 0.82;
+  });
+}
+
 renderer.domElement.addEventListener("pointerdown", (event) => {
   if (window.ArtRuntime.paused() || state.raking || state.tool !== "rake" || event.button !== 0) return;
   const p = pointerToGround(event);
   if (!p || !insideField(p)) return;
-  if (activeGarden().sandFeatures.some(f => Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.82)) return;
+  if (crossesIsland(p, p) || !sand.begin(p)) return;
+  event.stopImmediatePropagation();
+  previousRakePoint.copy(p);
   state.raking = true;
   state.rakePointer = event.pointerId;
   controls.enabled = false;
-  sand.begin(p);
   renderer.domElement.setPointerCapture(event.pointerId);
   renderer.domElement.classList.add("raking");
-});
+}, { capture: true });
 
 renderer.domElement.addEventListener("pointermove", (event) => {
   if (!state.raking || event.pointerId !== state.rakePointer) return;
   const p = pointerToGround(event);
-  if (!p) return;
-  p.x = Math.max(-FIELD.w / 2 + 0.05, Math.min(FIELD.w / 2 - 0.05, p.x));
-  p.z = Math.max(-FIELD.d / 2 + 0.05, Math.min(FIELD.d / 2 - 0.05, p.z));
-  if (activeGarden().sandFeatures.some(f => Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.82)) { sand.end(); state.rakeInterrupted = true; return; }
-  if (state.rakeInterrupted) { sand.begin(p); state.rakeInterrupted = false; } else sand.move(p);
+  if (!p || !insideField(p) || crossesIsland(p, p)) {
+    sand.end();
+    state.rakeInterrupted = true;
+    return;
+  }
+  if (state.rakeInterrupted || crossesIsland(previousRakePoint, p)) {
+    sand.begin(p);
+    state.rakeInterrupted = false;
+  } else {
+    sand.move(p);
+  }
+  previousRakePoint.copy(p);
 });
 
 function endRake(event) {
   if (!state.raking || (event && event.pointerId !== state.rakePointer)) return;
   state.raking = false;
   state.rakeInterrupted = false;
-  controls.enabled = true;
+  controls.enabled = !window.ArtRuntime.paused();
   sand.end();
   renderer.domElement.classList.remove("raking");
-  if (event && renderer.domElement.hasPointerCapture(event.pointerId)) {
-    renderer.domElement.releasePointerCapture(event.pointerId);
+  if (renderer.domElement.hasPointerCapture(state.rakePointer)) {
+    renderer.domElement.releasePointerCapture(state.rakePointer);
   }
   clearTimeout(state.saveTimer);
-  state.saveTimer = setTimeout(() => sand.save(sandKey(state.garden)), 700);
+  state.saveTimer = setTimeout(saveSand, 700);
 }
 renderer.domElement.addEventListener("pointerup", endRake);
-renderer.domElement.addEventListener("pointercancel", endRake);
+renderer.domElement.addEventListener("pointercancel", event => {
+  if (state.raking && event.pointerId === state.rakePointer) {
+    event.stopImmediatePropagation();
+    endRake(event);
+  }
+}, { capture: true });
 renderer.domElement.addEventListener("lostpointercapture", endRake);
 document.addEventListener("art:input-reset", () => endRake());
-window.addEventListener("pagehide", () => { endRake(); sand.save(sandKey(state.garden)); });
+function saveSand() {
+  if (!sand.save(sandKey(state.garden))) showToast("瀏覽器無法保存沙紋，這次開啟期間仍可切換庭園");
+}
+window.addEventListener("pagehide", () => { endRake(); clearTimeout(state.saveTimer); saveSand(); });
 
 // ---------- UI ----------
 function setActive(selector, value) {
@@ -440,17 +482,19 @@ document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("clic
 document.querySelector("#smoothSand").addEventListener("click", () => {
   endRake();
   sand.smooth();
-  sand.save(sandKey(state.garden));
   showToast("沙面已撫平");
+  saveSand();
 });
 document.querySelector("#classicSand").addEventListener("click", () => {
   endRake();
   sand.classic(activeGarden().sandFeatures);
-  sand.save(sandKey(state.garden));
   showToast("已鋪上古典紋樣");
+  saveSand();
 });
 document.querySelector("#tineRange").addEventListener("input", (event) => {
   sand.setTines(Number(event.target.value));
+  document.querySelector("#tineValue").value = event.target.value;
+  saveSettings();
 });
 
 // ---------- sound UI ----------
@@ -468,7 +512,7 @@ function reflectSound() {
 }
 
 soundToggle.addEventListener("click", () => {
-  audio.ensure();
+  unlockAudio();
   audio.setMuted(!audio.muted);
   reflectSound();
   saveSettings();
@@ -476,25 +520,29 @@ soundToggle.addEventListener("click", () => {
 });
 
 volumeRange.addEventListener("input", (event) => {
-  audio.ensure();
+  unlockAudio();
   audio.setVolume(Number(event.target.value) / 100);
   saveSettings();
 });
 
 // audio can only start after a user gesture
-["pointerdown", "keydown"].forEach((evt) => {
-  window.addEventListener(evt, () => {
-    audio.ensure();
-    audio.update(audioState());
-  }, { once: true });
-});
+function unlockAudio() {
+  if (window.ArtRuntime.paused()) return;
+  audio.ensure();
+  if (audio.ctx) {
+    window.removeEventListener("pointerdown", unlockAudio, true);
+    window.removeEventListener("keydown", unlockAudio);
+  }
+}
+window.addEventListener("pointerdown", unlockAudio, { capture: true });
+window.addEventListener("keydown", unlockAudio);
 
 // ---------- persistence ----------
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       garden: state.garden, season: state.season, time: state.time, weather: state.weather,
-      volume: Math.round(audio.volume * 100), muted: audio.muted
+      volume: Math.round(audio.volume * 100), muted: audio.muted, tines: sand.getTines()
     }));
   } catch (error) { /* unavailable */ }
 }
@@ -511,6 +559,9 @@ function loadSettings() {
 const saved = loadSettings();
 if (typeof saved.volume === "number") audio.volume = Math.max(0, Math.min(1, saved.volume / 100));
 if (typeof saved.muted === "boolean") audio.muted = saved.muted;
+if (Number.isInteger(saved.tines)) sand.setTines(saved.tines);
+document.querySelector("#tineRange").value = sand.getTines();
+document.querySelector("#tineValue").value = sand.getTines();
 volumeRange.value = Math.round(audio.volume * 100);
 reflectSound();
 
@@ -527,16 +578,15 @@ Object.keys(env).forEach((key) => {
 });
 
 window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  fitCamera();
+  renderer.setPixelRatio(window.ArtRuntime.pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-const wetMaterials = new Set();
-scene.traverse(object => { if (object.material?.userData.dryColor) wetMaterials.add(object.material); });
 let wetness = 0;
 const shishiHooks = { onClack: () => audio.shishiClack() };
 document.addEventListener("art:pause", event => {
+  controls.enabled = !event.detail.paused && !state.raking;
   if (!audio.ctx) return;
   if (event.detail.paused) audio.ctx.suspend().catch(() => {});
   else audio.ctx.resume().catch(() => {});
@@ -544,10 +594,10 @@ document.addEventListener("art:pause", event => {
 window.__garden = { state: () => ({ garden: state.garden, season: state.season, weather: state.weather, time: state.time, tool: state.tool, raking: state.raking, wetness }), camera, controls };
 const tick = window.ArtRuntime.createClock();
 
-function animate() {
-  requestAnimationFrame(animate);
-  const { dt, time: t, active } = tick();
+function animate(now) {
+  const { dt, time: t, active } = tick(now);
   if (!active) return;
+  audio.tick();
   controls.update();
   lerpEnv(dt);
   const wetTarget = state.weather === "rain" && state.season !== "winter" ? 1 : 0;
@@ -563,11 +613,23 @@ function animate() {
   particles.update(dt, t);
   renderer.render(scene, camera);
 }
-animate();
+window.ArtRuntime.startAnimation(animate);
 
 const settingsButton = document.getElementById("garden-settings");
-settingsButton.addEventListener("click", () => {
-  const open = document.body.dataset.settings !== "open";
+const settingsPanels = document.getElementById("garden-panels");
+function setSettingsOpen(open) {
   document.body.dataset.settings = open ? "open" : "closed";
-  settingsButton.setAttribute("aria-expanded", String(open)); settingsButton.textContent = open ? "收起設定" : "庭園設定";
+  settingsButton.setAttribute("aria-expanded", String(open));
+  settingsButton.textContent = open ? "收起設定" : "庭園設定";
+}
+settingsButton.addEventListener("click", event => {
+  const open = document.body.dataset.settings !== "open";
+  setSettingsOpen(open);
+  if (open && event.detail === 0) settingsPanels.querySelector("button.active").focus();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && settingsButton.offsetWidth && document.body.dataset.settings === "open" && !document.querySelector("dialog[open]")) {
+    setSettingsOpen(false);
+    settingsButton.focus();
+  }
 });

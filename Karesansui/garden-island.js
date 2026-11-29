@@ -1,6 +1,6 @@
 // Garden 1 — 島庭: moss islands, stone triad, cherry / maple / pine,
 // lantern and the waterfall corner. (The original layout.)
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 import { createWaterfall } from "./waterfall.js";
 import { buildDeciduousTree, buildPine, buildMossMound, setLeafPalette, SEASON_FLORA } from "./flora.js";
 import { buildWall, createRock, createLantern, snowMat } from "./parts.js";

@@ -5,9 +5,9 @@ import {
   emptyVector,
   type Dimension,
   type PersonalityVector,
-} from './dimensions';
-import { QUIZ_QUESTIONS, TOTAL_QUESTIONS, type QuizQuestion } from './questions';
-import { COUNTRY_PROFILES, type CountryProfile } from '../countries/profiles';
+} from './dimensions.ts';
+import { QUIZ_QUESTIONS, TOTAL_QUESTIONS, type QuizQuestion } from './questions.ts';
+import { COUNTRY_PROFILES, type CountryProfile } from '../countries/profiles.ts';
 
 /** answers: { [questionId]: optionId } */
 export type QuizAnswers = Record<number, string>;

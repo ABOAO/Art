@@ -1,6 +1,6 @@
 // Seasonal flora: procedural cherry / maple / pine trees, moss mounds,
 // and a falling-particle system (petals, leaves, snow).
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 function mulberry32(seed) {
   let a = seed >>> 0;

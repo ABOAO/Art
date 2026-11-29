@@ -97,7 +97,6 @@
       wind(v) { if (!ac || muted || !windGain) return; windGain.gain.value = v * 0.25; windFilt.frequency.value = 300 + v * 900; },
     };
   })();
-  document.addEventListener("art:pause", event => SFX.pause(event.detail.paused));
 
   // ---- vehicles ----
   // Every vehicle reuses the same two-wheel + frame + rider skeleton so the
@@ -205,17 +204,17 @@
   let finishX = 0;
   let minP, maxP;
   let world, bike, parts, sticks;
-  let camX = 0, camY = 0, zoom = 1;
+  let camX = 0, camY = 0;
   let blood = [];     // particles
   let stains = [];    // permanent splats on ground
   let health = 100;
-  let dead = false, deadAt = 0, deadReason = "";
+  let dead = false, deadReason = "";
   let distMax = 0;
   let wheelAngle = 0;
   let crankAngle = 0;
   let jumpQueued = false;
   let elapsedMs = 0;
-  let runId = 0;
+  let resultDueAt = 0, resultShown = false;
   let pedalPow = 0;
   let leanInput = 0;
   let camShake = 0;
@@ -252,8 +251,8 @@
     const key = e.key.toLowerCase();
     if (typing || e.target?.isContentEditable || window.ArtRuntime.paused()) return;
     if (e.target?.closest("button,a") && ["Enter", " "].includes(e.key)) return;
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     if (state !== "playing" && !["m", "r", "escape", "enter"].includes(key)) return;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys[key] = true;
     if (key === " " && !e.repeat && state === "playing") jumpQueued = true;
     // record a genuine ↑ tap for the power climb (e.repeat = held key, not a tap)
@@ -283,12 +282,13 @@
   document.addEventListener("art:input-reset", clearInput);
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = window.ArtRuntime.pixelRatio();
     canvas.width = innerWidth * dpr;
     canvas.height = innerHeight * dpr;
     canvas.style.width = innerWidth + "px";
     canvas.style.height = innerHeight + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (parts) render(0);
   }
   window.addEventListener("resize", resize);
 
@@ -750,15 +750,15 @@
 
   function kill(reason) {
     if (dead || state !== "playing") return;
-    const id = runId; clearInput();
-    dead = true; deadReason = reason; deadAt = performance.now(); state = "dead";
+    clearInput();
+    dead = true; deadReason = reason; state = "dead";
     ragdoll(); // rider comes apart
     camShake = Math.min(26, camShake + 16);
     slowmo = 55; // savour the wipeout
     SFX.death();
     document.getElementById("hud").classList.add("hidden");
     setTouch(false);
-    setTimeout(() => { if (runId === id && state === "dead") showOverlay(reason); }, 900);
+    resultDueAt = elapsedMs + 900;
   }
 
   // ---- input / control ----
@@ -869,6 +869,12 @@
   // ---- loop ----
   const tick = window.ArtRuntime.createClock();
   let accumulator = 0;
+  let lastHudUpdate = 0;
+  document.addEventListener("art:pause", ({ detail }) => {
+    accumulator = 0;
+    if (detail.paused) SFX.wind(0);
+    SFX.pause(detail.paused);
+  });
   function simulateStep() {
     elapsedMs += 1000 / 60;
     frameNo++;
@@ -909,18 +915,25 @@
       updateBlood();
       updateParticles();
       SFX.wind(0);
+      if (!resultShown && elapsedMs >= resultDueAt) {
+        resultShown = true;
+        showOverlay(deadReason);
+      }
     } else {
       SFX.wind(0);
     }
 
   }
   function loop(now) {
-    requestAnimationFrame(loop);
     const timing = tick(now);
-    if (!timing.active) { accumulator = 0; SFX.wind(0); return; }
+    if (state === "menu" || resultShown) return;
     accumulator += timing.dt;
     while (accumulator >= 1 / 60) { simulateStep(); accumulator -= 1 / 60; }
-    render(timing.dt); updateHud();
+    render(timing.dt);
+    if (state === "playing" && now - lastHudUpdate >= 100) {
+      updateHud();
+      lastHudUpdate = now;
+    }
   }
 
   function checkProgress() {
@@ -939,8 +952,8 @@
       spawnConfetti((parts.rear.x + parts.front.x) / 2, parts.head.y - 40);
       document.getElementById("hud").classList.add("hidden");
       setTouch(false);
-      clearInput(); const id = runId;
-      setTimeout(() => { if (runId === id && state === "finished") showOverlay("ride complete"); }, 900);
+      clearInput();
+      resultDueAt = elapsedMs + 900;
     }
     if (health <= 0 && !dead) kill("失血過多 — MARGIN CALL");
   }
@@ -999,7 +1012,7 @@
     ctx.translate(ox, oy);
 
     drawGrid(w, h, ox, oy);
-    drawTerrain();
+    drawTerrain(-ox, w - ox);
     drawStains();
     drawCoins();
     drawContactShadow();
@@ -1122,13 +1135,15 @@
     ctx.stroke();
   }
 
-  function drawTerrain() {
+  function drawTerrain(left, right) {
+    const first = clamp(Math.floor((left - 24) / STEP), 0, terrain.length - 1);
+    const last = clamp(Math.ceil((right + 24) / STEP), 0, terrain.length - 1);
     const bottom = courseBounds.maxY + GROUND_PAD;
     // single filled body under the dense line
     ctx.beginPath();
-    ctx.moveTo(terrain[0].x, bottom);
-    for (let i = 0; i < terrain.length; i++) ctx.lineTo(terrain[i].x, terrain[i].y);
-    ctx.lineTo(terrain[terrain.length - 1].x, bottom);
+    ctx.moveTo(terrain[first].x, bottom);
+    for (let i = first; i <= last; i++) ctx.lineTo(terrain[i].x, terrain[i].y);
+    ctx.lineTo(terrain[last].x, bottom);
     ctx.closePath();
     ctx.fillStyle = "rgba(15,20,28,0.92)";
     ctx.fill();
@@ -1138,7 +1153,7 @@
 
     // tinted band just under the line, colored by local direction
     ctx.lineJoin = "miter"; ctx.lineCap = "square"; ctx.miterLimit = 8;
-    for (let i = Math.max(0, Math.floor((camX - innerWidth) / STEP)); i < Math.min(terrain.length - 1, Math.ceil((camX + innerWidth) / STEP)); i++) {
+    for (let i = first; i < last; i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
       const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
@@ -1153,7 +1168,7 @@
       ctx.fill();
     }
     // glow + price line itself (the rideable surface)
-    for (let i = Math.max(0, Math.floor((camX - innerWidth) / STEP)); i < Math.min(terrain.length - 1, Math.ceil((camX + innerWidth) / STEP)); i++) {
+    for (let i = first; i < last; i++) {
       const a = terrain[i], b = terrain[i + 1];
       const grade = (b.y - a.y) / ((b.x - a.x) || 1);
       const mag = clamp(Math.abs(grade) / 0.62, 0, 1);
@@ -1831,7 +1846,8 @@
     }
     renderResultStats();
     ov.classList.remove("hidden");
-    setTimeout(() => ov.classList.add("show"), 30);
+    ov.classList.add("show");
+    document.getElementById("retry-btn").focus({ preventScroll: true });
   }
   function renderResultStats() {
     const el = document.getElementById("result-stats");
@@ -1851,7 +1867,8 @@
 
   function start(dataset, vehicleId) {
     if (!dataset || !Array.isArray(dataset.prices) || dataset.prices.length < 2 || dataset.prices.some(p => !Number.isFinite(p) || p <= 0)) throw new Error("賽道價格資料無效");
-    runId++; clearInput(); elapsedMs = 0; accumulator = 0; pedalPow = 0; speedKmh = 0; crankAngle = 0;
+    clearInput(); elapsedMs = 0; accumulator = 0; pedalPow = 0; speedKmh = 0; crankAngle = 0;
+    frameNo = 0; resultShown = false;
     if (vehicleId && VEHICLE_BY_ID[vehicleId]) vehicle = VEHICLE_BY_ID[vehicleId];
     buildTerrain(dataset);
     document.getElementById("hud-sym").textContent = data.sym;
@@ -1880,6 +1897,8 @@
     document.getElementById("result").classList.remove("show", "hidden");
     document.getElementById("result").classList.add("hidden");
     document.getElementById("hud").classList.remove("hidden");
+    updateHud();
+    canvas.focus({ preventScroll: true });
     setTouch(true);
   }
 
@@ -1889,12 +1908,13 @@
   }
 
   function toMenu() {
-    runId++; clearInput(); state = "menu";
+    clearInput(); state = "menu"; SFX.wind(0);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("result").classList.add("hidden");
     setTouch(false);
     const m = document.getElementById("menu");
-    m.classList.remove("hidden"); setTimeout(() => m.classList.add("show"), 20);
+    m.classList.remove("hidden"); m.classList.add("show");
+    document.getElementById("start-btn").focus({ preventScroll: true });
   }
 
   // ---- touch controls (shown via CSS only on coarse pointers) ----
@@ -1968,5 +1988,5 @@
   buildBike(44, terrainYAt(44) - 60);
   state = "menu";
   render(); // paint one frame immediately (rAF may be throttled before focus)
-  requestAnimationFrame(loop);
+  window.ArtRuntime.startAnimation(loop);
 })();

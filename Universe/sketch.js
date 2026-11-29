@@ -1,5 +1,5 @@
-import * as THREE from "./vendor/three.module.js";
-import { OrbitControls } from "./vendor/OrbitControls.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
+import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 import { createB612Decor, paintB612Texture } from "./b612.js";
 
 const sceneMount = document.getElementById("scene");
@@ -76,6 +76,7 @@ const BODY_INFO_ALIASES = {
   Haumea: "妊神星",
   Makemake: "鳥神星"
 };
+const englishBodyNames = new Map(Object.entries(BODY_INFO_ALIASES).map(([english, local]) => [local, english]));
 
 const CURATED_BODY_INFO = {
   "太陽": {
@@ -421,14 +422,9 @@ function buildFallbackBodyInfo(name) {
   };
 }
 
-function formatEarthClock(now) {
-  return new Intl.DateTimeFormat("zh-TW", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false
-  }).format(now);
-}
+const earthClockFormat = new Intl.DateTimeFormat("zh-TW", {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+});
 
 function formatPlanetDayLength(dayHours) {
   if (!Number.isFinite(dayHours)) {
@@ -452,7 +448,7 @@ function buildTimeConversionText(bodyName, info) {
   }
 
   const now = new Date();
-  const earthTimeText = formatEarthClock(now);
+  const earthTimeText = earthClockFormat.format(now);
 
   if (!Number.isFinite(info.dayHours) || info.dayHours <= 0) {
     return `地球 ${earthTimeText} -> ${bodyName} 自轉資料不足，暫時無法可靠換算`;
@@ -775,7 +771,7 @@ const SURFACE_KIND_SETTINGS = {
 
 function getSurfaceStyle(definition) {
   return (
-    SURFACE_STYLE_BY_NAME[definition.name] ||
+    SURFACE_STYLE_BY_NAME[englishBodyNames.get(definition.name)] ||
     SURFACE_STYLE_BY_TYPE[definition.textureType] ||
     SURFACE_STYLE_BY_TYPE.exoplanet
   );
@@ -858,7 +854,7 @@ for (const definition of [...LEGACY_VIEWPOINT_BODY_DEFS, ...CATALOG_VIEWPOINT_BO
   if (name !== "地球" && !canonicalBodies.has(name)) canonicalBodies.set(name, { ...definition, name });
 }
 const VIEWPOINT_BODY_DEFS = [
-  { name: "地球", label: "地球 Earth", radius: EARTH_RADIUS, position: EARTH_POSITION.clone(), textureType: "earth", rotationSpeed: 0 },
+  { name: "地球", label: "地球 Earth", radius: EARTH_RADIUS, position: EARTH_POSITION.clone(), textureType: "earth", rotationSpeed: 0, viewpointEligible: false },
   ...canonicalBodies.values()
 ];
 const INTERGALACTIC_LANDMARK_DEFS = [
@@ -916,6 +912,14 @@ let sceneTimeMs = 0;
 THREE.Cache.enabled = true;
 const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin("anonymous");
+const proceduralTextures = new Map();
+const distantSphere = new THREE.SphereGeometry(1, 16, 12);
+const detailedSphere = new THREE.SphereGeometry(1, 64, 64);
+const bodyColors = {
+  mercury: 0x8a8580, moon: 0xa7aeb9, venus: 0xd4a85e, mars: 0xad644a,
+  jupiter: 0xb89777, saturn: 0xd4bb8b, uranus: 0x92c8ce, neptune: 0x5882b9,
+  adrian: 0x7c9280, erid: 0x846767, b612: 0xb99d84
+};
 
 window.addEventListener("error", (event) => {
   showStatus(`場景載入錯誤: ${event.message}`);
@@ -943,7 +947,7 @@ function init() {
 
   moveCameraToBody(viewpointBodies.find(body => body.name === "地球") || viewpointBodies[0], true);
   loadEarthTextures();
-  animate();
+  window.ArtRuntime.startAnimation(animate);
 }
 
 function assignViewpointOrder() {
@@ -1123,20 +1127,16 @@ function setupViewpointBodies() {
     group.position.copy(definition.position);
 
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(definition.radius, 64, 64),
+      distantSphere,
       new THREE.MeshPhongMaterial({
-        map: createBodyTexture(definition.textureType),
+        color: bodyColors[definition.textureType] ?? 0x8b95aa,
         shininess: 12,
         specular: new THREE.Color(0x1c2338)
       })
     );
+    mesh.scale.setScalar(definition.radius);
     applySurfaceStyle(mesh, definition);
     group.add(mesh);
-    applyRealBodyTexture(mesh, definition);
-
-    if (definition.decor === "b612") {
-      mesh.add(createB612Decor(definition.radius));
-    }
 
     let ring = null;
     if (definition.ring) {
@@ -1161,6 +1161,7 @@ function setupViewpointBodies() {
 }
 
 function createBodyTexture(textureType) {
+  if (proceduralTextures.has(textureType)) return proceduralTextures.get(textureType);
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
@@ -1235,43 +1236,42 @@ function createBodyTexture(textureType) {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  return applyTextureQuality(texture);
+  proceduralTextures.set(textureType, applyTextureQuality(texture));
+  return texture;
 }
 
 function getRealTextureConfig(definition) {
   return (
-    REAL_TEXTURE_BY_NAME[definition.name] ||
+    REAL_TEXTURE_BY_NAME[englishBodyNames.get(definition.name)] ||
     REAL_TEXTURE_BY_TYPE[definition.textureType] ||
     null
   );
 }
 
-function applyRealBodyTexture(mesh, definition) {
-  const config = getRealTextureConfig(definition);
-
+function loadBodySurface(body) {
+  if (body.mesh === earthMesh || body.surfaceRequested) return;
+  body.surfaceRequested = true;
+  const config = getRealTextureConfig(body);
+  const { mesh } = body;
+  function useProceduralSurface() {
+    mesh.material.color.setHex(0xffffff);
+    mesh.material.map = createBodyTexture(body.textureType);
+    applySurfaceStyle(mesh, body);
+  }
+  if (body.decor === "b612") mesh.add(createB612Decor(1));
   if (!config) {
+    useProceduralSurface();
     return;
   }
-
   loadTexture(config.url)
     .then((texture) => {
-      const previousMap = mesh.material.map;
       mesh.material.map = prepareEquirectTexture(texture, config);
 
-      if (config.tint) {
-        mesh.material.color.set(config.tint);
-      }
+      mesh.material.color.setHex(config.tint ?? 0xffffff);
 
-      applySurfaceStyle(mesh, definition);
-      mesh.material.needsUpdate = true;
-
-      if (previousMap) {
-        previousMap.dispose();
-      }
+      applySurfaceStyle(mesh, body);
     })
-    .catch(() => {
-      // Keep the procedural fallback when a map is missing or fails to load.
-    });
+    .catch(useProceduralSurface);
 }
 
 function prepareEquirectTexture(texture, config) {
@@ -2333,30 +2333,13 @@ function setupEvents() {
   randomButton.addEventListener("click", () => {
     randomizeCamera(false);
   });
-  bindModeButton(inspectButton, VIEW_MODES.INSPECT);
-  bindModeButton(earthViewButton, VIEW_MODES.FROM_BODY);
+  inspectButton.addEventListener("click", () => setViewMode(VIEW_MODES.INSPECT));
+  earthViewButton.addEventListener("click", () => setViewMode(VIEW_MODES.FROM_BODY));
   menuButton.addEventListener("click", () => {
     setMenuOpen(!menuOpen);
   });
   document.addEventListener("click", handleOutsideMenuClick);
   document.addEventListener("keydown", handleKeydown);
-}
-
-function bindModeButton(button, mode) {
-  button.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setViewMode(mode);
-  });
-
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (event.detail === 0) {
-      setViewMode(mode);
-    }
-  });
 }
 
 function randomizeCamera(immediate) {
@@ -2365,16 +2348,20 @@ function randomizeCamera(immediate) {
 }
 
 function moveCameraToBody(viewpointBody, immediate = false) {
+  currentHudBody = viewpointBody;
+  if (viewpointBody.viewpointEligible === false) activeViewMode = VIEW_MODES.INSPECT;
+  updateViewModeButtons();
+  loadBodySurface(viewpointBody);
   const nextFrame = getCameraFrameForBody(viewpointBody, activeViewMode);
 
   updateViewpointLabel(viewpointBody);
   updateHud(viewpointBody);
-  currentHudBody = viewpointBody;
   lastHudRefreshAt = performance.now();
   currentViewpointName = viewpointBody.name;
   applyControlLimits(viewpointBody);
 
-  if (immediate) {
+  if (immediate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cancelCameraTransition();
     camera.position.copy(nextFrame.position);
     controls.target.copy(nextFrame.target);
     applyCameraFov(nextFrame.fov);
@@ -2502,25 +2489,18 @@ function applyControlLimits(body) {
 }
 
 function updateViewpointLabel(body) {
-  const name = body.label || body.name;
+  const name = getHudBodyTitle(body);
   viewpointLabel.textContent = activeViewMode === VIEW_MODES.INSPECT
     ? `正在看：${name}`
     : `從 ${name} 看地球`;
 }
 
 function setViewMode(nextMode) {
-  const modeChanged = activeViewMode !== nextMode;
-
+  if (activeViewMode === nextMode) return;
   activeViewMode = nextMode;
-  updateViewModeButtons();
 
   if (currentHudBody) {
     moveCameraToBody(currentHudBody, false);
-    return;
-  }
-
-  if (!modeChanged) {
-    triggerTransitionPulse();
     return;
   }
 
@@ -2531,11 +2511,15 @@ function updateViewModeButtons() {
   const inspectActive = activeViewMode === VIEW_MODES.INSPECT;
   inspectButton.classList.toggle("is-active", inspectActive);
   earthViewButton.classList.toggle("is-active", !inspectActive);
+  earthViewButton.disabled = currentHudBody?.viewpointEligible === false;
+  earthViewButton.title = earthViewButton.disabled ? "選擇可回望地球的星球以啟用此視角" : "從目前星球回望地球";
   inspectButton.setAttribute("aria-pressed", String(inspectActive));
   earthViewButton.setAttribute("aria-pressed", String(!inspectActive));
 }
 
 function getHudBodyTitle(body) {
+  const english = englishBodyNames.get(body.name);
+  if (english) return `${body.name} ${english}`;
   const localizedName = BODY_INFO_ALIASES[body.name] || body.name;
 
   if (body.label && !/^\d+\.\s/.test(body.label)) {
@@ -2629,10 +2613,17 @@ function renderSelectorMenu(query) {
 
   let matchCount = 0;
 
-  menuGroupsData.forEach((group) => {
-    const matchedItems = group.items.filter(({ body }) =>
-      fuzzyMatchBody(query, body)
-    );
+  const term = query.trim().toLowerCase();
+  let groups = menuGroupsData;
+  if (term) {
+    const matches = groups.flatMap(group => group.items)
+      .map(item => ({ ...item, score: searchScore(term, item.body) }))
+      .filter(item => item.score > 0)
+      .sort((left, right) => right.score - left.score);
+    groups = [{ title: "搜尋結果", items: matches }];
+  }
+  groups.forEach((group) => {
+    const matchedItems = group.items;
 
     if (matchedItems.length === 0) {
       return;
@@ -2650,10 +2641,10 @@ function renderSelectorMenu(query) {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "selector-item";
-      item.setAttribute("role", "menuitem");
       item.innerHTML = `${buildSelectorItemLabel(body, menuIndex)}<small>${buildBodyMeta(body)}</small>`;
       item.addEventListener("click", () => {
         moveCameraToBody(body, false);
+        menuButton.focus();
       });
       section.appendChild(item);
       matchCount += 1;
@@ -2670,39 +2661,20 @@ function renderSelectorMenu(query) {
   }
 }
 
-function fuzzyMatchBody(query, body) {
-  const trimmedQuery = (query || "").trim().toLowerCase();
-  if (!trimmedQuery) {
-    return true;
-  }
-
-  const haystack = [
-    buildSelectorItemLabel(body),
-    body.name,
-    body.label,
-    getCanonicalBodyName(body),
-    buildBodyMeta(body)
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  if (haystack.includes(trimmedQuery)) {
-    return true;
-  }
-
-  let queryIndex = 0;
-  for (
-    let charIndex = 0;
-    charIndex < haystack.length && queryIndex < trimmedQuery.length;
-    charIndex += 1
-  ) {
-    if (haystack[charIndex] === trimmedQuery[queryIndex]) {
-      queryIndex += 1;
+function searchScore(term, body) {
+  const names = [body.name, body.label, englishBodyNames.get(body.name), body.hostStar?.name]
+    .filter(Boolean).map(name => name.toLowerCase());
+  if (names.includes(term)) return 3;
+  if (names.some(name => name.includes(term))) return 2;
+  if (buildBodyMeta(body).toLowerCase().includes(term)) return 1;
+  const fuzzy = names.some(name => {
+    let index = 0;
+    for (const char of name) {
+      if (char === term[index]) index++;
     }
-  }
-
-  return queryIndex === trimmedQuery.length;
+    return index === term.length;
+  });
+  return fuzzy ? 1 : 0;
 }
 
 function getCanonicalBodyName(body) {
@@ -2750,7 +2722,7 @@ function shouldPreferMenuBody(candidateBody, currentBody) {
 }
 
 function buildSelectorItemLabel(body, menuIndex) {
-  const rawLabel = body.label || body.name;
+  const rawLabel = getHudBodyTitle(body);
   const cleanedLabel = rawLabel.replace(/^\d+\.\s*/, "");
 
   if (!menuIndex) {
@@ -2809,6 +2781,20 @@ function handleOutsideMenuClick(event) {
 }
 
 function handleKeydown(event) {
+  if (event.isComposing || !menuOpen || !selectorMenu.contains(event.target)) return;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const options = [...selectorMenu.querySelectorAll(".selector-item")];
+    const current = options.indexOf(document.activeElement);
+    const next = event.key === "ArrowDown" ? current + 1 : current - 1;
+    event.preventDefault();
+    (options[next] || menuSearchInput).focus();
+    return;
+  }
+  if (event.key === "Enter" && event.target === menuSearchInput) {
+    event.preventDefault();
+    selectorMenu.querySelector(".selector-item")?.click();
+    return;
+  }
   if (event.key === "Escape" && menuOpen) {
     if (menuSearchInput && menuSearchInput.value) {
       menuSearchInput.value = "";
@@ -2953,15 +2939,13 @@ function onResize() {
 }
 
 function animate(now = performance.now()) {
-  requestAnimationFrame(animate);
-
   const { dt: delta, time: elapsed, active } = tick(now);
   if (!active) return;
   sceneTimeMs = elapsed * 1000;
   updateCameraTransition(sceneTimeMs);
 
   if (currentHudBody && now - lastHudRefreshAt >= 1000) {
-    updateHud(currentHudBody);
+    hudTimeConversion.textContent = buildTimeConversionText(getHudBodyTitle(currentHudBody), getBodyInfo(currentHudBody.name));
     lastHudRefreshAt = now;
   }
 
@@ -2996,7 +2980,13 @@ function animate(now = performance.now()) {
     starLayers[2].rotation.x = Math.cos(elapsed * 0.03) * 0.08;
   }
 
-  viewpointBodies.forEach((body, index) => {
+  viewpointBodies.forEach((body) => {
+    // Load a photographic surface as it comes into view, including manual approaches.
+    if (body.mesh !== earthMesh) {
+      const nearby = camera.position.distanceToSquared(body.position) < (body.radius * 36) ** 2;
+      body.mesh.geometry = nearby ? detailedSphere : distantSphere;
+      if (nearby && !body.surfaceRequested) loadBodySurface(body);
+    }
     body.mesh.rotation.y += delta * body.rotationSpeed;
     // Keep each body's axial tilt stable; a whole planet does not wobble every few seconds.
 

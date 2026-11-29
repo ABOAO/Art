@@ -2,35 +2,67 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="七個可以走進、觸碰與探索的互動世界：名畫、城市魚群、宇宙、枯山水、海洋、墨流與股票賽道。">
-  <meta name="theme-color" content="#eae7df">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="七件可以親手探索的網頁互動藝術。走進莫內的花園、跟著魚群穿越信義區，或為枯山水耙出新的沙紋。">
+  <meta name="theme-color" content="#f6f4ee">
   <title>ART · 互動藝術作品集</title>
   <link rel="icon" href="shared/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="shared/gallery.css">
 </head>
-<body>
-  <a class="skip" href="#collection">跳到作品</a>
-  <header class="masthead"><a class="wordmark" href="./" aria-label="ART 首頁">A<span>R</span>T<span class="dot">.</span></a><span class="mast-meta">INTERACTIVE ART COLLECTION<br>可探索的世界 · 07 件作品</span><a class="explore" href="#collection">探索作品 ↙</a></header>
-  <main>
-    <section class="intro" aria-labelledby="title">
-      <div class="intro-kicker"><span class="live-dot"></span> A LITTLE CURIOSITY GOES A LONG WAY</div>
-      <h1 id="title">把世界，<br><span>留在指尖。</span></h1>
-      <div class="intro-bottom"><p>走進一幅畫，讓一座城市游動。<br>撫平沙面，或把一滴墨交給水。<br>每個世界，都從你的第一個動作開始。</p><div class="edition">SEVEN WORLDS<br>ONE COLLECTION<br><span>滑鼠 · 觸控 · 鍵盤</span></div></div>
+<body id="top">
+  <a class="skip" href="#main">跳到主要內容</a>
+  <header class="masthead">
+    <a class="wordmark" href="./" aria-label="ART 首頁">ART<span>.</span></a>
+    <span class="site-name">互動藝術作品集</span>
+    <a class="index-link" href="#collection">瀏覽作品 <span aria-hidden="true">↓</span></a>
+  </header>
+
+  <main id="main">
+    <section class="feature" aria-labelledby="title">
+      <div class="feature-copy">
+        <h1 id="title">把世界，<br><em>留在指尖。</em></h1>
+        <p>走進一幅畫，讓一座城市游動。<br>用滑鼠或指尖，探索七件作品。</p>
+        <a class="feature-action" href="Paintings/">走進名畫 <span aria-hidden="true">↗</span></a>
+      </div>
+      <a class="feature-image" href="Paintings/" aria-label="進入走進名畫，探索莫內的花園">
+        <img src="shared/previews/Paintings.jpg" srcset="shared/previews/compact/Paintings.webp 480w, shared/previews/Paintings.jpg 900w" sizes="(max-width: 700px) 90vw, min(55vw, 900px)" width="900" height="560" fetchpriority="high" alt="莫內花園裡的小徑通往畫室，綠色拱橋橫跨池面。">
+        <span class="feature-label">莫內的花園 <i lang="en">Paintings</i></span>
+      </a>
     </section>
+
     <section id="collection" aria-labelledby="collection-title">
-      <div class="collection-head"><h2 id="collection-title">作品選集</h2><span>SELECTED WORKS / 01—07</span></div>
+      <div class="collection-head">
+        <h2 id="collection-title">探索更多作品</h2>
+        <a href="Work01/">旅行人格測驗 <span aria-hidden="true">↗</span></a>
+      </div>
       <div class="collection-grid">
-        <a class="art-card wide" href="Paintings/"><div class="image"><img src="shared/previews/Paintings.jpg" alt="莫內花園的環景，花草、水面與拱橋" width="900" height="560" fetchpriority="high"><span class="number">01 / PANORAMA</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>走進名畫</h3><p>在畫家的世界裡環視，尋找光與細節。</p><span>PAINTINGS</span></div></a>
-        <a class="art-card" href="Fish/"><div class="image"><img src="shared/previews/Fish.jpg" alt="信義區夜景模型，魚群流過台北 101 周圍" width="900" height="560" loading="lazy"><span class="number">02 / CITY</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>魚群</h3><p>穿過街道的魚，把城市變成流動的群體。</p><span>FISH</span></div></a>
-        <a class="art-card" href="Universe/"><div class="image"><img src="shared/previews/Universe.jpg" alt="太空中的地球、雲層與大氣光暈" width="900" height="560" loading="lazy"><span class="number">03 / COSMOS</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>宇宙</h3><p>環繞星球，從遙遠的世界回望地球。</p><span>UNIVERSE</span></div></a>
-        <a class="art-card" href="Karesansui/"><div class="image"><img src="shared/previews/Karesansui.jpg" alt="有岩石、樹影和沙紋的枯山水庭園" width="900" height="560" loading="lazy"><span class="number">04 / GARDEN</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>枯山水</h3><p>耙出一道沙紋，等待光線與季節變化。</p><span>KARESANSUI</span></div></a>
-        <a class="art-card" href="Onepiece/"><div class="image"><img src="shared/previews/Onepiece.jpg" alt="千陽號在有波浪與天空反射的海面航行" width="900" height="560" loading="lazy"><span class="number">05 / OCEAN</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>世界航行</h3><p>選一片海洋，隨浪出航。</p><span>ONE PIECE</span></div></a>
-        <a class="art-card" href="SplashInk/"><div class="image"><img src="shared/previews/SplashInk.jpg" alt="墨色在溫暖紙色的水面中擴散" width="900" height="560" loading="lazy"><span class="number">06 / FLUID</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>墨流</h3><p>攪動水面，讓色彩留下自己的路徑。</p><span>SPLASHINK</span></div></a>
-        <a class="art-card" href="SadWheels/"><div class="image"><img src="shared/previews/SadWheels.jpg" alt="騎士沿著股票走勢構成的 2D 賽道前進" width="900" height="560" loading="lazy"><span class="number">07 / PLAY</span><span class="enter">進入世界 ↗</span></div><div class="caption"><h3>Sad Wheels</h3><p>在市場的起伏之間，找到自己的平衡。</p><span>SAD WHEELS</span></div></a>
+        <a class="art-card" href="Fish/">
+          <img src="shared/previews/Fish.jpg" srcset="shared/previews/compact/Fish.webp 480w, shared/previews/Fish.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="發光魚群穿梭台北 101 周圍的夜色。" width="900" height="560" loading="lazy" decoding="async">
+          <h3>魚群 <i lang="en">Fish</i></h3><p>跟著魚群穿過信義區，從高空俯瞰街道。</p>
+        </a>
+        <a class="art-card" href="Universe/">
+          <img src="shared/previews/Universe.jpg" srcset="shared/previews/compact/Universe.webp 480w, shared/previews/Universe.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="太空中的地球、雲層與大氣光暈。" width="900" height="560" loading="lazy" decoding="async">
+          <h3>宇宙 <i lang="en">Universe</i></h3><p>環繞星球，從遙遠的世界回望地球。</p>
+        </a>
+        <a class="art-card" href="Karesansui/">
+          <img src="shared/previews/Karesansui.jpg" srcset="shared/previews/compact/Karesansui.webp 480w, shared/previews/Karesansui.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="庭院裡的岩石、樹影與沙紋。" width="900" height="560" loading="lazy" decoding="async">
+          <h3>枯山水 <i lang="en">Karesansui</i></h3><p>耙出一道沙紋，看看同一座庭園的四季。</p>
+        </a>
+        <a class="art-card" href="Onepiece/">
+          <img src="shared/previews/Onepiece.jpg" srcset="shared/previews/compact/Onepiece.webp 480w, shared/previews/Onepiece.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="千陽號迎著波浪航行。" width="900" height="560" loading="lazy" decoding="async">
+          <h3>世界航行 <i lang="en">One Piece</i></h3><p>在地球儀上選一片海，掌舵迎浪出航。</p>
+        </a>
+        <a class="art-card" href="SplashInk/">
+          <img src="shared/previews/SplashInk.jpg" srcset="shared/previews/compact/SplashInk.webp 480w, shared/previews/SplashInk.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="不同深淺的墨色在紙色水面中暈開。" width="900" height="560" loading="lazy" decoding="async">
+          <h3>墨流 <i lang="en">SplashInk</i></h3><p>把墨滴進水裡，指尖滑過便留下色彩。</p>
+        </a>
+        <a class="art-card" href="SadWheels/">
+          <img src="shared/previews/SadWheels.jpg" srcset="shared/previews/compact/SadWheels.webp 480w, shared/previews/SadWheels.jpg 900w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="騎士沿著股票走勢構成的賽道前進。" width="900" height="560" loading="lazy" decoding="async">
+          <h3 lang="en">Sad Wheels</h3><p>騎上股票走勢，在起伏之間找到平衡。</p>
+        </a>
       </div>
     </section>
   </main>
-  <footer><a class="wordmark" href="./">ART.</a><p>一組持續生長的網頁互動藝術作品。<br>各作品可獨立開啟，並支援暫停與切換。</p><a href="#title">回到上方 ↑</a></footer>
+  <footer><span class="footer-name">ART. 互動藝術作品集</span><a href="#top">回到上方 ↑</a></footer>
 </body>
 </html>

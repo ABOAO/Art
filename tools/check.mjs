@@ -1,32 +1,61 @@
-import { readdir, readFile, access } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-const root = path.resolve(import.meta.dirname, '..');
-const artworks = ['Fish', 'Karesansui', 'Onepiece', 'Paintings', 'SadWheels', 'SplashInk', 'Universe'];
-let count = 0;
+
+const root = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(import.meta.dirname, '..');
+const gallery = await readFile(path.join(root, 'index.html'), 'utf8');
+const entries = new Set([...gallery.matchAll(/href="([\w-]+)\/"/g)].map(match => match[1]));
+const previews = await readdir(path.join(root, 'shared/previews'));
+const artworks = previews.filter(file => file.endsWith('.jpg')).map(file => path.basename(file, '.jpg'));
+const checked = new Set();
+let inlineScripts = 0;
+
+function checkSyntax(source, file, module) {
+  const result = spawnSync(process.execPath, ['--check', '--input-type=' + (module ? 'module' : 'commonjs')], {
+    input: source, encoding: 'utf8'
+  });
+  if (result.status !== 0) throw new Error(`${path.relative(root, file)}: ${result.stderr || result.error}`);
+}
+
+async function checkScript(file, module) {
+  if (checked.has(file)) return;
+  checked.add(file);
+  const source = await readFile(file, 'utf8');
+  checkSyntax(source, file, module);
+  if (module) {
+    for (const match of source.matchAll(/\b(?:from\s*|import\s*\(?\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
+      await checkScript(path.resolve(path.dirname(file), match[1]), true);
+    }
+  }
+}
+
 async function checkHTML(file) {
   const html = await readFile(file, 'utf8');
+  const resolve = reference => path.resolve(path.dirname(file), reference);
   for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
-    if (/^(?:https?:|data:|#)/.test(match[1])) continue;
-    await access(path.resolve(path.dirname(file), match[1]));
+    if (/^(?:[a-z]+:|#)/i.test(match[1])) continue;
+    await access(resolve(match[1].endsWith('/') ? match[1] + 'index.html' : match[1]));
   }
-  for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
-    if (!match[1].trim()) continue;
-    const result = spawnSync(process.execPath, ['--check', '--input-type=commonjs'], { input: match[1], encoding: 'utf8' });
-    if (result.status) throw new Error(`${file}: ${result.stderr}`); count++;
+  for (const match of html.matchAll(/srcset="([^"]+)"/g)) {
+    for (const entry of match[1].split(',')) await access(resolve(entry.trim().split(/\s+/)[0]));
   }
-}
-for (const directory of [...artworks, 'shared']) {
-  for (const name of await readdir(path.join(root, directory))) {
-    const file = path.join(root, directory, name);
-    if (name.endsWith('.js')) {
-      const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
-      if (result.status) throw new Error(result.stderr); count++;
-    }
-    if (name === 'index.html') {
-      await checkHTML(file);
+  for (const [, attrs, script] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+    const src = /\bsrc="([^"]+)"/.exec(attrs)?.[1];
+    const module = /\btype="module"/.test(attrs);
+    if (src && !/^[a-z]+:/i.test(src)) await checkScript(resolve(src), module);
+    if (script.trim()) {
+      checkSyntax(script, file, module);
+      inlineScripts++;
     }
   }
 }
+
 await checkHTML(path.join(root, 'index.html'));
-console.log(`Checked ${count} scripts, gallery assets and all artwork entry-point links.`);
+for (const name of [...artworks, 'Work01']) {
+  if (!entries.has(name)) throw new Error(`Missing gallery link to ${name}/`);
+}
+for (const name of entries) {
+  await checkHTML(path.join(root, name, 'index.html'));
+  if (name !== 'Work01') await access(path.join(root, 'shared/previews/thumb', name + '.webp'));
+}
+console.log(`Checked the gallery, ${entries.size} entries and ${checked.size + inlineScripts} scripts with their local imports.`);

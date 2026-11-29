@@ -8,20 +8,52 @@
     ["SadWheels", "Sad Wheels", "股票走勢的騎乘旅程"]
   ];
   const assetBase = new URL("../", document.currentScript.src);
-  let manualPause = false, dialogOpen = false, contextLost = false;
-  const paused = () => manualPause || dialogOpen || contextLost || document.hidden;
+  let manualPause = false, dialogOpen = false, contextLost = false, pageHidden = false;
+  const paused = () => manualPause || dialogOpen || contextLost || pageHidden || document.hidden;
+  let clockGeneration = 0;
+  let lastPaused = paused();
   function announcePause() {
-    document.dispatchEvent(new CustomEvent("art:pause", { detail: { paused: paused() } }));
+    const inactive = paused();
+    if (lastPaused === inactive) return;
+    lastPaused = inactive;
+    clockGeneration++;
+    document.dispatchEvent(new CustomEvent("art:pause", { detail: { paused: inactive } }));
+  }
+  function startAnimation(render) {
+    let frame = null;
+    function sync() {
+      if (paused()) {
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+      } else if (frame === null) {
+        frame = requestAnimationFrame(draw);
+      }
+    }
+    function draw(now) {
+      frame = null;
+      if (paused()) return;
+      render(now);
+      sync();
+    }
+    document.addEventListener("art:pause", sync);
+    sync();
   }
   window.ArtRuntime = {
-    artworks, paused,
+    artworks, paused, startAnimation,
     pixelRatio() { return Math.min(devicePixelRatio || 1, matchMedia("(pointer: coarse)").matches ? 1.5 : 2); },
     createClock() {
-      let previous = null, time = 0, wasPaused = true;
+      let previous = null;
+      let time = 0;
+      let wasPaused = true;
+      let generation = clockGeneration;
       return function tick(now = performance.now()) {
         const inactive = paused();
-        const dt = previous === null || inactive || wasPaused ? 0 : Math.max(0, Math.min((now - previous) / 1000, 0.05));
-        previous = now; wasPaused = inactive; time += dt;
+        const resumed = wasPaused || generation !== clockGeneration;
+        const dt = previous === null || inactive || resumed ? 0 : Math.max(0, Math.min((now - previous) / 1000, 0.05));
+        generation = clockGeneration;
+        previous = now;
+        wasPaused = inactive;
+        time += dt;
         return { dt, time, active: !inactive };
       };
     },
@@ -29,30 +61,47 @@
       renderer.setPixelRatio(this.pixelRatio());
       const canvas = renderer.domElement;
       canvas.addEventListener("webglcontextlost", (event) => {
-        event.preventDefault(); contextLost = true; announcePause();
-        showRecovery("繪圖暫時中斷，正在恢復…", false);
+        event.preventDefault();
+        contextLost = true;
+        announcePause();
+        showRecovery("繪圖暫時中斷，正在恢復…");
       });
       canvas.addEventListener("webglcontextrestored", () => {
-        contextLost = false; document.getElementById("art-recovery")?.remove(); announcePause();
+        contextLost = false;
+        document.getElementById("art-recovery")?.remove();
+        announcePause();
       });
     }
   };
-  function showRecovery(message, reload = true) {
-    if (!document.body) return;
-    let panel = document.getElementById("art-recovery");
-    if (panel) return;
-    panel = document.createElement("div"); panel.id = "art-recovery"; panel.setAttribute("role", "alert");
-    const label = document.createElement("p"); label.textContent = message; panel.append(label);
-    if (reload) {
-      const button = document.createElement("button"); button.textContent = "重新載入";
-      button.onclick = () => location.reload(); panel.append(button);
-    }
+  function showRecovery(message) {
+    if (!document.body || document.getElementById("art-recovery")) return;
+    const panel = document.createElement("div");
+    panel.id = "art-recovery";
+    panel.setAttribute("role", "alert");
+    const label = document.createElement("p");
+    label.textContent = message;
+    const button = document.createElement("button");
+    button.textContent = "重新載入";
+    button.onclick = () => location.reload();
+    const home = document.createElement("a");
+    home.href = assetBase.href;
+    home.textContent = "回到作品集";
+    panel.append(label, button, home);
     document.body.append(panel);
   }
   window.addEventListener("error", (event) => {
-    if (/webgl|context|shader/i.test(event.message || "")) showRecovery("畫面無法啟動，請重新載入作品。");
-  });
+    if (event.target.tagName === "SCRIPT" && event.target.type === "module") {
+      const message = location.protocol === "file:"
+        ? "請在作品集根目錄執行 npm start，再開啟 http://127.0.0.1:8765/ 進入作品。"
+        : "作品程式未能載入，請檢查連線後重試。";
+      showRecovery(message);
+    } else if (/webgl|shader/i.test(event.message || "")) {
+      showRecovery("此裝置無法啟動 3D 畫面。");
+    }
+  }, true);
   document.addEventListener("visibilitychange", announcePause);
+  window.addEventListener("pagehide", () => { pageHidden = true; announcePause(); });
+  window.addEventListener("pageshow", () => { pageHidden = false; announcePause(); });
   window.addEventListener("blur", () => document.dispatchEvent(new CustomEvent("art:input-reset")));
   document.addEventListener("art:pause", (event) => {
     if (event.detail.paused) {
@@ -61,12 +110,11 @@
     }
   });
   document.addEventListener("DOMContentLoaded", () => {
-    const style = document.createElement("link"); style.rel = "stylesheet";
-    style.href = new URL("shared/art-runtime.css", assetBase).href; document.head.append(style);
     const nav = document.createElement("nav"); nav.id = "art-nav"; nav.setAttribute("aria-label", "作品導覽");
-    const home = document.createElement("a"); home.href = assetBase.href; home.textContent = "ART"; home.title = "回到作品集";
+    const home = document.createElement("a"); home.href = assetBase.href; home.textContent = "ART."; home.setAttribute("aria-label", "回到作品集");
     const selector = document.createElement("button"); selector.type = "button"; selector.textContent = "作品";
     selector.setAttribute("aria-haspopup", "dialog");
+    selector.setAttribute("aria-controls", "art-selector"); selector.setAttribute("aria-expanded", "false");
     const pauseButton = document.createElement("button"); pauseButton.type = "button";
     pauseButton.textContent = "暫停"; pauseButton.setAttribute("aria-pressed", "false");
     pauseButton.onclick = () => {
@@ -74,23 +122,40 @@
       pauseButton.setAttribute("aria-pressed", String(manualPause)); announcePause();
     };
     nav.append(home, selector, pauseButton); document.body.append(nav);
-    document.body.dataset.artwork = location.pathname.split("/").filter(Boolean).find(part => artworks.some(([id]) => id === part)) || "";
+    const current = artworks.find(([id]) => location.href.startsWith(new URL(id + "/", assetBase).href))?.[0];
+    document.body.dataset.artwork = current || "";
     const dialog = document.createElement("dialog"); dialog.id = "art-selector";
     dialog.setAttribute("aria-labelledby", "art-selector-title");
-    const title = document.createElement("h2"); title.id = "art-selector-title"; title.textContent = "選一個世界";
+    const header = document.createElement("header");
+    const title = document.createElement("h2"); title.id = "art-selector-title"; title.textContent = "切換作品";
     const close = document.createElement("button"); close.type = "button"; close.textContent = "關閉 ×";
     close.className = "art-close"; close.onclick = () => dialog.close();
     const list = document.createElement("div"); list.className = "art-links";
-    for (const [id, name, description] of artworks) {
-      const link = document.createElement("a"); link.href = new URL(id + "/", assetBase).href;
-      const label = document.createElement("strong"); label.textContent = name;
-      const sub = document.createElement("span"); sub.textContent = description;
-      if (document.body.dataset.artwork === id) link.setAttribute("aria-current", "page");
-      link.append(label, sub); list.append(link);
+    function populateSelector() {
+      for (const [id, name, description] of artworks) {
+        const link = document.createElement("a"); link.href = new URL(id + "/", assetBase).href;
+        const preview = document.createElement("img");
+        preview.src = new URL("shared/previews/thumb/" + id + ".webp", assetBase).href;
+        preview.alt = ""; preview.width = 52; preview.height = 52; preview.decoding = "async";
+        const copy = document.createElement("div");
+        const label = document.createElement("strong"); label.textContent = name;
+        const sub = document.createElement("span"); sub.textContent = description;
+        if (current === id) {
+          link.setAttribute("aria-current", "page");
+          sub.textContent = "目前作品";
+        }
+        copy.append(label, sub); link.append(preview, copy); list.append(link);
+      }
     }
-    dialog.append(title, close, list); document.body.append(dialog);
-    selector.onclick = () => { dialogOpen = true; announcePause(); dialog.showModal(); };
-    dialog.addEventListener("close", () => { dialogOpen = false; announcePause(); selector.focus(); });
+    header.append(title, close); dialog.append(header, list); document.body.append(dialog);
+    selector.onclick = () => {
+      if (!list.childElementCount) populateSelector();
+      dialog.showModal();
+      dialogOpen = true; selector.setAttribute("aria-expanded", "true"); announcePause();
+    };
+    dialog.addEventListener("close", () => {
+      dialogOpen = false; selector.setAttribute("aria-expanded", "false"); announcePause(); selector.focus();
+    });
     dialog.addEventListener("click", (event) => { if (event.target === dialog) {
       const rect = dialog.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();

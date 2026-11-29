@@ -1,5 +1,5 @@
 // Interactive rakeable sand — heightmap canvas drives displacement + bump.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 export const FIELD = { w: 14, d: 9 };
 
@@ -133,6 +133,8 @@ export function createSand() {
   let last = null;
   let loadVersion = 0;
   let pendingLoad = false;
+  let dirty = false;
+  const sessionSand = new Map();
   const hooks = { stroke: null };
 
   function toPx(point) {
@@ -190,9 +192,9 @@ export function createSand() {
   }
 
   function begin(worldPoint) {
-    loadVersion++;
-    pendingLoad = false;
+    if (pendingLoad) return false;
     last = toPx(worldPoint);
+    return true;
   }
 
   function move(worldPoint) {
@@ -202,6 +204,7 @@ export function createSand() {
     if (dist < 3) return false;
     segment(last, p);
     last = p;
+    dirty = true;
     heightTex.needsUpdate = true;
     if (hooks.stroke) hooks.stroke(Math.min(dist / 14, 2.2));
     return true;
@@ -229,6 +232,7 @@ export function createSand() {
     pendingLoad = false;
     ctx.fillStyle = BASE;
     ctx.fillRect(0, 0, CW, CH);
+    dirty = true;
     heightTex.needsUpdate = true;
   }
 
@@ -240,7 +244,7 @@ export function createSand() {
 
   // Classic temple pattern: long straight lines + ripple rings around islands.
   // features: [{ x, z, r }] in world units — rings are drawn around each.
-  function classic(features) {
+  function classic(features, edited = true) {
     smooth();
     const margin = 26;
 
@@ -276,17 +280,22 @@ export function createSand() {
     });
 
     heightTex.needsUpdate = true;
+    dirty = edited;
   }
 
   // ---- persistence ----
   function save(storageKey) {
-    if (pendingLoad) return false;
+    if (pendingLoad || !dirty) return true;
     try {
       const small = document.createElement("canvas");
       small.width = CW / 2;
       small.height = CH / 2;
       small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
-      localStorage.setItem(storageKey, small.toDataURL("image/png"));
+      const url = small.toDataURL("image/png");
+      sessionSand.set(storageKey, url);
+      dirty = false;
+      localStorage.setItem(storageKey, url);
+      sessionSand.delete(storageKey);
       return true;
     } catch (error) {
       return false;
@@ -294,11 +303,13 @@ export function createSand() {
   }
 
   function load(storageKey, onError) {
-    let url = null;
-    try {
-      url = localStorage.getItem(storageKey);
-    } catch (error) {
-      return false;
+    let url = sessionSand.get(storageKey);
+    if (!url) {
+      try {
+        url = localStorage.getItem(storageKey);
+      } catch (error) {
+        return false;
+      }
     }
     if (!url) return false;
     const version = ++loadVersion;

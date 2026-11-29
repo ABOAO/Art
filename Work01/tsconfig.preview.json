@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "module": "esnext",
+    "rewriteRelativeImportExtensions": true,
+    "incremental": false,
+    "rootDir": "src/lib",
+    "outDir": "preview/modules",
+    "removeComments": true,
+    "types": [],
+    "plugins": []
+  },
+  "include": ["src/lib/quiz/scoring.ts"]
+}

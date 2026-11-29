@@ -1,6 +1,7 @@
 'use client';
 
 import type { QuizAnswers } from '../quiz/scoring';
+import { QUIZ_QUESTIONS } from '../quiz/questions';
 import type { ResultView } from '../services/resultService';
 
 const ANSWERS_KEY = 'tpq.answers.v1';
@@ -11,6 +12,9 @@ interface StoredProgress {
   lastQuestionId: number;
   updatedAt: number;
 }
+
+// Keep answers across client-side routes when the browser blocks persistence.
+let volatileProgress: StoredProgress | undefined;
 
 function read<T>(key: string): T | null {
   if (typeof window === 'undefined') return null;
@@ -36,18 +40,30 @@ function write(key: string, value: unknown): void {
  * 不作為任何資格判斷依據（資格一律由 Server 的 quiz_sessions 決定）。
  */
 export function saveProgress(answers: QuizAnswers, lastQuestionId: number): void {
-  write(ANSWERS_KEY, { answers, lastQuestionId, updatedAt: Date.now() } satisfies StoredProgress);
+  const progress = { answers, lastQuestionId, updatedAt: Date.now() };
+  try {
+    window.localStorage.setItem(ANSWERS_KEY, JSON.stringify(progress));
+    volatileProgress = undefined;
+  } catch {
+    volatileProgress = progress;
+  }
 }
 
 export function loadProgress(): StoredProgress | null {
-  const stored = read<StoredProgress>(ANSWERS_KEY);
-  if (!stored || typeof stored.answers !== 'object') return null;
-  // 超過 24 小時的進度就不再詢問是否恢復
-  if (Date.now() - (stored.updatedAt ?? 0) > 24 * 60 * 60 * 1000) return null;
-  return stored;
+  const stored = volatileProgress ?? read<StoredProgress>(ANSWERS_KEY);
+  if (!stored?.answers || !Number.isFinite(stored.updatedAt)) return null;
+  const age = Date.now() - stored.updatedAt;
+  if (age < 0 || age > 24 * 60 * 60 * 1000) return null;
+  const answers: QuizAnswers = {};
+  for (const question of QUIZ_QUESTIONS) {
+    const value = stored.answers[question.id];
+    if (question.options.some((option) => option.id === value)) answers[question.id] = value;
+  }
+  return Object.keys(answers).length ? { ...stored, answers } : null;
 }
 
 export function clearProgress(): void {
+  volatileProgress = undefined;
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(ANSWERS_KEY);

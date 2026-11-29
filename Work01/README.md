@@ -8,6 +8,12 @@ Mobile First 的互動活動網站：心理測驗 → 旅行人格與命定國�
 
 ---
 
+## 作品集靜態入口
+
+從作品集開啟 `Work01/` 可直接完成 10 題測驗、查看結果和推薦城市。此入口在瀏覽器內計分，題庫、國家資料與計分方式和活動網站共用。LINE、抽獎及推薦邀請由下方的 Next.js 活動網站提供。
+
+修改 `src/lib/quiz/` 或 `src/lib/countries/` 後，在本目錄執行 `npm run build:preview` 並一併提交 `preview/modules/`。正式建置也會更新靜態模組。
+
 ## 快速開始
 
 ```bash

@@ -1,14 +1,12 @@
 <!doctype html>
 <html lang="zh-Hant">
 <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared/art-runtime.css">
+  <script src="../shared/art-runtime.js"></script>
   <title>枯山水 — Karesansui</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&amp;display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: light;
@@ -18,7 +16,7 @@
       --glass: rgba(255, 251, 242, 0.66);
       --shadow: rgba(42, 29, 16, 0.18);
       --accent-ink: #213f3a;
-      --font: "Noto Serif TC", Georgia, serif;
+      --font: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
     }
 
     * {
@@ -139,7 +137,12 @@
       gap: 12px;
       width: 200px;
       padding: 12px;
+      max-height: calc(100dvh - 170px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
+    .settings-panels { display: contents; }
+    .hint-bar.glass { pointer-events: none; }
 
     .panel.left {
       top: 92px;
@@ -270,54 +273,67 @@
       transform: translate(-50%, 0);
     }
 
-    @media (max-width: 880px) {
-      .wordmark span {
-        display: none;
-      }
-
-      .panel {
-        top: auto;
-        bottom: 64px;
-        width: calc(50vw - 22px);
-        max-height: 46vh;
-        overflow: auto;
-        padding: 10px;
-      }
-
-      .panel.left {
-        left: 12px;
-      }
-
-      .panel.right {
-        right: 12px;
-      }
-
-      .hint-bar {
-        display: none;
-      }
-
-      .control-button {
-        min-height: 34px;
-        padding: 6px 8px;
-        font-size: 12px;
-      }
+    #garden-settings {
+      display: none;
+      position: fixed;
+      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 6;
+      min-height: 44px;
+      border: 1px solid #ffffff80;
+      border-radius: 9px;
+      padding: 0 14px;
+      background: #ece5d3f2;
+      box-shadow: 0 6px 24px #0002;
+      cursor: pointer;
     }
-  #garden-settings {display:none;position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:6;min-height:44px;border:1px solid #ffffff80;border-radius:9px;padding:0 14px;background:#ece5d3e6;box-shadow:0 6px 24px #0002;cursor:pointer}
-    @media(max-width:880px) {
-      #garden-settings {display:block}
-      .topbar {gap:8px;padding:8px;max-width:calc(100vw - 20px)}
-      .wordmark strong {font-size:18px;letter-spacing:.08em}
-      .segmented {gap:4px}.segmented button {font-size:11px;padding:6px;min-width:40px;min-height:40px}
-      .segmented .glyph {display:none}
-      .panel.left,.panel.right {top:auto;bottom:70px;max-height:55dvh;width:calc(50vw - 18px);overflow:auto;}
-      .panel.left{left:12px}.panel.right{right:12px}
-      body:not([data-settings=open]) .panel {display:none}
-      .control-button {min-height:40px}
+
+    @media (max-width: 880px) {
+      #garden-settings { display: block; }
+      .wordmark span, .hint-bar, .segmented .glyph { display: none; }
+      .topbar { gap: 8px; padding: 8px; max-width: calc(100vw - 20px); }
+      .wordmark strong { font-size: 18px; letter-spacing: .08em; }
+      .segmented { gap: 4px; }
+      .segmented button { font-size: 11px; padding: 6px; min-width: 40px; }
+      .control-button { min-height: 40px; padding: 6px 8px; font-size: 12px; }
+      .settings-panels {
+        position: absolute;
+        right: 12px;
+        bottom: max(68px, calc(env(safe-area-inset-bottom) + 56px));
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: min(440px, calc(100vw - 24px));
+        max-height: calc(100dvh - 150px);
+        padding: 12px;
+        gap: 14px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+        background: #f3eddfed;
+        border: 1px solid #ffffffa0;
+        border-radius: 12px;
+        box-shadow: 0 12px 32px #22190f30;
+        backdrop-filter: blur(16px);
+      }
+      .settings-panels .panel {
+        position: static;
+        align-content: start;
+        width: auto;
+        max-height: none;
+        padding: 0;
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        background: transparent;
+        backdrop-filter: none;
+      }
+      body:not([data-settings=open]) .settings-panels { display: none; }
     }
   </style>
 </head>
 <body>
-  <button id="garden-settings" type="button" aria-expanded="false" aria-controls="garden-ui">庭園設定</button>
+  <button id="garden-settings" type="button" aria-expanded="false" aria-controls="garden-panels">庭園設定</button>
   <main id="viewport" aria-label="可互動的枯山水庭園"></main>
   <div id="ambience"></div>
 
@@ -336,64 +352,66 @@
       </div>
     </header>
 
-    <aside class="panel left glass" aria-label="佈景與天候">
-      <section class="section">
-        <h2 class="section-title">佈景</h2>
-        <div class="button-grid single">
-          <button class="control-button active" type="button" data-scene="island"><span class="glyph">島</span><span>島庭・瀑石</span></button>
-          <button class="control-button" type="button" data-scene="stone"><span class="glyph">石</span><span>石庭・十五石</span></button>
-          <button class="control-button" type="button" data-scene="moon"><span class="glyph">月</span><span>月庭・竹影</span></button>
-        </div>
-      </section>
-      <section class="section">
-        <h2 class="section-title">季節</h2>
-        <div class="button-grid">
-          <button class="control-button" type="button" data-season="spring"><span class="glyph">春</span><span>櫻</span></button>
-          <button class="control-button active" type="button" data-season="summer"><span class="glyph">夏</span><span>綠</span></button>
-          <button class="control-button" type="button" data-season="autumn"><span class="glyph">秋</span><span>楓</span></button>
-          <button class="control-button" type="button" data-season="winter"><span class="glyph">冬</span><span>雪</span></button>
-        </div>
-      </section>
-      <section class="section">
-        <h2 class="section-title">天候</h2>
-        <div class="button-grid">
-          <button class="control-button active" type="button" data-weather="clear"><span class="glyph">晴</span><span>晴</span></button>
-          <button class="control-button" type="button" data-weather="rain"><span class="glyph">雨</span><span>雨</span></button>
-          <button class="control-button" type="button" data-weather="fog"><span class="glyph">霧</span><span>霧</span></button>
-        </div>
-      </section>
-    </aside>
+    <div id="garden-panels" class="settings-panels">
+      <aside class="panel left glass" aria-label="佈景與天候">
+        <section class="section">
+          <h2 class="section-title">佈景</h2>
+          <div class="button-grid single">
+            <button class="control-button active" type="button" data-scene="island"><span class="glyph">島</span><span>島庭・瀑石</span></button>
+            <button class="control-button" type="button" data-scene="stone"><span class="glyph">石</span><span>石庭・十五石</span></button>
+            <button class="control-button" type="button" data-scene="moon"><span class="glyph">月</span><span>月庭・竹影</span></button>
+          </div>
+        </section>
+        <section class="section">
+          <h2 class="section-title">季節</h2>
+          <div class="button-grid">
+            <button class="control-button" type="button" data-season="spring"><span class="glyph">春</span><span>櫻</span></button>
+            <button class="control-button active" type="button" data-season="summer"><span class="glyph">夏</span><span>綠</span></button>
+            <button class="control-button" type="button" data-season="autumn"><span class="glyph">秋</span><span>楓</span></button>
+            <button class="control-button" type="button" data-season="winter"><span class="glyph">冬</span><span>雪</span></button>
+          </div>
+        </section>
+        <section class="section">
+          <h2 class="section-title">天候</h2>
+          <div class="button-grid">
+            <button class="control-button active" type="button" data-weather="clear"><span class="glyph">晴</span><span>晴</span></button>
+            <button class="control-button" type="button" data-weather="rain"><span class="glyph">雨</span><span>雨</span></button>
+            <button class="control-button" type="button" data-weather="fog"><span class="glyph">霧</span><span>霧</span></button>
+          </div>
+        </section>
+      </aside>
 
-    <aside class="panel right glass" aria-label="沙紋工具與環境音">
-      <section class="section">
-        <h2 class="section-title">道具</h2>
-        <div class="button-grid">
-          <button class="control-button active" type="button" data-tool="rake"><span class="glyph">耙</span><span>耙沙</span></button>
-          <button class="control-button" type="button" data-tool="view"><span class="glyph">觀</span><span>觀景</span></button>
-        </div>
-      </section>
-      <section class="section">
-        <h2 class="section-title">沙紋</h2>
-        <div class="button-grid single">
-          <button class="control-button" type="button" id="classicSand"><span class="glyph">紋</span><span>古典紋樣</span></button>
-          <button class="control-button" type="button" id="smoothSand"><span class="glyph">平</span><span>撫平沙面</span></button>
-        </div>
-        <div class="slider-row">
-          <label for="tineRange"><span>耙齒數</span><span>3 – 7</span></label>
-          <input type="range" id="tineRange" min="3" max="7" step="1" value="5">
-        </div>
-      </section>
-      <section class="section">
-        <h2 class="section-title">環境音</h2>
-        <div class="button-grid single">
-          <button class="control-button active" type="button" id="soundToggle"><span class="glyph">音</span><span>環境音 開</span></button>
-        </div>
-        <div class="slider-row">
-          <label for="volumeRange"><span>音量</span><span>靜 – 響</span></label>
-          <input type="range" id="volumeRange" min="0" max="100" step="1" value="70">
-        </div>
-      </section>
-    </aside>
+      <aside class="panel right glass" aria-label="沙紋工具與環境音">
+        <section class="section">
+          <h2 class="section-title">道具</h2>
+          <div class="button-grid">
+            <button class="control-button active" type="button" data-tool="rake"><span class="glyph">耙</span><span>耙沙</span></button>
+            <button class="control-button" type="button" data-tool="view"><span class="glyph">觀</span><span>觀景</span></button>
+          </div>
+        </section>
+        <section class="section">
+          <h2 class="section-title">沙紋</h2>
+          <div class="button-grid single">
+            <button class="control-button" type="button" id="classicSand"><span class="glyph">紋</span><span>古典紋樣</span></button>
+            <button class="control-button" type="button" id="smoothSand"><span class="glyph">平</span><span>撫平沙面</span></button>
+          </div>
+          <div class="slider-row">
+            <label for="tineRange"><span>耙齒數</span><output id="tineValue" for="tineRange">5</output></label>
+            <input type="range" id="tineRange" min="3" max="7" step="1" value="5">
+          </div>
+        </section>
+        <section class="section">
+          <h2 class="section-title">環境音</h2>
+          <div class="button-grid single">
+            <button class="control-button active" type="button" id="soundToggle"><span class="glyph">音</span><span>環境音 開</span></button>
+          </div>
+          <div class="slider-row">
+            <label for="volumeRange"><span>音量</span><span>靜 – 響</span></label>
+            <input type="range" id="volumeRange" min="0" max="100" step="1" value="70">
+          </div>
+        </section>
+      </aside>
+    </div>
 
     <div class="hint-bar glass" id="hint">在沙面上拖曳即可耙出沙紋 ・ 右鍵拖曳旋轉視角 ・ 滾輪縮放</div>
     <div class="toast glass" id="toast" role="status" aria-live="polite"></div>

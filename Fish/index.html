@@ -1,22 +1,19 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="stylesheet" href="../shared/art-runtime.css">
+<script src="../shared/art-runtime.js"></script>
 <title>魚群 · 大魚追小魚</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%236fe8ff' d='M4 16c5-5 13-7 21-2l4-4v12l-4-4C17 23 9 21 4 16z'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box}
   html,body{
     margin:0;width:100%;height:100%;overflow:hidden;
     background:#05070d;
     color:#cfe8ff;
-    font-family:"Noto Sans TC","Space Grotesk",system-ui,sans-serif;
+    font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
   }
   #scene{position:fixed;inset:0}
   canvas{display:block;width:100%;height:100%;cursor:grab}
@@ -31,13 +28,13 @@
     text-shadow:0 2px 18px rgba(0,0,0,0.7)}
   .plate .en{font-family:"Space Grotesk",sans-serif;font-size:11px;letter-spacing:0.34em;
     text-transform:uppercase;color:rgba(120,200,255,0.65);margin-top:6px}
-  .plate .desc{font-size:11px;color:rgba(190,215,235,0.5);margin-top:12px;max-width:240px;line-height:1.7;letter-spacing:0.02em}
+  .plate .desc{font-size:12px;color:#bdccdc;margin-top:10px;max-width:240px;line-height:1.7;letter-spacing:0.02em}
 
   @keyframes fadeIn{to{opacity:1}}
 
   .hint{
     position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:5;
-    font-size:11px;letter-spacing:0.2em;color:rgba(170,205,235,0.45);
+    font-size:12px;letter-spacing:0.08em;color:#c3d4e3;text-shadow:0 1px 5px #000;
     pointer-events:none;opacity:0;animation:fadeIn 1.4s ease 1.2s forwards;
     text-align:center;white-space:nowrap;
   }
@@ -53,7 +50,7 @@
   .compass{position:fixed;bottom:24px;right:28px;z-index:5;opacity:0.4;pointer-events:none}
   .attribution{
     position:fixed;bottom:8px;left:10px;z-index:5;pointer-events:none;
-    font-size:10px;color:rgba(170,205,235,0.32);letter-spacing:0.02em;
+    font-size:10px;color:#a6b8c9;letter-spacing:0.02em;text-shadow:0 1px 4px #000;
   }
 
   .view-switch{
@@ -99,23 +96,34 @@
 
   @media (max-width:720px){
     .plate{top:20px;left:18px}
-    .view-switch{top:auto;right:50%;bottom:50px;transform:translateX(50%)}
-    .hint{bottom:92px;width:min(92vw,520px);white-space:normal;line-height:1.8}
+    .view-switch{top:auto;right:50%;bottom:max(66px,calc(env(safe-area-inset-bottom) + 55px));transform:translateX(50%)}
+    .view-switch button{min-height:40px}
+    .hint{bottom:max(120px,calc(env(safe-area-inset-bottom) + 110px));width:min(92vw,520px);white-space:normal;line-height:1.65}
     .compass{bottom:20px;right:18px}
-    .tower-text{right:18px;bottom:140px}
+    .tower-text{right:12px;top:18px;bottom:auto}
+    .tower-text input{width:80px;height:32px;font-size:16px}
+    .plate .en{letter-spacing:.14em}
+    .plate .desc{display:none}
+    body[data-artwork=Fish] .plate .attribution{position:static;max-width:170px;margin-top:7px;line-height:1.45}
   }
 #flight {display:none;position:fixed;left:12px;right:12px;bottom:110px;z-index:6;justify-content:space-between;pointer-events:none}
   #flight div{display:flex;gap:6px} #flight button{pointer-events:auto;touch-action:none;width:42px;height:44px;border-radius:9px;background:#08101bcc;border:1px solid #ffffff30;color:#d7edff;font-size:18px}
   #flight button.held{background:#27536d} @media(pointer:coarse){body[data-view-mode=free] #flight{display:flex}body[data-view-mode=free] .tower-text{display:none}}
+  @media(max-width:720px) and (pointer:coarse) {
+    #flight{bottom:max(127px,calc(env(safe-area-inset-bottom) + 117px))}
+    body[data-view-mode=free] .hint{bottom:max(177px,calc(env(safe-area-inset-bottom) + 167px))}
+  }
+  @media(max-width:410px){.tower-text{top:91px}.plate .attribution{max-width:250px}}
 </style>
 </head>
 <body>
-<div id="scene" aria-label="Xinyi District 3D traffic flow"></div>
+<main id="scene" aria-label="信義區街景中的魚群"></main>
 
 <div class="plate">
   <div class="zh">魚群</div>
   <div class="en">XINYI DISTRICT · TAIPEI 101</div>
   <div class="desc">魚群穿過城市的街道，大魚循著流向追逐。</div>
+  <div class="attribution">© OpenStreetMap contributors · 立面貼圖 ambientCG (CC0)</div>
 </div>
 
 <div class="view-switch" aria-label="視角切換">
@@ -130,9 +138,8 @@
 </div>
 
 <div class="hint" id="hint">拖曳環視 · 滾輪縮放 · 點擊驚擾魚群 · 魚群避開建築流動</div>
-<div class="attribution">© OpenStreetMap contributors · 立面貼圖 ambientCG.com(CC0)</div>
 
-<svg class="compass" width="46" height="46" viewBox="0 0 46 46" fill="none">
+<svg class="compass" width="46" height="46" viewBox="0 0 46 46" fill="none" aria-hidden="true">
   <circle cx="23" cy="23" r="21" stroke="rgba(150,200,255,0.5)" stroke-width="1"/>
   <path d="M23 5 L26 23 L23 27 L20 23 Z" fill="rgba(150,200,255,0.8)"/>
   <path d="M23 41 L20 23 L23 19 L26 23 Z" fill="rgba(150,200,255,0.3)"/>
@@ -143,7 +150,7 @@
   <div><button type="button" data-flight="KeyA" aria-label="向左">←</button><button type="button" data-flight="KeyD" aria-label="向右">→</button></div>
   <div><button type="button" data-flight="KeyS" aria-label="後退">↓</button><button type="button" data-flight="KeyW" aria-label="前進">↑</button><button type="button" data-flight="KeyE" aria-label="上升">＋</button><button type="button" data-flight="KeyQ" aria-label="下降">−</button></div>
 </div>
-<div class="loading" id="loading">建構信義區中…</div>
+<div class="loading" id="loading" role="status">建構信義區中…</div>
 
 <script type="module" src="sketch.js"></script>
 </body>

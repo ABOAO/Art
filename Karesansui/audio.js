@@ -12,14 +12,14 @@ export class GardenAudio {
     this.state = null;
     this.beds = {};
     this.events = [];
-    this._tick = null;
+    this.nextScheduleCheck = 0;
     this.windLevel = 0;
   }
 
   // must be called from a user gesture
   ensure() {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") this.ctx.resume();
+      if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -32,7 +32,6 @@ export class GardenAudio {
     this._buildBeds();
     this._buildSchedulers();
     if (this.state) this.update(this.state);
-    this._tick = setInterval(() => this._runSchedulers(), 240);
   }
 
   setVolume(v) {
@@ -536,7 +535,7 @@ export class GardenAudio {
 
   _buildSchedulers() {
     const S = (when, intervalMin, intervalMax, fire) => {
-      this.events.push({ when, intervalMin, intervalMax, fire, next: performance.now() + 1500 + Math.random() * 4000 });
+      this.events.push({ when, intervalMin, intervalMax, fire, next: this.ctx.currentTime * 1000 + 1500 + Math.random() * 4000 });
     };
     const st = () => this.state || {};
     const calm = () => st().weather !== "rain";
@@ -553,9 +552,11 @@ export class GardenAudio {
     S((s = st()) => s.time === "evening" || s.time === "night", 55000, 110000, () => this._bell());
   }
 
-  _runSchedulers() {
+  tick() {
     if (!this.ctx || this.ctx.state !== "running" || this.muted) return;
-    const now = performance.now();
+    const now = this.ctx.currentTime * 1000;
+    if (now < this.nextScheduleCheck) return;
+    this.nextScheduleCheck = now + 240;
     this.events.forEach((e) => {
       if (now < e.next) return;
       if (e.when()) e.fire();

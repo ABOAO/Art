@@ -1,5 +1,5 @@
 // Sky system: gradient dome with sun disc, stars, moon, drifting clouds.
-import * as THREE from "./vendor/three.module.js";
+import * as THREE from "../shared/vendor/three.module.js";
 
 function cloudTexture() {
   const c = document.createElement("canvas");

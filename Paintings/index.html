@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
-<script src="../shared/art-runtime.js"></script>
-<link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../shared/art-runtime.css">
+    <script src="../shared/art-runtime.js"></script>
     <title>360 環景 · 走進名畫</title>
     <style>
       * { box-sizing: border-box; }
@@ -82,7 +83,7 @@
         position: fixed;
         left: 22px;
         bottom: 22px;
-        z-index: 5;
+        z-index: 6;
         user-select: none;
       }
       #painterBtn {
@@ -119,6 +120,7 @@
       }
       #switcher.is-open #painterBtn .chev { transform: rotate(180deg); }
 
+      #painterMenu[hidden] { display: none; }
       #painterMenu {
         position: absolute;
         left: 0;
@@ -211,8 +213,12 @@
         position: fixed;
         inset: 0;
         z-index: 8;
-        display: grid;
-        place-items: center;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        border: 0;
         padding: 28px;
         background: rgba(3, 5, 12, 0.92);
         backdrop-filter: blur(6px);
@@ -220,7 +226,7 @@
         cursor: zoom-out;
         animation: lbIn 0.28s ease;
       }
-      #lightbox[hidden] { display: none; }
+      #lightbox[open] { display: grid; place-items: center; }
       @keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
       #lightboxImg {
         max-width: 92vw;
@@ -282,21 +288,32 @@
         line-height: 1.6;
       }
 
+      #sceneError {
+        position: fixed; top: 20px; left: 16px; z-index: 6;
+        max-width: min(340px, 85vw); padding: 12px 14px;
+        border-radius: 12px; background: #11192e; color: #f5f0e4;
+      }
+      #sceneError button { margin-left: 8px; padding: 6px 9px; cursor: pointer; }
       @media (max-width: 600px) {
+        .hint { top: 18%; bottom: auto; width: max-content; max-width: 90vw; }
         #switcher { left: 14px; bottom: 14px; }
         #eraToggle { left: 14px; bottom: 68px; }
         #gyroBtn { top: 14px; right: 14px; }
       }
+      @media (max-width: 420px) {
+        #switcher { bottom: calc(66px + env(safe-area-inset-bottom)); }
+        #eraToggle { bottom: calc(120px + env(safe-area-inset-bottom)); }
+      }
     </style>
   </head>
   <body>
-    <canvas tabindex="0" id="scene" aria-label="360 度環景,可拖曳或用手機轉動身體環視整個場景"></canvas>
+    <canvas tabindex="0" id="scene" aria-label="360 度環景,可拖曳或用方向鍵環視，加減鍵縮放"></canvas>
 
-    <button id="gyroBtn" type="button">📱 開啟陀螺儀環視</button>
+    <button id="gyroBtn" type="button" aria-pressed="false">📱 開啟陀螺儀環視</button>
 
     <div id="switcher">
-      <div id="painterMenu" role="menu" aria-label="切換畫家場景"></div>
-      <button id="painterBtn" type="button" aria-haspopup="true" aria-expanded="false">
+      <div id="painterMenu" hidden role="menu" aria-label="切換畫家場景"></div>
+      <button id="painterBtn" type="button" aria-controls="painterMenu" aria-haspopup="menu" aria-expanded="false">
         <span class="dot" aria-hidden="true"></span>
         <span id="painterName">載入中…</span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -314,14 +331,15 @@
     <div id="vignette" aria-hidden="true"></div>
     <div class="hint" id="hint">拖曳環視四周 · 滾輪／雙指縮放</div>
     <div id="fade"></div>
-    <div id="loading">載入環景中…</div>
-    <div id="fallback"></div>
+    <div id="loading" role="status">載入環景中…</div>
+    <div id="fallback" role="alert"></div>
+    <div id="sceneError" hidden><span role="status"></span><button type="button">重試</button></div>
 
     <!-- 點擊手機螢幕後開啟的原圖 -->
-    <div id="lightbox" hidden>
+    <dialog id="lightbox" aria-label="梵谷場景裡的合照">
       <img id="lightboxImg" alt="ABAO 與《星夜》的合照" />
       <button id="lightboxClose" type="button" aria-label="關閉">✕</button>
-    </div>
+    </dialog>
 
     <script src="lib/three.min.js"></script>
     <script>
@@ -332,16 +350,16 @@
         // 三位畫家會出現在左下角切換選單;The Starry Night 是隱藏場景,
         // 只能透過「點擊梵谷場景的畫作」這個彩蛋進入。
         var PAINTERS = [
-          { id: "ClaudeMonet",     label: "Claude Monet",      file: "assets/ClaudeMonet.png" },
-          { id: "LeonardodaVinci", label: "Leonardo da Vinci", file: "assets/LeonardodaVinci.png" },
-          { id: "VincentvanGogh",  label: "Vincent van Gogh",  file: "assets/VincentvanGogh.png" },
+          { id: "ClaudeMonet",     label: "Claude Monet",      file: "assets/ClaudeMonet.webp" },
+          { id: "LeonardodaVinci", label: "Leonardo da Vinci", file: "assets/LeonardodaVinci.webp" },
+          { id: "VincentvanGogh",  label: "Vincent van Gogh",  file: "assets/VincentvanGogh.webp" },
         ];
-        var STARRY = { id: "TheStarryNight", label: "The Starry Night", file: "assets/TheStarryNight.png" };
+        var STARRY = { id: "TheStarryNight", label: "The Starry Night", file: "assets/TheStarryNight.webp" };
         // 梵谷的「過去 / 現在」:同一位畫家的兩個場景,用左下角的時代切換鈕互換。
         // 「現在」是當代美術館實景,畫面裡那支手機的綠幕會被換成 ABAO 與《星夜》的合照。
         var VANGOGH_PAST = PAINTERS[2];                       // assets/VincentvanGogh.png(臥房)
-        var VANGOGH_NOW = { id: "VincentvanGoghNow", label: "Vincent van Gogh", file: "assets/VincentvanGoghNow.png", painterId: "VincentvanGogh" };
-        var PHONE_PHOTO = "assets/VincentvanGoghABAO.png";    // 手機螢幕上的照片 / 點擊後開啟的原圖
+        var VANGOGH_NOW = { id: "VincentvanGoghNow", label: "Vincent van Gogh", file: "assets/VincentvanGoghNow.webp", painterId: "VincentvanGogh" };
+        var PHONE_PHOTO = "assets/VincentvanGoghABAO.webp";    // 手機螢幕上的照片 / 點擊後開啟的原圖
 
         var canvas = document.getElementById("scene");
         var loadingEl = document.getElementById("loading");
@@ -695,60 +713,65 @@
 
         // ---- 貼圖載入 + 快取 ----
         var loader = new THREE.TextureLoader();
-        var texCache = {};
-        function loadTexture(file, cb) {
-          if (texCache[file]) { cb(texCache[file]); return; }
-          loader.load(
-            file,
-            function (tex) {
+        var textures = new Map();
+        function loadTexture(file) {
+          if (!textures.has(file)) {
+            var promise = loader.loadAsync(file).then(function (tex) {
               tex.minFilter = THREE.LinearMipmapLinearFilter;
               tex.wrapS = THREE.RepeatWrapping;
               tex.magFilter = THREE.LinearFilter;
               tex.anisotropy = renderer.capabilities.getMaxAnisotropy() || 1;
               if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
               else if ("encoding" in tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
-              texCache[file] = tex;
-              cb(tex);
-            },
-            undefined,
-            function () { showFallback("找不到環景圖 " + file + "。"); }
-          );
+              return tex;
+            }).catch(function (error) {
+              textures.delete(file);
+              throw error;
+            });
+            textures.set(file, promise);
+          }
+          return textures.get(file);
         }
 
-        // 預載手機螢幕上的照片,交給著色器在「現在」場景做綠幕替換
-        loadTexture(PHONE_PHOTO, function (tex) { material.uniforms.uPhone.value = tex; });
-
-        // ---- 場景切換(淡出 → 換圖 → 淡入) ----
         var current = null;
         var sceneRequest = 0;
-        function loadScene(sc) {
+        var errorPanel = document.getElementById("sceneError");
+        var retryScene = null;
+        errorPanel.querySelector("button").onclick = function () { if (retryScene) loadScene(retryScene); };
+        async function loadScene(sc) {
           var requestId = ++sceneRequest;
-          current = sc;
-          updateSwitcherUI();
-          dragging = false;
-          targetFov = 75;
+          cancelDrag();
+          errorPanel.hidden = true;
+          retryScene = null;
           fadeEl.classList.add("is-on");
-          var ready = null, coverDone = false;
-          function tryApply() {
-            if (!ready || !coverDone || requestId !== sceneRequest) return;
-            material.uniforms.map.value = ready;
-            if (ready.image && ready.image.width && ready.image.height) {
-              var aspect = ready.image.width / ready.image.height;
-              material.uniforms.uAspect.value = aspect;
-              // 等距柱狀投影須為 2:1(360°×180°)。比例不足的全景若直接攤滿整顆球,
-              // 畫面會被垂直壓扁、房間比例失真;改成只取影像中央的等角帶,
-              // 多出來的天頂/天底邊緣捨棄,讓牆面與地板的角度回到正確透視。
-              var vScale = Math.min(aspect / 2, 1);
-              material.uniforms.uVScale.value = vScale;
-              material.uniforms.uVOffset.value = (1 - vScale) * 0.5;
-            }
+          try {
+            var delay = current && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 300 : 0;
+            var [texture, phone] = await Promise.all([
+              loadTexture(sc.file),
+              sc === VANGOGH_NOW ? loadTexture("assets/phone-screen.webp") : null,
+              new Promise(function (resolve) { setTimeout(resolve, delay); })
+            ]);
+            if (requestId !== sceneRequest) return;
+            current = sc;
+            targetFov = 75;
+            material.uniforms.map.value = texture;
+            material.uniforms.uPhone.value = phone;
+            var aspect = texture.image.width / texture.image.height;
+            // 保留中央等角帶，避免非 2:1 的環景在垂直方向變形。
+            var vScale = Math.min(aspect / 2, 1);
+            material.uniforms.uAspect.value = aspect;
+            material.uniforms.uVScale.value = vScale;
+            material.uniforms.uVOffset.value = (1 - vScale) * 0.5;
             applyFX(sc.id);
-            material.needsUpdate = true;
-            loadingEl.classList.add("is-gone");
-            fadeEl.classList.remove("is-on");
+          } catch (error) {
+            if (requestId !== sceneRequest) return;
+            retryScene = sc;
+            errorPanel.querySelector("span").textContent = sc.label + " 環景載入失敗。";
+            errorPanel.hidden = false;
           }
-          loadTexture(sc.file, function (tex) { ready = tex; tryApply(); });
-          setTimeout(function () { coverDone = true; tryApply(); }, 300);
+          updateSwitcherUI();
+          loadingEl.classList.add("is-gone");
+          fadeEl.classList.remove("is-on");
         }
 
         // ---- 左下角畫家切換選單 ----
@@ -762,30 +785,55 @@
           item.type = "button";
           item.className = "painter-item";
           item.dataset.id = p.id;
-          item.setAttribute("role", "menuitem");
+          item.setAttribute("role", "menuitemradio");
           item.innerHTML = '<span>' + p.label + '</span><span class="tick">✓</span>';
           item.addEventListener("click", function () {
-            closeMenu();
-            if (current && current.id === p.id) return;
+            closeMenu(true);
             loadScene(p);
           });
           painterMenu.appendChild(item);
         });
 
         function updateSwitcherUI() {
-          painterName.textContent = current ? current.label : "—";
+          painterName.textContent = current ? current.label : "選擇畫家";
           // 「現在」場景仍視為梵谷,讓選單裡的梵谷維持高亮
           var activeId = current ? (current.painterId || current.id) : null;
           var items = painterMenu.querySelectorAll(".painter-item");
           items.forEach(function (el) {
             el.classList.toggle("is-active", el.dataset.id === activeId);
+            el.setAttribute("aria-checked", String(el.dataset.id === activeId));
           });
           updateEraToggle();
         }
-        function openMenu() { switcher.classList.add("is-open"); painterBtn.setAttribute("aria-expanded", "true"); }
-        function closeMenu() { switcher.classList.remove("is-open"); painterBtn.setAttribute("aria-expanded", "false"); }
+        function openMenu() {
+          painterMenu.hidden = false;
+          switcher.classList.add("is-open");
+          painterBtn.setAttribute("aria-expanded", "true");
+          (painterMenu.querySelector(".is-active") || painterMenu.firstElementChild).focus();
+        }
+        function closeMenu(restoreFocus) {
+          painterMenu.hidden = true;
+          switcher.classList.remove("is-open");
+          painterBtn.setAttribute("aria-expanded", "false");
+          if (restoreFocus) painterBtn.focus();
+        }
         painterBtn.addEventListener("click", function () {
-          switcher.classList.contains("is-open") ? closeMenu() : openMenu();
+          painterMenu.hidden ? openMenu() : closeMenu(true);
+        });
+        switcher.addEventListener("focusout", function (event) {
+          if (event.relatedTarget && !switcher.contains(event.relatedTarget)) closeMenu(false);
+        });
+        switcher.addEventListener("keydown", function (event) {
+          if (event.key === "Escape" && !painterMenu.hidden) {
+            event.preventDefault();
+            closeMenu(true);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (painterMenu.hidden) { openMenu(); return; }
+            var items = Array.from(painterMenu.children);
+            var step = event.key === "ArrowDown" ? 1 : -1;
+            items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+          }
         });
         document.addEventListener("pointerdown", function (e) {
           if (switcher.classList.contains("is-open") && !switcher.contains(e.target)) closeMenu();
@@ -798,7 +846,6 @@
           el.addEventListener("click", function () {
             var era = el.dataset.era;
             var target = era === "now" ? VANGOGH_NOW : VANGOGH_PAST;
-            if (current && current.id === target.id) return;
             loadScene(target);
           });
         });
@@ -810,7 +857,9 @@
           if (!show) return;
           var isNow = current.id === VANGOGH_NOW.id;
           eraItems.forEach(function (el) {
-            el.classList.toggle("is-active", (el.dataset.era === "now") === isNow);
+            var selected = (el.dataset.era === "now") === isNow;
+            el.classList.toggle("is-active", selected);
+            el.setAttribute("aria-pressed", String(selected));
           });
         }
 
@@ -830,6 +879,8 @@
 
         canvas.addEventListener("pointerdown", function (e) {
           if (window.ArtRuntime.paused() || (e.pointerType === "mouse" && e.button !== 0)) return;
+          if (touchPoints.size >= 2) return;
+          canvas.setPointerCapture(e.pointerId);
           touchPoints.set(e.pointerId, [e.clientX, e.clientY]);
           if (touchPoints.size > 1) {
             moved = true; dragging = false;
@@ -842,7 +893,6 @@
           moved = false;
           downX = lastX = e.clientX;
           downY = lastY = e.clientY;
-          if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         });
         window.addEventListener("pointermove", function (e) {
           if (!touchPoints.has(e.pointerId)) return;
@@ -862,10 +912,16 @@
           if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) moved = true;
         });
         window.addEventListener("pointerup", function (e) {
-          touchPoints.delete(e.pointerId);
-          if (activePointer !== e.pointerId) return;
-          if (dragging && !moved) handleTap();
-          dragging = false; activePointer = null; pinchDistance = 0;
+          if (!touchPoints.delete(e.pointerId)) return;
+          if (touchPoints.size === 1) {
+            var remaining = touchPoints.entries().next().value;
+            activePointer = remaining[0];
+            [lastX, lastY] = remaining[1];
+            dragging = true; moved = true; pinchDistance = 0;
+          } else if (touchPoints.size === 0) {
+            if (dragging && !moved) handleTap();
+            cancelDrag();
+          }
         });
         function cancelDrag() { dragging = false; activePointer = null; touchPoints.clear(); pinchDistance = 0; }
         window.addEventListener("pointercancel", cancelDrag);
@@ -903,18 +959,29 @@
         var lightboxImg = document.getElementById("lightboxImg");
         function openLightbox() {
           if (!lightboxImg.getAttribute("src")) lightboxImg.src = PHONE_PHOTO;
-          lightbox.hidden = false;
-          document.getElementById("lightboxClose").focus();
+          lightbox.showModal();
         }
-        function closeLightbox() { lightbox.hidden = true; canvas.focus(); }
-        lightbox.setAttribute("role", "dialog"); lightbox.setAttribute("aria-modal", "true");
-        lightbox.setAttribute("aria-label", "原圖");
-        lightbox.addEventListener("click", function (e) { if (e.target === lightbox || e.target.closest("#lightboxClose")) closeLightbox(); });
-        document.addEventListener("keydown", function (e) {
-          if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
-          else if (e.key === "Tab" && !lightbox.hidden) {
-            e.preventDefault(); document.getElementById("lightboxClose").focus();
+        lightbox.addEventListener("close", function () { canvas.focus(); });
+        lightbox.addEventListener("click", function (e) {
+          if (e.target === lightbox || e.target.closest("#lightboxClose")) lightbox.close();
+        });
+
+        canvas.addEventListener("keydown", function (e) {
+          if (window.ArtRuntime.paused() || e.altKey || e.ctrlKey || e.metaKey) return;
+          switch (e.key) {
+            case "ArrowLeft": tLon -= 8; break;
+            case "ArrowRight": tLon += 8; break;
+            case "ArrowUp": tLat = clamp(tLat + 8, -85, 85); break;
+            case "ArrowDown": tLat = clamp(tLat - 8, -85, 85); break;
+            case "+": case "=": targetFov = clamp(targetFov - 5, 35, 90); break;
+            case "-": targetFov = clamp(targetFov + 5, 35, 90); break;
+            case "Enter":
+              if (current === VANGOGH_PAST) loadScene(STARRY);
+              else if (current === VANGOGH_NOW) openLightbox();
+              break;
+            default: return;
           }
+          e.preventDefault();
         });
 
         canvas.addEventListener("wheel", function (e) {
@@ -979,14 +1046,16 @@
         function placeCamera() {
           camera.position.set(0, 0, 0);
         }
-        function animate() {
-          requestAnimationFrame(animate);
-          var timing = tick();
-          if (!timing.active) return;
+        function animate(now) {
+          var timing = tick(now);
+          if (!timing.active || lightbox.open) return;
           var elapsed = timing.time;
           var follow = 1 - Math.exp(-7.7 * timing.dt);
-          camera.fov += (targetFov - camera.fov) * follow;
-          camera.updateProjectionMatrix();
+          if (camera.fov !== targetFov) {
+            camera.fov += (targetFov - camera.fov) * follow;
+            if (Math.abs(camera.fov - targetFov) < 0.001) camera.fov = targetFov;
+            camera.updateProjectionMatrix();
+          }
           material.uniforms.uTime.value = elapsed;
           if (gyroOn && deviceQuat) {
             camera.quaternion.copy(deviceQuat);
@@ -1008,7 +1077,7 @@
           }
           renderer.render(scene, camera);
         }
-        animate();
+        window.ArtRuntime.startAnimation(animate);
 
         window.addEventListener("resize", function () {
           camera.aspect = window.innerWidth / window.innerHeight;

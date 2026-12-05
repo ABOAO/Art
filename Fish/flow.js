@@ -27,9 +27,9 @@ const DEFAULTS = {
   predatorNavigationRadius: 2.2,
   predatorStrikeNavigationRadius: 1.6,
   // Visual glow stays full-sized; movement and collision use the tiny core above.
-  predatorHeadSize: 76,
-  predatorHaloSize: 220,
-  predatorTrailSize: 46,
+  predatorHeadSize: 24,
+  predatorHaloSize: 90,
+  predatorTrailSize: 22,
   buildingAvoidWeight: 11.5,
   predatorBuildingAvoidWeight: 2.7,
   predatorWallFollowDistance: 24,
@@ -788,7 +788,7 @@ export class FlowSystem {
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.32,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: true,
@@ -802,7 +802,7 @@ export class FlowSystem {
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.18,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: true,
@@ -900,6 +900,7 @@ export class FlowSystem {
     this.trailPos = new Float32Array(trailN * 3);
     this.trailCol = new Float32Array(trailN * 3);
     this.trailGeo = new THREE.BufferGeometry();
+    this.trailGeo.setDrawRange(0, 0);
     this.trailGeo.setAttribute("position", new THREE.BufferAttribute(this.trailPos, 3));
     this.trailGeo.setAttribute("color", new THREE.BufferAttribute(this.trailCol, 3));
     this.trailObj = new THREE.Points(this.trailGeo, new THREE.PointsMaterial({
@@ -1224,23 +1225,30 @@ export class FlowSystem {
     this.captureRing.material.opacity = 0.055 + hot * 0.12;
     this.captureRing.material.color.set(hot > 0.1 ? 0xff6b5a : 0x7fefff);
 
-    this.headPos[0] = p.x;
+    const forwardX = Math.cos(p.heading) * scale, forwardZ = -Math.sin(p.heading) * scale;
+    this.headPos[0] = p.x + forwardX * 12;
     this.headPos[1] = p.y + 1.5;
-    this.headPos[2] = p.z;
+    this.headPos[2] = p.z + forwardZ * 12;
     this.headGeo.attributes.position.needsUpdate = true;
     this.head.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
     this.head.material.opacity = 0.25 + hot * 0.12;
     this.headHalo.material.color.copy(this.predatorHeadCold).lerp(this.predatorHeadHot, hot);
     this.headHalo.material.opacity = 0.17 + hot * 0.13;
 
-    p.trail.unshift({ x: p.x, y: p.y, z: p.z, hot });
-    if (p.trail.length > this.trailN) p.trail.pop();
-    for (let i = 0; i < this.trailN; i++) {
-      const q = p.trail[Math.min(i, p.trail.length - 1)] || p;
+    const tailX = p.x - forwardX * 17, tailZ = p.z - forwardZ * 17;
+    const latest = p.trail[0];
+    if (!latest || Math.hypot(tailX - latest.x, p.y - latest.y, tailZ - latest.z) >= 3) {
+      p.trail.unshift({ x: tailX, y: p.y, z: tailZ, hot, time });
+      if (p.trail.length > this.trailN) p.trail.pop();
+    }
+    while (p.trail.length && time - p.trail[p.trail.length - 1].time > 0.8) p.trail.pop();
+    this.trailGeo.setDrawRange(0, p.trail.length);
+    for (let i = 0; i < p.trail.length; i++) {
+      const q = p.trail[i];
       this.trailPos[i * 3] = q.x;
       this.trailPos[i * 3 + 1] = q.y;
       this.trailPos[i * 3 + 2] = q.z;
-      const a = (1 - i / this.trailN) * 1.12;
+      const a = (1 - (time - q.time) / 0.8) * (1 - i / this.trailN) * 0.75;
       this.trailCol[i * 3] = a * (1.08 + (q.hot || 0) * 0.95);
       this.trailCol[i * 3 + 1] = a * (1 - (q.hot || 0) * 0.28);
       this.trailCol[i * 3 + 2] = a * (1 - (q.hot || 0) * 0.34);

@@ -15,6 +15,7 @@ export const metadata: Metadata = {
   },
   description: DESCRIPTION,
   applicationName: publicEnv.campaignName,
+  icons: { icon: '/art/travel-mark.svg' },
   keywords: ['旅行心理測驗', '旅行人格', '旅遊測驗', '命定旅行國家', '心理測驗'],
   openGraph: {
     type: 'website',

@@ -5,41 +5,32 @@ interface Props {
   matchPercentage: number;
 }
 
-/**
- * 結果頁 Hero。進場順序：國旗 → 人格名稱 → Match % → Personality Description
- * （由 data-stagger 控制，避免用 JS 逐項計時）
- */
 export function ResultHero({ country, matchPercentage }: Props) {
   return (
     <section className="relative overflow-hidden pt-12 pb-10">
-      <div
-        aria-hidden
-        className="absolute inset-x-0 top-0 -z-10 h-[320px]"
-        style={{
-          background: `linear-gradient(180deg, ${country.accentSoft} 0%, transparent 100%)`,
-        }}
-      />
-      <div
-        aria-hidden
-        className="anim-drift absolute -top-[80px] -right-[70px] -z-10 size-[260px] rounded-full opacity-[0.18]"
-        style={{ background: `radial-gradient(circle at 35% 35%, ${country.accent}, transparent 70%)` }}
-      />
-
       <div className="shell" data-stagger>
+        <img
+          src={`/art/destination-${country.code}.jpg`}
+          alt={country.illustrationAlt}
+          width={1200}
+          height={800}
+          className="mb-6 block w-full rounded-sm"
+        />
         <p className="text-[13px] font-bold tracking-[0.14em] text-ink-soft/80">你的旅行人格是</p>
 
-        <div className="mt-4 text-[64px] leading-none anim-pop">{country.flag}</div>
-
         <h1 className="mt-4 text-[clamp(28px,7.6vw,36px)] font-bold leading-[1.24] tracking-[-0.02em]">
-          {country.name}
+          <span className="whitespace-nowrap">
+            <span aria-hidden="true" className="mr-2 align-middle text-[0.7em]">{country.flag}</span>
+            {country.name}
+          </span>
           <span className="mx-2 font-normal text-hairline">｜</span>
-          <span style={{ color: country.accent }}>{country.personalityType}</span>
+          <span style={{ color: country.accentDeep }}>{country.personalityType}</span>
         </h1>
 
         <div className="mt-5 flex items-center gap-3">
           <span
             className="inline-flex items-center rounded-[var(--radius-pill)] px-4 py-2 text-[15px] font-bold text-white"
-            style={{ background: country.accent }}
+            style={{ background: country.accentDeep }}
           >
             旅行契合度 {matchPercentage}%
           </span>

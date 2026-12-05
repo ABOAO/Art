@@ -5,12 +5,16 @@ Local coords (before node transform): x = port/starboard, y = length (bow at
 """
 import json
 import struct
+from pathlib import Path
+
+from bake_sails import bake_sails
 
 import numpy as np
 import trimesh
 
-SRC = "/Users/lawliet/Documents/GitHub/Art/Onepiece/models/sunny_white_original.glb"
-DST = "/Users/lawliet/Documents/GitHub/Art/Onepiece/models/sunny.glb"
+MODELS = Path(__file__).resolve().parents[1] / "models"
+SRC = MODELS / "sunny_white_original.glb"
+DST = MODELS / "sunny.glb"
 
 # sRGB palette
 WOOD_TAN = (208, 168, 102)   # 船殼主木色
@@ -139,3 +143,5 @@ with open(DST, "wb") as fp:
     fp.write(blob)
     fp.write(rest)
 print("material patched")
+
+bake_sails(DST, Path(__file__).with_name("sunny-sails.jpg"))

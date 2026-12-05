@@ -1,6 +1,7 @@
 'use client';
 
 import { ButtonLink } from '@/components/ui/Button';
+import Image from 'next/image';
 import { trackEvent } from '@/lib/client/analytics';
 import { formatNumber } from '@/lib/utils/cn';
 
@@ -14,8 +15,12 @@ interface Props {
 
 export function LandingHero({ completedQuizzes, invitedByLabel }: Props) {
   return (
-    <section className="relative pt-14 pb-4">
+    <section className="relative pt-6 pb-4">
       <div className="shell" data-stagger>
+        <Image src="/art/coastal-railway.webp" width={1200} height={600}
+          sizes="(min-width: 768px) 600px, (min-width: 480px) 440px, calc(100vw - 40px)" priority
+          className="mb-6 h-auto w-full rounded-[var(--radius-card)]"
+          alt="一列紅色列車沿著山海之間的鐵道駛出隧道。" />
         {invitedByLabel && (
           <p className="mb-5 inline-flex items-center gap-2 rounded-[var(--radius-pill)] bg-brand-soft px-3.5 py-1.5 text-[12.5px] font-bold text-brand-deep">
             {invitedByLabel}

@@ -21,6 +21,7 @@ export interface PublicCountry {
   code: string;
   name: string;
   nameEn: string;
+  illustrationAlt: string;
   flag: string;
   personalityType: string;
   hook: string;

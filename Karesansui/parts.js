@@ -1,39 +1,23 @@
 // Shared garden parts: walls, rocks (with winter snow caps), stone lanterns.
 import * as THREE from "../shared/vendor/three.module.js";
 
-// Reusable surface maps, generated locally with deterministic grain and mineral veins.
-function surfaceTexture(kind) {
-  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext("2d"); const pixels = ctx.createImageData(256, 256);
-  let seed = 9127;
-  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-    const grain = (random() - 0.5) * (kind === "stone" ? 45 : 12);
-    const vein = kind === "wood" ? Math.sin(y * 0.27 + Math.sin(x * 0.018) * 2) * 15
-      : kind === "stone" ? Math.sin(x * 0.075 + y * 0.12 + Math.sin(y * 0.04) * 3) * 13 : 0;
-    const value = Math.max(0, Math.min(255, 210 + grain + vein)); const p = (y * 256 + x) * 4;
-    pixels.data[p] = value; pixels.data[p + 1] = value; pixels.data[p + 2] = value; pixels.data[p + 3] = 255;
-  }
-  ctx.putImageData(pixels, 0, 0); const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4; return map;
-}
-const stoneMap = surfaceTexture("stone"), woodMap = surfaceTexture("wood"), plasterMap = surfaceTexture("plaster");
+import { plasterMap, stoneMap, surfaceBox, woodMap } from "./materials.js";
+
 function wettable(material) { material.userData.dryRoughness = material.roughness; material.userData.dryColor = material.color.clone(); return material; }
 
 export const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.9 });
 export const plasterMat = wettable(new THREE.MeshStandardMaterial({ color: 0xe0ddd1, map: plasterMap, bumpMap: plasterMap, bumpScale: 0.015, roughness: 0.96 }));
 export const tileMat = wettable(new THREE.MeshStandardMaterial({ color: 0x3c4146, map: stoneMap, roughness: 0.72 }));
-export const woodMat = wettable(new THREE.MeshStandardMaterial({ color: 0x4f3a28, map: woodMap, bumpMap: woodMap, bumpScale: 0.018, roughness: 0.88 }));
+export const woodMat = wettable(new THREE.MeshStandardMaterial({ color: 0xaa917d, map: woodMap, bumpMap: woodMap, bumpScale: 0.018, roughness: 0.88 }));
 
 export function buildWall(length, height = 1.42) {
   const wall = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(length, height, 0.3), plasterMat);
+  const body = new THREE.Mesh(surfaceBox(length, height, 0.3), plasterMat);
   body.position.y = height / 2 + 0.07;
   body.castShadow = true;
   body.receiveShadow = true;
   wall.add(body);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(length, 0.18, 0.4), woodMat);
+  const base = new THREE.Mesh(surfaceBox(length, 0.18, 0.4, true), woodMat);
   base.position.y = 0.09;
   wall.add(base);
   const capY = height + 0.13;
@@ -45,7 +29,7 @@ export function buildWall(length, height = 1.42) {
   ridge.position.y = capY + 0.09;
   wall.add(ridge);
   for (let x = -length / 2 + 1.4; x < length / 2; x += 2.8) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, height, 0.36), woodMat);
+    const post = new THREE.Mesh(surfaceBox(0.14, height, 0.36, true), woodMat);
     post.position.set(x, height / 2 + 0.07, 0);
     wall.add(post);
   }
@@ -75,7 +59,7 @@ export function createRock(parent, snowGroup, seed, sx, sy, sz, x, z, ry) {
     const sum = sums.get(key) || new THREE.Vector3(); sum.add(new THREE.Vector3().fromBufferAttribute(normals, i)); sums.set(key, sum);
   }
   for (let i = 0; i < pos.count; i++) { const n = sums.get(keys[i]).clone().normalize(); normals.setXYZ(i, n.x, n.y, n.z); }
-  const mat = new THREE.MeshStandardMaterial({ color: 0x767b72, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.055, roughness: 0.93 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xd4d5c9, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.055, roughness: 0.93 });
   mat.color.offsetHSL((Math.sin(seed * 3.1) * 0.5) * 0.03, 0, Math.cos(seed * 2.3) * 0.05);
   wettable(mat);
   const rock = new THREE.Mesh(geo, mat);
@@ -100,7 +84,7 @@ export function createLantern(parent, snowGroup, lanternLights, x, z, scale) {
   const group = new THREE.Group();
   group.position.set(x, 0.02, z);
   group.scale.setScalar(scale);
-  const granite = new THREE.MeshStandardMaterial({ color: 0x797a72, roughness: 0.9 });
+  const granite = new THREE.MeshStandardMaterial({ color: 0xc8c7b8, map: stoneMap, roughness: 0.9 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.16, 8), granite);
   base.position.y = 0.08;
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.6, 10), granite.clone());

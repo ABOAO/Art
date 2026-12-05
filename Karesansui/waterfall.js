@@ -2,6 +2,8 @@
 // pond, foam, mist sprites. Freezes over in winter.
 import * as THREE from "../shared/vendor/three.module.js";
 
+import { stoneMap } from "./materials.js";
+
 const NOISE_GLSL = `
   float wfHash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -99,8 +101,7 @@ function foamMaterial() {
 }
 
 function rockMaterial(hex) {
-  const material = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.94, metalness: 0.02 });
-  return material;
+  return new THREE.MeshStandardMaterial({ color: new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.35), map: stoneMap, bumpMap: stoneMap, bumpScale: 0.025, roughness: 0.94 });
 }
 
 function cliffRock(x, y, z, sx, sy, sz, ry, mat, detail = 4) {

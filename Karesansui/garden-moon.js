@@ -145,7 +145,7 @@ export function buildMoonGarden() {
   cherry.group.rotation.y = 0.4;
   group.add(cherry.group);
 
-  const maple = buildDeciduousTree({ seed: 707, height: 2.5, lean: -0.2, barkColor: 0x46362a, leafCount: 900, leafSize: 0.1, spread: 1.05 });
+  const maple = buildDeciduousTree({ foliage: "maple", seed: 707, height: 2.5, lean: -0.2, barkColor: 0x46362a, leafCount: 900, leafSize: 0.1, spread: 1.05 });
   maple.group.position.set(5.6, 0.16, -3.0);
   maple.group.rotation.y = -0.9;
   group.add(maple.group);
@@ -189,7 +189,7 @@ export function buildMoonGarden() {
 
   function applySeason(season) {
     const flora = SEASON_FLORA[season];
-    setLeafPalette(cherry.leaves, flora.cherry, 11);
+    setLeafPalette(cherry.leaves, flora.cherry, 11, season === "spring");
     setLeafPalette(maple.leaves, flora.maple, 23);
     cherry.leaves.visible = flora.deciduousVisible;
     maple.leaves.visible = flora.deciduousVisible;

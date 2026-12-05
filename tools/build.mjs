@@ -14,6 +14,9 @@ const publicDirectories = [
   ['shared/vendor', /\.js$/],
   ['shared/previews', /\.(?:jpg|webp)$/, true],
   ['Fish/textures', /^(?:Facade\d+_(?:Color|Emission)\.jpg|README\.md)$/],
+  ['Karesansui/assets', /\.webp$/],
+  ['SadWheels/assets', /\.webp$/],
+  ['SplashInk/assets', /\.webp$/],
   ['Onepiece/assets', /\.(?:png|jpe?g|webp)$/],
   ['Onepiece/vendor', /\.js$/],
   ['Onepiece/data', /\.json$/],
@@ -21,7 +24,8 @@ const publicDirectories = [
   ['Paintings/assets', /\.webp$/],
   ['Paintings/lib', /\.js$/],
   ['Universe/assets', /\.(?:png|jpe?g|webp)$|^ATTRIBUTION\.md$/],
-  ['Work01/preview', /\.(?:js|css)$/, true]
+  ['Work01/preview', /\.(?:js|css)$/, true],
+  ['Work01/public/art', /\.(?:webp|jpg|svg)$/]
 ];
 const backupName = /(?:^|[._-])(?:backup|original|prewarp)(?:[._-]|$)/i;
 

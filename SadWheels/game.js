@@ -4,6 +4,9 @@
   const { Point, World } = window.ENGINE;
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
+  const skyline = new Image();
+  skyline.src = "assets/market-at-night.webp";
+  skyline.onload = () => render(0);
 
   // ---- palette ----
   const C = {
@@ -986,6 +989,20 @@
     const w = innerWidth, h = innerHeight;
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, w, h);
+    if (skyline.naturalWidth) {
+      const scale = Math.max(w * 1.08 / skyline.naturalWidth, h / skyline.naturalHeight);
+      const width = skyline.naturalWidth * scale;
+      const height = skyline.naturalHeight * scale;
+      const progress = clamp((camX - RUNWAY) / Math.max(1, finishX - RUNWAY), 0, 1);
+      const x = (w - width) / 2 + (0.5 - progress) * Math.min(w * 0.08, width - w);
+      const y = (h - height) / 2 - h * 0.18;
+      ctx.drawImage(skyline, x, y, width, height);
+      const bottom = y + height;
+      if (bottom < h) {
+        ctx.drawImage(skyline, 0, skyline.naturalHeight - 1, skyline.naturalWidth, 1,
+          x, bottom - 1, width, h - bottom + 1);
+      }
+    }
 
     // camera follows the bike — or the body once it's flying / a corpse
     const followBody = ejected || dead;
@@ -1224,8 +1241,9 @@
     ctx.strokeStyle = col; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 70); ctx.stroke();
     ctx.fillStyle = col;
-    ctx.fillRect(p.x, p.y - 70, 34, 18);
-    ctx.fillStyle = C.bg; ctx.font = "700 11px ui-monospace, monospace";
+    ctx.font = "700 11px ui-monospace, monospace";
+    ctx.fillRect(p.x, p.y - 70, Math.ceil(ctx.measureText(label).width) + 8, 18);
+    ctx.fillStyle = C.bg;
     ctx.fillText(label, p.x + 4, p.y - 57);
   }
 

@@ -318,7 +318,6 @@ function buildRealCity(THREE, groundSize) {
 
   group.add(buildRealBuildingMesh(THREE, shownBuildings));
 
-  addRealWindowLights(THREE, group, shownBuildings);
   addRealTrafficLightThreads(THREE, group, map.roads);
 
   const towerRot = map.tower101.rot ?? 0.02;
@@ -770,8 +769,7 @@ function drawStreetGlow(g, map, worldSize, texSize, w2t) {
   }
 }
 
-// 立面貼圖庫 —— ambientCG.com 的實拍 PBR 建築立面(CC0 授權,檔案已收進
-// repo 的 textures/,離線可用):Color 當牆面 map、Emission 當夜窗發光。
+// textures/ 裡的六組建築立面共用室內原畫，每款的色彩和發光圖共用窗格座標。
 // repeatW / repeatH 是一張貼圖鋪上牆面後涵蓋的公尺數,依貼圖內的
 // 開間 × 樓層數估算,讓窗寬 ~3m、樓高 ~3.2m,跟信義區實際尺度一致。
 const FACADE_VARIANTS = [
@@ -793,7 +791,7 @@ function loadFacadeTexture(THREE, file, anisotropy = 8) {
 // ---- 知名建築客製立面 ------------------------------------------------------
 // 信義區的地標建築逐棟依「真實外觀」設計程序化立面(牆色、開間、樓高、
 // 窗型、夜間亮窗色溫都對照實景),依 OSM 名稱精準套用;
-// 其餘無名建築維持實拍 PBR 貼圖。repeatW/repeatH 單位是公尺。
+// 其餘無名建築使用模組化立面貼圖。repeatW/repeatH 單位是公尺。
 //
 // window.type: punched 打孔窗 | ribbon 橫帶窗 | curtain 玻璃帷幕(含層間帶)
 //            | grid 細格網玻璃 | balcony 綠植陽台 | none 實牆板
@@ -1114,46 +1112,83 @@ function makeCustomFacadeTextures(THREE, spec) {
     }
   }
 
+  // Burn the same floor-depth shading and interior silhouettes into lit panes.
+  // Multiplying a black texel leaves walls and unlit rooms dark.
+  eg.save();
+  eg.globalCompositeOperation = "multiply";
+  for (let f = 0; f < floors; f++) {
+    const y = f * fh;
+    const depth = eg.createLinearGradient(0, y, 0, y + fh);
+    depth.addColorStop(0, "#b7bec3");
+    depth.addColorStop(0.22, "#fffbf3");
+    depth.addColorStop(0.73, "#b9a99a");
+    depth.addColorStop(1, "#665d59");
+    eg.fillStyle = depth;
+    eg.fillRect(0, y, W, fh);
+    for (let b = 0; b < bays; b++) {
+      const x = (b + 0.1 + rnd() * 0.55) * bw;
+      eg.fillStyle = "#706967";
+      eg.fillRect(x, y + fh * 0.54, bw * (0.15 + rnd() * 0.2), fh * 0.14);
+      eg.fillStyle = "#aaa6a0";
+      eg.fillRect(x, y + fh * 0.18, Math.max(1, bw * 0.022), fh * 0.35);
+    }
+  }
+  eg.restore();
+
+  function strokeBoth(x1, y1, x2, y2) {
+    for (const context of [mg, eg]) {
+      context.beginPath();
+      context.moveTo(x1, y1);
+      context.lineTo(x2, y2);
+      context.stroke();
+    }
+  }
+
   // 板縫 / 帷幕豎框
   const jointColor = spec.joint || win.mullion;
   if (jointColor) {
+    eg.strokeStyle = "#000";
     mg.strokeStyle = jointColor;
-    mg.lineWidth = Math.max(1, pxX * 0.09);
+    mg.lineWidth = eg.lineWidth = Math.max(1, pxX * 0.09);
     for (let b = 0; b <= bays; b++) {
-      mg.beginPath(); mg.moveTo(b * bw, 0); mg.lineTo(b * bw, H); mg.stroke();
+      strokeBoth(b * bw, 0, b * bw, H);
     }
     for (let f = 0; f <= floors; f++) {
-      mg.beginPath(); mg.moveTo(0, f * fh); mg.lineTo(W, f * fh); mg.stroke();
+      strokeBoth(0, f * fh, W, f * fh);
     }
   }
 
   // 垂直遮陽柵(微風南山)
   if (win.finSpacing) {
+    eg.strokeStyle = "#000";
     mg.strokeStyle = win.fin;
-    mg.lineWidth = Math.max(1, pxX * 0.14);
+    mg.lineWidth = eg.lineWidth = Math.max(1, pxX * 0.14);
     for (let x = 0; x <= W; x += win.finSpacing * pxX) {
-      mg.beginPath(); mg.moveTo(x, 0); mg.lineTo(x, H); mg.stroke();
+      strokeBoth(x, 0, x, H);
     }
   }
 
   // 細格網(A13 LED 網格)
   if (win.type === "grid") {
+    eg.strokeStyle = "#000";
     mg.strokeStyle = win.grid;
-    mg.lineWidth = Math.max(1, pxX * 0.06);
+    mg.lineWidth = eg.lineWidth = Math.max(1, pxX * 0.06);
     for (let x = 0; x <= W; x += win.gridStep * pxX) {
-      mg.beginPath(); mg.moveTo(x, 0); mg.lineTo(x, H); mg.stroke();
+      strokeBoth(x, 0, x, H);
     }
     for (let y = 0; y <= H; y += win.gridStep * pxY) {
-      mg.beginPath(); mg.moveTo(0, y); mg.lineTo(W, y); mg.stroke();
+      strokeBoth(0, y, W, y);
     }
   }
 
   // 壁柱(BELLAVITA)
   if (spec.pilasterW) {
     mg.fillStyle = spec.pilaster;
+    eg.fillStyle = "#000";
     const pw = spec.pilasterW * pxX;
     for (let b = 0; b <= bays; b++) {
       mg.fillRect(b * bw - pw / 2, 0, pw, H);
+      eg.fillRect(b * bw - pw / 2, 0, pw, H);
     }
   }
 
@@ -1196,9 +1231,36 @@ function makeCustomWallBox(THREE, w, h, d, mat, spec) {
   return mesh;
 }
 
+function makeRoofMembrane(THREE) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext("2d");
+  const pixels = context.createImageData(canvas.width, canvas.height);
+  let seed = 42;
+  for (let y = 0; y < canvas.height; y++) {
+    const row = Math.floor(y / 16);
+    for (let x = 0; x < canvas.width; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const crossSeam = (x + row * 37) % 128;
+      const joint = y % 16 === 0 || crossSeam === 0;
+      const weathering = 6 * Math.cos(x * Math.PI / 64 + Math.sin(y * Math.PI / 128));
+      const grain = seed / 4294967296 * 12;
+      const value = Math.round(157 + weathering + grain - (joint ? 30 : 0) + (row % 3) * 4);
+      const i = (y * canvas.width + x) * 4;
+      pixels.data.set([value, value, value, 255], i);
+    }
+  }
+  context.putImageData(pixels, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 export function buildRealBuildingMesh(THREE, buildings) {
-  // 兩層渲染:牆面依建物高度分組,鋪上實拍立面貼圖(map + emissiveMap,
-  // 夜裡亮窗會發光),屋頂維持頂點色平頂。UV 以公尺為單位換算,
+  // 兩層渲染:牆面依建物高度分組,鋪上模組化立面貼圖(map + emissiveMap,
+  // 夜裡亮窗會發光),屋頂依建物邊線鋪設防水層。UV 以公尺為單位換算,
   // 窗格數量自然跟著 OSM 的真實樓高走。
   const hash01 = (v) => { const s = Math.sin(v * 12.9898) * 43758.5453; return s - Math.floor(s); };
 
@@ -1211,7 +1273,7 @@ export function buildRealBuildingMesh(THREE, buildings) {
 
   const buckets = FACADE_VARIANTS.map(() => ({ pos: [], col: [], uv: [], idx: [] }));
   const customBuckets = new Map(); // styleKey -> bucket(知名建築客製立面)
-  const roofPos = [], roofCol = [], roofIdx = [];
+  const roofPos = [], roofCol = [], roofUV = [], roofIdx = [];
 
   for (const b of buildings) {
     // OSM footprints arrive with mixed winding; normalize to clockwise in the
@@ -1231,8 +1293,12 @@ export function buildRealBuildingMesh(THREE, buildings) {
 
     // ---- roof cap --------------------------------------------------------
     const roofBase = roofPos.length / 3;
+    // Align membrane strips with a wall of this building.
+    const roofAngle = Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]);
+    const ux = Math.cos(roofAngle), uz = Math.sin(roofAngle);
     for (const p of pts) {
       roofPos.push(p[0], b.height, p[1]);
+      roofUV.push((p[0] * ux + p[1] * uz) / 24, (-p[0] * uz + p[1] * ux) / 24);
       roofCol.push(color[0], color[1], color[2]);
     }
     for (const tri of triangles) {
@@ -1268,7 +1334,7 @@ export function buildRealBuildingMesh(THREE, buildings) {
       bucket = buckets[variant];
       uo = hash01(b.id) * 8;
       vo = hash01(b.id * 1.7 + 3.1) * 8;
-      // 實拍貼圖自帶色彩,頂點色只做每棟明暗差與底部陰影,避免染色失真
+      // 立面貼圖自帶色彩,頂點色只做每棟明暗差與底部陰影,避免染色失真
       const tint = 0.74 + hash01(b.id * 2.3 + 0.7) * 0.32;
       r = tint * (0.85 + color[0] * 0.15);
       gC = tint * (0.85 + color[1] * 0.15);
@@ -1338,7 +1404,7 @@ export function buildRealBuildingMesh(THREE, buildings) {
       map: tex.map,
       emissive: 0xffffff,
       emissiveMap: tex.emissiveMap,
-      emissiveIntensity: spec.emissive,
+      emissiveIntensity: spec.emissive * 0.82,
       roughness: spec.rough,
       metalness: spec.metal,
     }));
@@ -1350,11 +1416,13 @@ export function buildRealBuildingMesh(THREE, buildings) {
   const roofGeo = new THREE.BufferGeometry();
   roofGeo.setAttribute("position", new THREE.Float32BufferAttribute(roofPos, 3));
   roofGeo.setAttribute("color", new THREE.Float32BufferAttribute(roofCol, 3));
+  roofGeo.setAttribute("uv", new THREE.Float32BufferAttribute(roofUV, 2));
   roofGeo.setIndex(roofIdx);
   roofGeo.computeVertexNormals();
   const roofs = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({
     vertexColors: true,
-    color: 0x8f969f, // 屋頂壓暗,避免月光下整片泛白
+    color: 0xb6bdc5,
+    map: makeRoofMembrane(THREE),
     roughness: 0.84,
     metalness: 0.06,
     emissive: 0x10161f,
@@ -1367,51 +1435,6 @@ export function buildRealBuildingMesh(THREE, buildings) {
   group.add(walls);
   group.add(roofs);
   return group;
-}
-
-function addRealWindowLights(THREE, group, buildings) {
-  const positions = [];
-  const colors = [];
-  const warm = new THREE.Color(0xffd39a);
-  const cool = new THREE.Color(0xbde6ff);
-
-  for (const b of buildings) {
-    if (b.height < 16 || b.area < 90) continue;
-    const floors = Math.min(16, Math.max(2, Math.floor(b.height / 16)));
-    const perBuilding = Math.min(18, Math.max(3, Math.floor(Math.sqrt(b.area) / 7)));
-    for (let k = 0; k < perBuilding; k++) {
-      if (Math.random() > 0.58) continue;
-      const edge = Math.floor(Math.random() * b.points.length);
-      const a = b.points[edge];
-      const c = b.points[(edge + 1) % b.points.length];
-      const t = 0.12 + Math.random() * 0.76;
-      const floor = 1 + Math.floor(Math.random() * Math.max(1, floors - 1));
-      positions.push(
-        a[0] + (c[0] - a[0]) * t,
-        (floor / floors) * b.height,
-        a[1] + (c[1] - a[1]) * t
-      );
-      const col = Math.random() > 0.45 ? warm : cool;
-      const dim = 0.38 + Math.random() * 0.55;
-      colors.push(col.r * dim, col.g * dim, col.b * dim);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  const mat = new THREE.PointsMaterial({
-    size: 2.2,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.82,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    sizeAttenuation: true,
-  });
-  const pts = new THREE.Points(geo, mat);
-  pts.frustumCulled = false;
-  group.add(pts);
 }
 
 function addRealTrafficLightThreads(THREE, group, roads) {
@@ -1886,10 +1909,9 @@ export function buildTower101(THREE, node, theta) {
   t.position.set(node.x, 0, node.z);
   t.rotation.y = theta;
 
-  // 帷幕牆:map 用 ambientCG Facade005 實拍藍綠玻璃帷幕(CC0,
-  // 最接近 101 的雙層隔熱玻璃),emissiveMap 維持程序化零星亮窗
+  // 一節塔身對應 24 開間、8 層樓；夜間室內光與玻璃共用同一組窗框。
   const glassTex = loadFacadeTexture(THREE, "Facade005_Color.jpg", 4);
-  const winTex = makeCurtainWallTexture(THREE);
+  const winTex = loadFacadeTexture(THREE, "Facade005_Emission.jpg", 4);
   const glassMat = new THREE.MeshStandardMaterial({
     map: glassTex,
     color: 0xc4ece1,
@@ -1983,61 +2005,6 @@ export function buildTower101(THREE, node, theta) {
 
   t.userData.height = spireBase + 59;
   return t;
-}
-
-// 一節「斗」單面的帷幕牆窗格:24 窗格 × 8 層樓,亮窗零星分布。
-// 同一張貼圖以 RepeatWrapping 重複到基座與收頂段。
-function makeCurtainWallTexture(THREE) {
-  const COLS = 24, ROWS = 8, CELL = 16;
-  const cv = document.createElement("canvas");
-  cv.width = COLS * CELL;
-  cv.height = ROWS * CELL;
-  const g = cv.getContext("2d");
-
-  g.fillStyle = "#0b2320";
-  g.fillRect(0, 0, cv.width, cv.height);
-
-  const rand = (seed) => {
-    const s = Math.sin(seed * 12.9898) * 43758.5453;
-    return s - Math.floor(s);
-  };
-
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const k = rand(r * 37.7 + c * 5.3);
-      if (k < 0.30) {
-        // 亮窗:大多是冷調的藍綠,偶有暖光
-        const warm = k < 0.04;
-        const a = 0.22 + rand(k * 91) * 0.4;
-        g.fillStyle = warm
-          ? `rgba(255,212,150,${a})`
-          : `rgba(86,182,164,${a})`;
-        g.fillRect(c * CELL + 2, r * CELL + 3, CELL - 4, CELL - 6);
-      } else if (k < 0.62) {
-        // 微亮的玻璃反光
-        g.fillStyle = `rgba(46,96,88,${0.10 + rand(k * 53) * 0.12})`;
-        g.fillRect(c * CELL + 2, r * CELL + 3, CELL - 4, CELL - 6);
-      }
-    }
-  }
-
-  // 直橫框料(mullion)
-  g.strokeStyle = "rgba(140,200,188,0.10)";
-  g.lineWidth = 1;
-  for (let c = 0; c <= COLS; c++) {
-    g.beginPath(); g.moveTo(c * CELL + 0.5, 0); g.lineTo(c * CELL + 0.5, cv.height); g.stroke();
-  }
-  g.strokeStyle = "rgba(5,13,12,0.85)";
-  g.lineWidth = 2;
-  for (let r = 0; r <= ROWS; r++) {
-    g.beginPath(); g.moveTo(0, r * CELL); g.lineTo(cv.width, r * CELL); g.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
 }
 
 // 塔身外牆燈字 —— 像 101 跨年/活動點燈:把訊息「打」在帷幕牆的窗格上,
@@ -2208,7 +2175,7 @@ function makeOfficeTower(THREE, { w, d, h, color, emissive, taper = 0, crown = n
 // a wide low shopping-mall block with warm LED facade bands (信義商圈)
 function makeMall(THREE, { w, d, h }) {
   const grp = new THREE.Group();
-  // 實拍暖光辦公/百貨立面(ambientCG Facade017, CC0);
+  // 暖色玻璃和銅色樓板組成的百貨立面。
   // r152 起 map / emissiveMap 各自支援 repeat,以牆面公尺數換算
   const mallMap = loadFacadeTexture(THREE, "Facade017_Color.jpg");
   const mallEmissive = loadFacadeTexture(THREE, "Facade017_Emission.jpg");
@@ -2456,7 +2423,7 @@ function buildLandmarkModel(THREE, L) {
   return m;
 }
 
-// 實拍立面方塊:Facade Color 當牆面、Emission 當夜窗,UV 以牆面公尺換算
+// 立面方塊:Facade Color 當牆面、Emission 當夜窗,UV 以牆面公尺換算
 function facadeBox(THREE, w, h, d, file, opts = {}) {
   const { repW = 26, repH = 26, color = 0x8a8076, emissive = 0xffd9a6, eInt = 0.85,
           rough = 0.6, metal = 0.22 } = opts;
@@ -2545,7 +2512,7 @@ function makeCityHall(THREE) {
     map: tex.map,
     emissive: 0xffffff,
     emissiveMap: tex.emissiveMap,
-    emissiveIntensity: spec.emissive,
+    emissiveIntensity: spec.emissive * 0.82,
     roughness: spec.rough,
     metalness: spec.metal,
   });

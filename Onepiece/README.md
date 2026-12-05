@@ -24,13 +24,15 @@
 - [Thousand Sunny Ship](https://sketchfab.com/3d-models/thousand-sunny-ship-59b59a3fb0c04113af5520bce3534a20) — CC BY-SA 4.0
 - [GOIN MERRY](https://sketchfab.com/3d-models/goin-merry-c6d252d9b62b4a79b4521e19b469cc37) — CC BY 4.0
 
-本版將梅利號的船身貼圖從 8192 × 8192 縮為 4096 × 4096 JPEG。船隻模型在首次選用時載入，等候期間可用內建造型繼續航行。
+梅利號使用 Anex 模型的原始 UV 配置，新繪的柚木與亞麻材質烘焙在 4096 × 4096 JPEG 內，沿用原船的徽章和板縫。模型作者與授權另記在 GLB 內。[Anex 的原始模型](https://sketchfab.com/3d-models/one-piece-going-merry-0e1f16189e8b4b4d9d9c3c60893d692b)。船隻模型在首次選用時載入，等候期間可用內建造型繼續航行。
 
 註:千陽號原始模型為無材質白模,`models/sunny.glb` 是以 `tools/paint_sunny.py`
-按零件烘焙頂點色的修改版(依 CC BY-SA 4.0 同授權釋出);原始檔備份於
+按零件烘焙頂點色、前帆徽章和後帆條紋的修改版(依 CC BY-SA 4.0 同授權釋出);原始檔備份於
 `models/sunny_white_original.glb`,想調整配色可改腳本內的調色盤後重跑。
 
 ## 特色
+
+- 火燒雲的 360° 海景使用新生成的海洋雲層。天空與水面反光共用同一全景，端點銜接，兩極平滑收束。
 
 - 世界地圖由 Natural Earth 110m 陸地 GeoJSON 即時繪製(等距圓柱投影 canvas 貼圖),同一份遮罩用於「海 / 陸」點擊判斷。
 - 點選位置決定場景背景:依緯度分為熱帶、溫帶、寒帶、極地海域——天空、海色、太陽高度、霧氣與浪高都不同,極地還有冰山。

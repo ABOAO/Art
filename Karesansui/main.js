@@ -3,6 +3,7 @@ import * as THREE from "../shared/vendor/three.module.js";
 import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 import { createSand, FIELD } from "./sand.js";
 import { FallingParticles } from "./flora.js";
+import { surfaceBox, woodMap } from "./materials.js";
 import { createSky } from "./sky.js";
 import { Weather } from "./weather.js";
 import { GardenAudio } from "./audio.js";
@@ -117,8 +118,8 @@ veranda.add(deckBase);
 for (let i = 0; i < 14; i += 1) {
   const tone = 0.78 + (i % 3) * 0.09;
   const plank = new THREE.Mesh(
-    new THREE.BoxGeometry(1.06, 0.05, 1.78),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0x8a6844).multiplyScalar(tone), roughness: 0.82 })
+    surfaceBox(1.06, 0.05, 1.78, true),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0xbda887).multiplyScalar(tone), map: woodMap, roughness: 0.82 })
   );
   plank.position.set(-7.15 + i * 1.1, 0.325, 5.62);
   plank.receiveShadow = true;

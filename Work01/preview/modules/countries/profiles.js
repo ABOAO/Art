@@ -1,6 +1,7 @@
 export const COUNTRY_PROFILES = [
     {
         code: 'JP',
+        illustrationAlt: '京都鴨川畔的木造町家、親水平台與柳樹。',
         name: '日本',
         nameEn: 'Japan',
         flag: '🇯🇵',
@@ -18,6 +19,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'KR',
+        illustrationAlt: '首爾山坡街道逐漸亮燈，遠方山頂矗立著南山首爾塔。',
         name: '韓國',
         nameEn: 'Korea',
         flag: '🇰🇷',
@@ -35,6 +37,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'TH',
+        illustrationAlt: '長尾船駛過曼谷的昭披耶河，對岸是鄭王廟的塔群。',
         name: '泰國',
         nameEn: 'Thailand',
         flag: '🇹🇭',
@@ -52,6 +55,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'VN',
+        illustrationAlt: '河內老城區的樹蔭下，黃色店屋前停著單車，旁邊擺著小矮凳。',
         name: '越南',
         nameEn: 'Vietnam',
         flag: '🇻🇳',
@@ -69,6 +73,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'IT',
+        illustrationAlt: '威尼斯的運河映著陶紅屋瓦，一艘貢多拉停泊在石橋旁。',
         name: '義大利',
         nameEn: 'Italy',
         flag: '🇮🇹',
@@ -86,6 +91,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'CH',
+        illustrationAlt: '紅色列車穿過瑞士高山草地，遠方是馬特洪峰。',
         name: '瑞士',
         nameEn: 'Switzerland',
         flag: '🇨🇭',
@@ -103,6 +109,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'IS',
+        illustrationAlt: '冰島南岸的白色海浪拍上黑沙灘，玄武岩海蝕柱立在岸外。',
         name: '冰島',
         nameEn: 'Iceland',
         flag: '🇮🇸',
@@ -120,6 +127,7 @@ export const COUNTRY_PROFILES = [
     },
     {
         code: 'NZ',
+        illustrationAlt: '紐西蘭南島的公路繞過瓦卡蒂普湖，一輛露營車迎向山脈。',
         name: '紐西蘭',
         nameEn: 'New Zealand',
         flag: '🇳🇿',

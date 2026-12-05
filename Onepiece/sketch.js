@@ -105,9 +105,11 @@ function buildMapTexture(geojson) {
 
   // 海洋:由淺到深的藍
   const sea = ctx.createLinearGradient(0, 0, 0, MAP_H);
-  sea.addColorStop(0, "#0c3a63");
-  sea.addColorStop(0.5, "#0e5a8f");
-  sea.addColorStop(1, "#0c3a63");
+  sea.addColorStop(0, "#497786");
+  sea.addColorStop(0.20, "#15495b");
+  sea.addColorStop(0.52, "#245e6c");
+  sea.addColorStop(0.81, "#123d54");
+  sea.addColorStop(1, "#6a9197");
   ctx.fillStyle = sea;
   ctx.fillRect(0, 0, MAP_W, MAP_H);
 
@@ -143,34 +145,43 @@ function buildMapTexture(geojson) {
     ctx.stroke();
   }
 
-  // 陸地(藏寶圖風的暖色)
-  const drawLand = (context, fill, stroke) => {
-    context.fillStyle = fill;
-    if (stroke) {
-      context.strokeStyle = stroke;
-      context.lineWidth = 2;
-    }
-    for (const feature of geojson.features) {
-      const polys =
-        feature.geometry.type === "Polygon"
-          ? [feature.geometry.coordinates]
-          : feature.geometry.coordinates;
-      for (const poly of polys) {
-        context.beginPath();
-        for (const ring of poly) {
-          ring.forEach(([lon, lat], i) => {
-            const [x, y] = lonLatToXY(lon, lat);
-            if (i === 0) context.moveTo(x, y);
-            else context.lineTo(x, y);
-          });
-          context.closePath();
-        }
-        context.fill();
-        if (stroke) context.stroke();
+  // The coastline and picking mask are traced from the same polygons.
+  const landPaths = [];
+  for (const feature of geojson.features) {
+    const polygons = feature.geometry.type === "Polygon"
+      ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+    for (const polygon of polygons) {
+      const outline = new Path2D();
+      for (const ring of polygon) {
+        ring.forEach(([lon, lat], index) => {
+          const [x, y] = lonLatToXY(lon, lat);
+          if (index === 0) outline.moveTo(x, y);
+          else outline.lineTo(x, y);
+        });
+        outline.closePath();
       }
+      landPaths.push(outline);
     }
-  };
-  drawLand(ctx, "#cdb37e", "#7c5c34");
+  }
+
+  ctx.lineJoin = "round";
+  for (const [width, ink] of [[13, "#396d78"], [8, "#275665"], [5, "#80a3a2"]]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = ink;
+    for (const outline of landPaths) ctx.stroke(outline);
+  }
+  const paper = ctx.createLinearGradient(0, 0, 0, MAP_H);
+  paper.addColorStop(0, "#ecdfbd");
+  paper.addColorStop(0.42, "#c9ad78");
+  paper.addColorStop(0.63, "#d6be8a");
+  paper.addColorStop(1, "#e4d3ad");
+  ctx.fillStyle = paper;
+  ctx.strokeStyle = "#775e40";
+  ctx.lineWidth = 1.3;
+  for (const outline of landPaths) {
+    ctx.fill(outline);
+    ctx.stroke(outline);
+  }
 
   // 陸地遮罩(黑=海、白=陸),供點擊判斷
   const maskCanvas = document.createElement("canvas");
@@ -179,11 +190,13 @@ function buildMapTexture(geojson) {
   const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
   mctx.fillStyle = "#000";
   mctx.fillRect(0, 0, MAP_W, MAP_H);
-  drawLand(mctx, "#fff", null);
+  mctx.fillStyle = "#fff";
+  for (const outline of landPaths) mctx.fill(outline);
   landMask = mctx.getImageData(0, 0, MAP_W, MAP_H).data;
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
   texture.anisotropy = 4;
   return texture;
 }
@@ -316,7 +329,7 @@ function buildGlobe(mapTexture) {
       fragmentShader: `
         varying vec3 vN;
         void main() {
-          float glow = pow(0.72 - dot(vN, vec3(0.0, 0.0, -1.0)), 3.0);
+          float glow = pow(max(0.0, 0.72 - dot(vN, vec3(0.0, 0.0, -1.0))), 3.0);
           gl_FragColor = vec4(0.35, 0.65, 1.0, 1.0) * glow;
         }
       `,
@@ -371,7 +384,7 @@ sailControls.enabled = false;
 
 const hemiLight = new THREE.HemisphereLight(0xbfd9ff, 0x1a3a4a, 1.25);
 sailScene.add(hemiLight);
-const sunLight = new THREE.DirectionalLight(0xffe9b0, 3.6);
+const sunLight = new THREE.DirectionalLight(0xffe9b0, 2.4);
 sailScene.add(sunLight);
 
 // --- 天空圓頂：照片級火燒雲全景，並與海面共用以得到真正鏡射 ---
@@ -382,7 +395,10 @@ function loadSky() {
   new THREE.TextureLoader().load("./assets/fire-cloud-panorama.png", texture => {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.RepeatWrapping;
-    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    // atan jumps by a full turn at the meridian. Its implicit mip derivative
+    // would otherwise leave a dashed line through the sky and its reflection.
+    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
     texture.mapping = THREE.EquirectangularReflectionMapping;
     skyUniforms.uSkyMap.value = texture;
     waterUniforms.uSkyMap.value = texture;
@@ -396,7 +412,6 @@ const skyUniforms = {
   uBottom: { value: new THREE.Color(0xa9d2f2) },
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, 0.2).normalize() },
   uTime: { value: 0 },
-  uRotation: { value: 0.25 },
   uSkyMap: { value: null },
   uHasSkyMap: { value: false },
 };
@@ -418,7 +433,6 @@ const skyDome = new THREE.Mesh(
       uniform vec3 uBottom;
       uniform vec3 uSunDir;
       uniform float uTime;
-      uniform float uRotation;
       varying vec3 vPos;
 
       uniform sampler2D uSkyMap;
@@ -433,7 +447,6 @@ const skyDome = new THREE.Mesh(
       void main() {
         vec3 d = normalize(vPos);
         vec2 uv = skyUV(d);
-        uv.x = uv.x + uRotation;
         vec3 col = uHasSkyMap ? texture2D(uSkyMap, uv).rgb : mix(uBottom, uTop, smoothstep(0.0, 0.75, d.y));
         // The reference is deliberately punchy rather than physically neutral.
         col = pow(col, vec3(0.88));
@@ -583,7 +596,6 @@ const waterUniforms = {
   uSunColor: { value: new THREE.Color(0xffe9b0) },
   uFogColor: { value: new THREE.Color(0xbdd9ee) },
   uFogRange: { value: new THREE.Vector2(120, 400) },
-  uRotation: { value: 0.25 },
   uSkyMap: { value: null },
   uReflectionMap: { value: reflectionTarget.texture },
   uReflectionMatrix: { value: reflectionMatrix },
@@ -628,7 +640,6 @@ const waterMat = new THREE.ShaderMaterial({
     uniform vec2 uFogRange;
     uniform sampler2D uSkyMap;
     uniform sampler2D uReflectionMap;
-    uniform float uRotation;
     varying vec3 vWorld;
     varying vec3 vN;
     varying float vCrest;
@@ -653,7 +664,6 @@ const waterMat = new THREE.ShaderMaterial({
       vec3 col = mix(uDeep, uShallow, lift * 0.34 + fres * 0.62);
       vec3 reflected = reflect(-v, n);
       vec2 reflectionUV = skyUV(reflected);
-      reflectionUV.x = reflectionUV.x + uRotation;
       // Fine lateral wobble turns the exact sky reflection into the long streaks in the reel.
       reflectionUV.x += sin(vWorld.x * 2.9 + vWorld.z * 0.24 + uTime * 1.7) * 0.0018;
       float streak = mix(0.002, 0.016, 1.0 - clamp(abs(reflected.y), 0.0, 1.0));
@@ -697,7 +707,7 @@ sailScene.add(waterMesh);
 // Low dark silhouettes frame the bright center exactly like the reference reel.
 const horizonIslands = new THREE.Group();
 const islandMaterial = new THREE.MeshStandardMaterial({
-  color: 0x061e24,
+  color: 0x294958,
   roughness: 0.96,
   metalness: 0,
 });
@@ -714,18 +724,18 @@ function addHorizonIsland(azimuthDeg, distance, sx, sy, sz, seed) {
   base.position.y = sy * 0.08;
   base.scale.set(sx * 0.92, sy * 0.22, sz * 0.86);
   island.add(base);
-  const peaks = 7;
-  for (let i = 0; i < peaks; i++) {
-    const q = i / (peaks - 1);
-    const centerWeight = Math.sin(q * Math.PI);
-    const height = sy * (0.22 + centerWeight * (0.52 + 0.2 * Math.sin(i * 2.7 + seed)));
-    const width = sx * (0.12 + 0.035 * Math.sin(i * 4.1 + seed));
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 12), islandMaterial);
-    peak.position.set((q - 0.5) * sx * 1.55, height * 0.5, 0);
-    peak.scale.set(width, height, sz * (0.52 + 0.12 * Math.cos(i + seed)));
-    peak.rotation.y = i * 0.37 + seed;
-    island.add(peak);
+  const ridge = new THREE.SphereGeometry(1, 36, 12);
+  const points = ridge.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+    const profile = 0.60 + 0.18 * Math.sin(x * 6 + seed)
+      + 0.11 * Math.sin(x * 13 - seed * 2) + 0.06 * Math.cos(z * 9 + x * 3);
+    points.setY(i, y > 0 ? y * profile : y * 0.16);
   }
+  ridge.computeVertexNormals();
+  const mountain = new THREE.Mesh(ridge, islandMaterial);
+  mountain.scale.set(sx, sy, sz);
+  island.add(mountain);
   horizonIslands.add(island);
 }
 addHorizonIsland(-112, 185, 50, 9, 18, 1);
@@ -747,7 +757,7 @@ const postUniforms = {
   uScene: { value: sailTarget.texture },
   uResolution: { value: new THREE.Vector2(1, 1) },
   uStrength: { value: 0.02 },
-  uBloom: { value: 0.16 },
+  uBloom: { value: 0.09 },
 };
 const postScene = new THREE.Scene();
 const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -807,10 +817,9 @@ const postMaterial = new THREE.ShaderMaterial({
       bloom += brightPart(sceneSample(vUv - vec2(11.0, -7.0) * px));
       col += bloom * (uBloom / 8.0);
 
-      col = pow(max(col, 0.0), vec3(1.08));
+      col = max(col, 0.0);
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 1.36);
-      col = (col - 0.5) * 1.12 + 0.5;
+      col = mix(vec3(luma), col, 1.04);
       float vignette = smoothstep(0.48, 1.02, radius);
       col *= 1.0 - vignette * 0.16;
       gl_FragColor = vec4(max(col, 0.0), 1.0);
@@ -1448,11 +1457,11 @@ function themeSail(lat, lon) {
   );
   waterUniforms.uSunDir.value.copy(sunDir);
   skyUniforms.uSunDir.value.copy(sunDir);
-  sunLight.color.setHex(zone.sun);
+  sunLight.color.setHex(zone.sun).lerp(new THREE.Color(0xffecd5), 0.55);
   sunLight.position.copy(sunDir).multiplyScalar(100);
   sunSprite.position.copy(sunDir).multiplyScalar(390);
-  hemiLight.color.setHex(zone.skyBottom);
-  hemiLight.groundColor.setHex(zone.deep);
+  hemiLight.color.setHex(zone.skyBottom).lerp(new THREE.Color(0xf9e9d3), 0.52);
+  hemiLight.groundColor.setHex(zone.deep).lerp(new THREE.Color(0x6c7584), 0.30);
 
   const rng = seededRandom(lat * 13.37 + lon * 7.77);
   clouds.forEach((cloud, i) => {
@@ -1777,14 +1786,13 @@ function animate(now) {
   const savedExposure = renderer.toneMappingExposure;
   renderer.toneMapping = THREE.NoToneMapping;
   renderWaterReflection();
-  postUniforms.uStrength.value = 0.018
-    + THREE.MathUtils.clamp(Math.abs(drive.speed) / 16, 0, 1) * 0.012;
+  postUniforms.uStrength.value = THREE.MathUtils.clamp(Math.abs(drive.speed) / 16, 0, 1) * 0.014;
   renderer.setRenderTarget(sailTarget);
   renderer.clear();
   renderer.render(sailScene, sailCamera);
   renderer.setRenderTarget(null);
   renderer.toneMapping = savedToneMapping;
-  renderer.toneMappingExposure = 0.7;
+  renderer.toneMappingExposure = 0.93;
   renderer.render(postScene, postCamera);
   renderer.toneMappingExposure = savedExposure;
 }

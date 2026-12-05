@@ -1,5 +1,6 @@
 // Seasonal flora: procedural cherry / maple / pine trees, moss mounds,
 // and a falling-particle system (petals, leaves, snow).
+import { canopyMap, mossMap } from "./materials.js";
 import * as THREE from "../shared/vendor/three.module.js";
 
 function mulberry32(seed) {
@@ -15,6 +16,85 @@ function mulberry32(seed) {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+// Smaller overlapping crowns break up the silhouette beyond the garden wall.
+export function buildThicket(crowns) {
+  const rng = mulberry32(1895);
+  const tuft = new THREE.IcosahedronGeometry(1, 2);
+  const vertices = tuft.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+    const r = 1 + 0.08 * Math.sin(13 * x + 5 * y) * Math.cos(9 * z - 3 * y);
+    vertices.setXYZ(i, r * x, r * y, r * z);
+  }
+  const foliage = new THREE.MeshStandardMaterial({ color: 0x94aa9d, map: canopyMap, roughness: 1 });
+  const clumps = 15;
+  const mesh = new THREE.InstancedMesh(tuft, foliage, crowns.length * clumps);
+  const pose = new THREE.Object3D();
+  const color = new THREE.Color();
+  let index = 0;
+  for (const [x, y, z, radius] of crowns) {
+    for (let j = 0; j < clumps; j++) {
+      const angle = j * 2.4 + rng() * 0.3;
+      const dist = Math.sqrt(j / clumps);
+      const size = radius * (0.35 + rng() * 0.23);
+      pose.position.set(x + Math.cos(angle) * radius * dist * 0.74,
+        y + radius * (0.48 - dist * dist * 0.56 + rng() * 0.13),
+        z + Math.sin(angle) * radius * dist * 0.72);
+      pose.scale.set(size * 1.15, size * 0.78, size);
+      pose.rotation.y = rng() * 6.28;
+      pose.updateMatrix();
+      mesh.setMatrixAt(index, pose.matrix);
+      mesh.setColorAt(index++, color.setHSL(0.22 + rng() * 0.06, 0.11, 0.69 + rng() * 0.17));
+    }
+  }
+  mesh.receiveShadow = true;
+  const grove = new THREE.Group();
+  grove.add(mesh);
+  const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 1, 1, 8),
+    new THREE.MeshStandardMaterial({ color: 0x514638, roughness: 1 }), crowns.length);
+  crowns.forEach(([x, y, z, r], i) => {
+    pose.position.set(x, y / 2, z);
+    pose.rotation.set(0, 0, 0.045 * Math.sin(i * 3));
+    pose.scale.set(r * 0.065, y + r * 0.35, r * 0.065);
+    pose.updateMatrix();
+    stems.setMatrixAt(i, pose.matrix);
+  });
+  grove.add(stems);
+  return grove;
+}
+
+// The fold along the midrib catches light on the two halves of the leaf.
+function leafBlade(width, length, maple = false) {
+  const edge = maple
+    ? [[0,-0.5],[0.20,-0.24],[0.43,-0.2],[0.26,-0.06],[0.51,0.2],[0.21,0.09],
+       [0.24,0.43],[0.075,0.23],[0,0.56],[-0.075,0.23],[-0.24,0.43],[-0.21,0.09],
+       [-0.51,0.2],[-0.26,-0.06],[-0.43,-0.2],[-0.20,-0.24]]
+    : [[0,-0.5],[0.32,-0.3],[0.39,0],[0.25,0.23],[0,0.56],[-0.25,0.23],[-0.39,0],[-0.32,-0.3]];
+  const vertices = [0, 0, width * 0.14];
+  const indices = [];
+  edge.forEach(([x, y], i) => {
+    vertices.push(x * width, y * length, 0);
+    indices.push(0, i + 1, (i + 1) % edge.length + 1);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function cherryFlower(size) {
+  const flower = new THREE.Shape();
+  for (let i = 0; i < 40; i++) {
+    const angle = i * Math.PI / 20;
+    const radius = size * (0.34 - 0.14 * Math.cos(5 * angle));
+    const x = radius * Math.cos(angle), y = radius * Math.sin(angle);
+    if (i === 0) flower.moveTo(x, y); else flower.lineTo(x, y);
+  }
+  flower.closePath();
+  return new THREE.ShapeGeometry(flower);
+}
+
 // ---------- deciduous tree ----------
 export function buildDeciduousTree(opts) {
   const {
@@ -22,6 +102,7 @@ export function buildDeciduousTree(opts) {
     height = 2.9,
     lean = 0.14,
     barkColor = 0x5d4632,
+    foliage = "cherry",
     leafCount = 650,
     leafSize = 0.13,
     spread = 1.0
@@ -59,14 +140,15 @@ export function buildDeciduousTree(opts) {
   const trunkDir = new THREE.Vector3(lean, 1, (rng() - 0.5) * 0.24).normalize();
   addSegment(new THREE.Vector3(0, 0, 0), trunkDir, height * 0.42, height * 0.052, 0);
 
-  // leaves — instanced quads scattered around branch-tip clusters
-  const leafGeo = new THREE.PlaneGeometry(leafSize, leafSize * 1.25);
+  const leafGeo = leafBlade(leafSize, leafSize * 1.25, foliage === "maple");
   const leafMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.9,
     side: THREE.DoubleSide
   });
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
+  leaves.userData.leafGeometry = leafGeo;
+  if (foliage === "cherry") leaves.userData.flowerGeometry = cherryFlower(leafSize);
   leaves.castShadow = true;
 
   const m = new THREE.Matrix4();
@@ -105,7 +187,8 @@ export function buildDeciduousTree(opts) {
   return { group, leaves, canopy: { center: canopyCenter, r: canopyR } };
 }
 
-export function setLeafPalette(leaves, hexes, rngSeed = 7) {
+export function setLeafPalette(leaves, hexes, rngSeed = 7, flowering = false) {
+  leaves.geometry = flowering && leaves.userData.flowerGeometry || leaves.userData.leafGeometry;
   const rng = mulberry32(rngSeed);
   const color = new THREE.Color();
   for (let i = 0; i < leaves.count; i += 1) {
@@ -189,7 +272,7 @@ export function buildMossMound({ seed = 5, radius = 1.4 } = {}) {
     pos.setY(i, dome * h * wob);
   }
   geo.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({ color: 0x46703a, roughness: 1 });
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, map: mossMap, bumpMap: mossMap, bumpScale: 0.02, roughness: 1 });
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
   mesh.castShadow = false;
@@ -316,7 +399,8 @@ export function buildBambooGrove({ seed = 21, count = 46, width = 14, depth = 2.
   const ringsPer = 7;
   const rings = new THREE.InstancedMesh(ringGeo, ringMat, count * ringsPer);
 
-  const leafGeo = new THREE.PlaneGeometry(0.46, 0.085);
+  const leafGeo = leafBlade(0.085, 0.46);
+  leafGeo.rotateZ(-Math.PI / 2);
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x5d7f42, roughness: 0.9, side: THREE.DoubleSide });
   const leavesPer = 26;
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, count * leavesPer);
@@ -393,25 +477,25 @@ export const SEASON_FLORA = {
   spring: {
     cherry: ["#f2b3c5", "#eea4ba", "#f8ccd8", "#f3bccb"],
     maple: ["#7da356", "#8fb164", "#6d934b"],
-    moss: "#5d8a40",
+    moss: "#e0f0c2",
     deciduousVisible: true
   },
   summer: {
     cherry: ["#4a7042", "#557e4b", "#3f6339"],
     maple: ["#3e6638", "#48733f", "#35592f"],
-    moss: "#46703a",
+    moss: "#c7d5ac",
     deciduousVisible: true
   },
   autumn: {
     cherry: ["#d08a3e", "#c97a31", "#dd9c4d"],
     maple: ["#c2422c", "#a93226", "#d95f31", "#b53a28"],
-    moss: "#73703c",
+    moss: "#dac69b",
     deciduousVisible: true
   },
   winter: {
     cherry: ["#ffffff"],
     maple: ["#ffffff"],
-    moss: "#6f7561",
+    moss: "#bfcac4",
     deciduousVisible: false
   }
 };

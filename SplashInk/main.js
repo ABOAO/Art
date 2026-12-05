@@ -82,54 +82,43 @@
     ctx.putImageData(simImage, 0, 0);
   }
 
-  /* ---------- scripted intro composition ---------- */
+  /* ---------- opening ink bath ---------- */
 
-  const eventQueue = []; // {t, x, y, dx, dy, color, amount, radius}
-
-  function queueStroke(pts, colorIdx, start, duration, amount, radius) {
-    const absorb = pigments[colorIdx];
-    const steps = 26;
-    for (let s = 0; s <= steps; s++) {
-      const f = s / steps;
-      const seg = Math.min(pts.length - 2, Math.floor(f * (pts.length - 1)));
-      const lf = f * (pts.length - 1) - seg;
-      const a = pts[seg], b = pts[seg + 1];
-      const x = (a[0] + (b[0] - a[0]) * lf) * simW;
-      const y = (a[1] + (b[1] - a[1]) * lf) * simH;
-      const dx = (b[0] - a[0]) * simW * 2.2;
-      const dy = (b[1] - a[1]) * simH * 2.2;
-      eventQueue.push({
-        t: start + duration * f,
-        x, y, dx, dy,
-        absorb,
-        amount: amount * (0.7 + 0.6 * Math.sin(f * Math.PI)),
-        radius: radius,
-      });
-    }
-    eventQueue.sort((a, b) => a.t - b.t);
-  }
-
-  function spiralPts(cx, cy, r0, r1, a0, a1, n) {
-    const pts = [];
-    for (let i = 0; i <= n; i++) {
-      const f = i / n;
-      const r = r0 + (r1 - r0) * f;
-      const a = a0 + (a1 - a0) * f;
-      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r * 1.4]);
-    }
-    return pts;
-  }
-
+  let openingPending = true;
   function seedScene() {
-    queueStroke(spiralPts(0.18, 0.42, 0.11, 0.02, 0.6, 4.6, 14), 0, 0.4, 2.0, 0.55, simW * 0.016);
-    queueStroke(
-      [[0.46, 0.22], [0.56, 0.15], [0.66, 0.14], [0.73, 0.19], [0.75, 0.28]],
-      1, 1.1, 1.6, 0.5, simW * 0.015
-    );
-    queueStroke(
-      [[0.52, 0.64], [0.57, 0.68], [0.60, 0.72], [0.57, 0.74]],
-      2, 1.9, 1.2, 0.45, simW * 0.017
-    );
+    const art = new Image();
+    art.onload = () => {
+      if (!openingPending) return;
+      openingPending = false;
+      const sample = document.createElement("canvas");
+      sample.width = simW;
+      sample.height = simH;
+      const g = sample.getContext("2d");
+      const scale = Math.max(simW / art.width, simH / art.height);
+      const w = art.width * scale, h = art.height * scale;
+      g.drawImage(art, (simW - w) / 2, (simH - h) / 2, w, h);
+      const rgb = g.getImageData(0, 0, simW, simH).data;
+      // Invert the renderer's absorption law. White stays clear when the user stirs the bath.
+      const densities = Float32Array.from({ length: 256 }, (_, v) => -Math.log(Math.max(v, 1) / 255));
+      for (let y = 0; y < simH; y++) {
+        for (let x = 0; x < simW; x++) {
+          const dst = fluid.ix(x + 1, y + 1);
+          const src = 4 * (x + simW * y);
+          for (let c = 0; c < 3; c++) fluid.dye[c][dst] = densities[rgb[src + c]];
+          fluid.u[dst] = 2.5 * Math.sin(2 * Math.PI * y / simH);
+          fluid.v[dst] = 1.8 * Math.cos(2 * Math.PI * x / simW);
+        }
+      }
+      render();
+    };
+    art.onerror = () => {
+      if (!openingPending) return;
+      openingPending = false;
+      fluid.splatDye(simW * 0.3, simH * 0.68, pigments[0], 1.2, simW * 0.045);
+      fluid.splatDye(simW * 0.76, simH * 0.25, pigments[1], 0.8, simW * 0.03);
+      render();
+    };
+    art.src = simW >= simH ? "assets/drifting-ink.webp" : "assets/drifting-ink-portrait.webp";
   }
 
   /* ---------- auto performance ---------- */
@@ -224,7 +213,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (window.ArtRuntime.paused() || activePointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
     activePointer = e.pointerId; pointerDown = true; washing = false; idle = false;
-    eventQueue.length = 0;
+    openingPending = false;
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toSim(e);
     lastPX = x; lastPY = y; lastPT = performance.now();
@@ -295,6 +284,7 @@
   });
 
   autoBtn.addEventListener("click", () => {
+    openingPending = false;
     autoMode = !autoMode;
     if (autoMode) { washing = false; idle = false; }
     autoBtn.classList.toggle("active", autoMode);
@@ -304,7 +294,7 @@
   });
 
   washBtn.addEventListener("click", () => {
-    eventQueue.length = 0; autoMode = false;
+    openingPending = false; autoMode = false;
     autoBtn.classList.remove("active"); autoBtn.setAttribute("aria-pressed", "false"); autoBtn.textContent = "自動演出";
     endPointer(); washing = !idle;
   });
@@ -319,12 +309,6 @@
     if (!timing.active || idle) return;
     const dt = timing.dt;
     elapsed = timing.time;
-
-    while (eventQueue.length && eventQueue[0].t <= elapsed) {
-      const ev = eventQueue.shift();
-      fluid.splatVel(ev.x, ev.y, ev.dx, ev.dy, ev.radius * 1.2);
-      fluid.splatDye(ev.x, ev.y, ev.absorb, ev.amount, ev.radius);
-    }
 
     ambient(elapsed, dt);
     if (autoMode && !washing) autoStep(elapsed, dt);
@@ -355,13 +339,6 @@
     }
     endPointer();
     for (const brush of brushes) brush.has = false;
-    for (const event of eventQueue) {
-      event.x *= simW / old.w;
-      event.dx *= simW / old.w;
-      event.y *= simH / old.h;
-      event.dy *= simH / old.h;
-      event.radius *= simW / old.w;
-    }
     render();
   });
   window.__ink = { state: () => ({ auto: autoMode, washing, pointerDown, maxDye: fluid.maxDye(), width: simW, height: simH }) };

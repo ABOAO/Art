@@ -1,16 +1,12 @@
-# 立面貼圖來源
+# 信義區建築立面
 
-全部來自 [ambientCG.com](https://ambientcg.com/),授權 **CC0 1.0(公眾領域)**,
-可自由使用、修改、散布,無須署名(此處仍註明出處以示尊重)。
-下載的是各素材的 1K-JPG 版本,只保留 `Color`(牆面)與 `Emission`(夜窗發光)兩張圖。
+這組作品以 ImageGen 生成十六間夜間室內原畫，再依建築用途排列、調光，繪入玻璃、窗框和樓板。每款貼圖都有共用相同開間、樓層與投影座標的 `_Color.jpg` 和 `_Emission.jpg`。框料、樓板和沒有開燈的玻璃都在發光遮罩之外。
 
-| 檔案 | 來源 | 用途 |
+| 檔名前綴 | 建築 | 開間 × 樓層 |
 | --- | --- | --- |
-| `Facade005_Color.jpg` | <https://ambientcg.com/a/Facade005> | 台北 101 帷幕牆(藍綠雙層玻璃) |
-| `Facade007_Color/Emission.jpg` | <https://ambientcg.com/a/Facade007> | 高層夜間玻璃帷幕辦公塔 |
-| `Facade009_Color/Emission.jpg` | <https://ambientcg.com/a/Facade009> | 高層落地窗辦公塔(夜) |
-| `Facade012_Color/Emission.jpg` | <https://ambientcg.com/a/Facade012> | 低層公寓窗格 |
-| `Facade013_Color/Emission.jpg` | <https://ambientcg.com/a/Facade013> | 高密度住商混合 |
-| `Facade017_Color/Emission.jpg` | <https://ambientcg.com/a/Facade017> | 中層暖光辦公樓板、101 購物中心裙樓 |
-
-授權全文:<https://docs.ambientcg.com/license/>
+| Facade005 | 台北 101 藍綠玻璃帷幕 | 24 × 8 |
+| Facade007 | 夜間玻璃辦公塔 | 24 × 36 |
+| Facade009 | 落地窗辦公塔 | 26 × 16 |
+| Facade012 | 石材窗台公寓 | 18 × 21 |
+| Facade013 | 住商混合建築 | 20 × 24 |
+| Facade017 | 辦公樓及購物中心暖銅色樓板 | 18 × 15 |

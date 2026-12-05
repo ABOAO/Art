@@ -2,6 +2,8 @@ import * as THREE from "../shared/vendor/three.module.js";
 import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 import { createB612Decor, paintB612Texture } from "./b612.js";
 
+import { paintExoplanet } from "./exoplanet.js";
+
 const sceneMount = document.getElementById("scene");
 const randomButton = document.getElementById("randomButton");
 const inspectButton = document.getElementById("inspectButton");
@@ -689,9 +691,11 @@ const TEXTURE_BY_NAME = {
   Uranus: "uranus"
 };
 
-// Real planet/moon maps in assets/ — swapped in over the procedural canvas
-// fallbacks once loaded. Sources & licenses: assets/ATTRIBUTION.md.
-const REAL_TEXTURE_BY_TYPE = {
+// UV-ready observed and illustrated surfaces. Provenance is recorded in assets/ATTRIBUTION.md.
+const SURFACE_MAP_BY_TYPE = {
+  adrian: { url: "./assets/adrian.webp" },
+  erid: { url: "./assets/erid.webp" },
+  b612: { url: "./assets/b612.webp" },
   earthLike: { url: "./assets/earth_atmos_2048.jpg" },
   moon: { url: "./assets/2k_moon.jpg" },
   mercury: { url: "./assets/2k_mercury.jpg" },
@@ -700,71 +704,62 @@ const REAL_TEXTURE_BY_TYPE = {
   jupiter: { url: "./assets/2k_jupiter.jpg" },
   saturn: { url: "./assets/2k_saturn.jpg" },
   neptune: { url: "./assets/2k_neptune.jpg" },
-  uranus: { url: "./assets/2k_uranus.jpg" }
+  uranus: { url: "./assets/2k_uranus.webp" }
 };
 
-const REAL_TEXTURE_BY_NAME = {
-  Pluto: { url: "./assets/pluto_2k.jpg" },
-  Ceres: { url: "./assets/2k_ceres_fictional.jpg" },
-  Eris: { url: "./assets/2k_eris_fictional.jpg" },
-  Haumea: { url: "./assets/2k_haumea_fictional.jpg" },
-  Makemake: { url: "./assets/2k_makemake_fictional.jpg" },
-  Io: { url: "./assets/io_2k.jpg" },
+const SURFACE_MAP_BY_NAME = {
+  Pluto: { url: "./assets/pluto_2k.webp", partial: true },
+  Ceres: { url: "./assets/ceres.webp", impression: true },
+  Eris: { url: "./assets/eris.webp", impression: true },
+  Haumea: { url: "./assets/haumea.webp", impression: true },
+  Makemake: { url: "./assets/makemake.webp", impression: true },
+  Io: { url: "./assets/io_2k.webp", partial: true },
   Ganymede: { url: "./assets/ganymede_2k.jpg" },
   Enceladus: { url: "./assets/enceladus_2k.jpg" },
-  // Source mosaic leaves the poles unimaged — crop them off and smear instead.
-  Europa: {
-    url: "./assets/europa_1k.jpg",
-    crop: { x: 0, y: 0.05, width: 1, height: 0.89 }
-  },
+  Europa: { url: "./assets/europa_1k.webp", partial: true },
   // Grayscale source mosaics — tinted toward the body's real color.
-  Callisto: { url: "./assets/callisto_2k.jpg", tint: 0xb49d83 },
-  Titan: { url: "./assets/titan_2k.png", tint: 0xd9a55b },
-  // Map sheet with margins — crop down to the plain cylindrical map area.
-  Triton: {
-    url: "./assets/triton_map_sheet.jpg",
-    crop: { x: 0.0219, y: 0.044, width: 0.9583, height: 0.7374 }
-  }
+  Callisto: { url: "./assets/callisto_2k.webp", tint: 0xb49d83, partial: true },
+  Titan: { url: "./assets/titan_2k.webp", tint: 0xd9a55b },
+  Triton: { url: "./assets/triton.webp", partial: true }
 };
 
-// Per-surface material tuning — rocky bodies pick up bump relief from their
-// color map, icy worlds get a cool specular sheen, gas giants stay matte.
+// Pigment maps carry color only. Assign ice, rock and cloud their own reflectance.
 const SURFACE_STYLE_BY_TYPE = {
-  moon: { kind: "rocky", bumpScale: 0.06 },
-  mercury: { kind: "rocky", bumpScale: 0.06 },
-  mars: { kind: "rocky", bumpScale: 0.055 },
+  moon: { kind: "rocky" },
+  mercury: { kind: "rocky" },
+  mars: { kind: "rocky" },
   earthLike: { kind: "ocean" },
   venus: { kind: "cloudy" },
   jupiter: { kind: "gas" },
   saturn: { kind: "gas" },
   neptune: { kind: "ice-giant" },
   uranus: { kind: "ice-giant" },
-  b612: { kind: "rocky", bumpScale: 0.035 },
+  b612: { kind: "rocky" },
   adrian: { kind: "cloudy" },
-  erid: { kind: "rocky", bumpScale: 0.04 },
-  exoplanet: { kind: "rocky", bumpScale: 0.04 }
+  erid: { kind: "rocky" },
+  exoplanet: { kind: "rocky" }
 };
 
 const SURFACE_STYLE_BY_NAME = {
-  Pluto: { kind: "icy", bumpScale: 0.05 },
-  Ceres: { kind: "rocky", bumpScale: 0.06 },
-  Io: { kind: "rocky", bumpScale: 0.05 },
-  Europa: { kind: "icy", bumpScale: 0.03 },
-  Ganymede: { kind: "rocky", bumpScale: 0.05 },
-  Callisto: { kind: "rocky", bumpScale: 0.06 },
+  Pluto: { kind: "icy" },
+  Ceres: { kind: "rocky" },
+  Io: { kind: "rocky" },
+  Europa: { kind: "icy" },
+  Ganymede: { kind: "rocky" },
+  Callisto: { kind: "rocky" },
   Titan: { kind: "cloudy" },
-  Enceladus: { kind: "icy", bumpScale: 0.025 },
-  Triton: { kind: "icy", bumpScale: 0.04 },
-  Eris: { kind: "icy", bumpScale: 0.04 },
-  Haumea: { kind: "icy", bumpScale: 0.03 },
-  Makemake: { kind: "icy", bumpScale: 0.04 }
+  Enceladus: { kind: "icy" },
+  Triton: { kind: "icy" },
+  Eris: { kind: "icy" },
+  Haumea: { kind: "icy" },
+  Makemake: { kind: "icy" }
 };
 
 const SURFACE_KIND_SETTINGS = {
   rocky: { shininess: 4, specular: 0x16181c },
-  icy: { shininess: 34, specular: 0x3a4a5c },
+  icy: { shininess: 16, specular: 0x182027 },
   gas: { shininess: 6, specular: 0x1a1714 },
-  "ice-giant": { shininess: 18, specular: 0x274058 },
+  "ice-giant": { shininess: 12, specular: 0x19222a },
   cloudy: { shininess: 10, specular: 0x2a2620 },
   ocean: { shininess: 26, specular: 0x2c4a78 }
 };
@@ -783,13 +778,6 @@ function applySurfaceStyle(mesh, definition) {
 
   mesh.material.shininess = settings.shininess;
   mesh.material.specular = new THREE.Color(settings.specular);
-
-  if (style.bumpScale) {
-    mesh.material.bumpMap = mesh.material.map;
-    mesh.material.bumpScale = style.bumpScale;
-  } else {
-    mesh.material.bumpMap = null;
-  }
 
   mesh.material.needsUpdate = true;
 }
@@ -860,7 +848,7 @@ const VIEWPOINT_BODY_DEFS = [
 const INTERGALACTIC_LANDMARK_DEFS = [
   {
     name: "仙女座星系",
-    color: "#92b8ff",
+    url: "./assets/andromeda.webp",
     position: new THREE.Vector3(12, 124, -290),
     scale: 220,
     opacity: 0.22,
@@ -868,7 +856,7 @@ const INTERGALACTIC_LANDMARK_DEFS = [
   },
   {
     name: "三角座星系",
-    color: "#8ad7ff",
+    url: "./assets/triangulum.webp",
     position: new THREE.Vector3(-164, -76, -320),
     scale: 154,
     opacity: 0.14,
@@ -876,7 +864,7 @@ const INTERGALACTIC_LANDMARK_DEFS = [
   },
   {
     name: "漩渦星系",
-    color: "#ffd6a6",
+    url: "./assets/whirlpool.webp",
     position: new THREE.Vector3(176, -24, -340),
     scale: 196,
     opacity: 0.12,
@@ -913,6 +901,8 @@ THREE.Cache.enabled = true;
 const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin("anonymous");
 const proceduralTextures = new Map();
+const loadedExoplanets = new Set();
+const hostStarMaterials = [];
 const distantSphere = new THREE.SphereGeometry(1, 16, 12);
 const detailedSphere = new THREE.SphereGeometry(1, 64, 64);
 const bodyColors = {
@@ -986,21 +976,14 @@ function setupScene() {
 }
 
 function setupLights() {
-  // NASA-style photographic lighting: single hard sun, near-black shadow side,
-  // minimal fill (only what earthshine/stars would realistically bounce back).
-  const ambientLight = new THREE.AmbientLight(0x1a2030, 0.12);
+  const ambientLight = new THREE.AmbientLight(0x768198, 0.14);
   scene.add(ambientLight);
 
-  const hemisphereLight = new THREE.HemisphereLight(0x2a3850, 0x02040a, 0.18);
-  scene.add(hemisphereLight);
-
-  const sunLight = new THREE.DirectionalLight(0xfff4e0, 3.6);
+  // Orbital distances are compressed. Keep exposure stable, while letting the
+  // direction of illumination follow the actual Sun at each planet.
+  const sunLight = new THREE.PointLight(0xfff6ea, 2.35, 0, 0);
   sunLight.position.copy(SUN_POSITION);
   scene.add(sunLight);
-
-  const solarBloom = new THREE.PointLight(0xfff1b1, 3.2, 400, 1.4);
-  solarBloom.position.copy(SUN_POSITION);
-  scene.add(solarBloom);
 
   // Very subtle cool rim — earthshine / reflected starlight, not stage fill
   const rimLight = new THREE.DirectionalLight(0x3a5878, 0.22);
@@ -1012,18 +995,16 @@ function setupSun() {
   sunGroup = new THREE.Group();
   sunGroup.position.copy(SUN_POSITION);
 
-  const sunMaterial = new THREE.MeshBasicMaterial({
-    map: createSunTexture(),
-    color: 0xffe7b0
-  });
+  const sunMaterial = new THREE.MeshBasicMaterial({ color: 0xfff3da });
 
   loadTexture("./assets/2k_sun.jpg")
     .then((texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
-      sunMaterial.map.dispose();
-      sunMaterial.map = texture;
-      sunMaterial.color.set(0xfff3da);
-      sunMaterial.needsUpdate = true;
+      texture.wrapS = THREE.RepeatWrapping;
+      for (const material of [sunMaterial, ...hostStarMaterials]) {
+        material.map = texture;
+        material.needsUpdate = true;
+      }
     })
     .catch(() => {});
 
@@ -1060,20 +1041,19 @@ function setupEarth() {
   const earthGeometry = new THREE.SphereGeometry(EARTH_RADIUS, 96, 96);
   const earthMaterial = new THREE.MeshPhongMaterial({
     color: 0x4b74b6,
-    shininess: 80,
-    specular: new THREE.Color(0x303030)
+    shininess: 18,
+    specular: new THREE.Color(0x11151b)
   });
 
   earthMesh = new THREE.Mesh(earthGeometry, earthMaterial);
   scene.add(earthMesh);
 
   const cloudGeometry = new THREE.SphereGeometry(EARTH_RADIUS * 1.012, 96, 96);
-  const cloudMaterial = new THREE.MeshPhongMaterial({
+  const cloudMaterial = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.12,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending
+    opacity: 0,
+    depthWrite: false
   });
 
   cloudMesh = new THREE.Mesh(cloudGeometry, cloudMaterial);
@@ -1135,6 +1115,7 @@ function setupViewpointBodies() {
       })
     );
     mesh.scale.setScalar(definition.radius);
+    if (definition.name === "妊神星") mesh.scale.multiply(new THREE.Vector3(1.36, 0.72, 0.96));
     applySurfaceStyle(mesh, definition);
     group.add(mesh);
 
@@ -1160,11 +1141,13 @@ function setupViewpointBodies() {
   });
 }
 
-function createBodyTexture(textureType) {
-  if (proceduralTextures.has(textureType)) return proceduralTextures.get(textureType);
+function createBodyTexture(body) {
+  const { textureType, name } = body;
+  const key = textureType === "exoplanet" ? name : textureType;
+  if (proceduralTextures.has(key)) return proceduralTextures.get(key);
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = textureType === "exoplanet" ? 768 : 1024;
+  canvas.height = canvas.width / 2;
 
   const context = canvas.getContext("2d");
   const width = canvas.width;
@@ -1219,13 +1202,13 @@ function createBodyTexture(textureType) {
     case "b612":
       paintB612Texture(context, width, height);
       break;
-    case "exoplanet":
-      paintStripedTexture(context, width, height, {
-        base: "#5d6587",
-        stripes: ["#8b95bc", "#343d5d", "#6e5a7f", "#a3a5bf"],
-        softness: 0.35
-      });
+    case "exoplanet": {
+      const family = HOT_JUPITER_NAMES.has(name) || DIRECT_IMAGE_GIANT_NAMES.has(name) ? "gas"
+        : TEMPERATE_EXOPLANET_NAMES.has(name) ? "temperate"
+        : name.startsWith("Kepler-11") ? "haze" : "rock";
+      paintExoplanet(context, name, family);
       break;
+    }
     default:
       context.fillStyle = "#888";
       context.fillRect(0, 0, width, height);
@@ -1236,14 +1219,14 @@ function createBodyTexture(textureType) {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  proceduralTextures.set(textureType, applyTextureQuality(texture));
+  proceduralTextures.set(key, applyTextureQuality(texture));
   return texture;
 }
 
-function getRealTextureConfig(definition) {
+function getSurfaceMap(definition) {
   return (
-    REAL_TEXTURE_BY_NAME[englishBodyNames.get(definition.name)] ||
-    REAL_TEXTURE_BY_TYPE[definition.textureType] ||
+    SURFACE_MAP_BY_NAME[englishBodyNames.get(definition.name)] ||
+    SURFACE_MAP_BY_TYPE[definition.textureType] ||
     null
   );
 }
@@ -1251,79 +1234,30 @@ function getRealTextureConfig(definition) {
 function loadBodySurface(body) {
   if (body.mesh === earthMesh || body.surfaceRequested) return;
   body.surfaceRequested = true;
-  const config = getRealTextureConfig(body);
+  const config = getSurfaceMap(body);
   const { mesh } = body;
   function useProceduralSurface() {
     mesh.material.color.setHex(0xffffff);
-    mesh.material.map = createBodyTexture(body.textureType);
+    mesh.material.map = createBodyTexture(body);
     applySurfaceStyle(mesh, body);
   }
   if (body.decor === "b612") mesh.add(createB612Decor(1));
   if (!config) {
     useProceduralSurface();
+    if (body.textureType === "exoplanet") loadedExoplanets.add(body);
     return;
   }
   loadTexture(config.url)
     .then((texture) => {
-      mesh.material.map = prepareEquirectTexture(texture, config);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      mesh.material.map = texture;
 
       mesh.material.color.setHex(config.tint ?? 0xffffff);
 
       applySurfaceStyle(mesh, body);
     })
     .catch(useProceduralSurface);
-}
-
-function prepareEquirectTexture(texture, config) {
-  const image = texture.image;
-  const crop = config.crop || { x: 0, y: 0, width: 1, height: 1 };
-  const sourceX = image.width * crop.x;
-  const sourceY = image.height * crop.y;
-  const sourceWidth = image.width * crop.width;
-  const sourceHeight = image.height * crop.height;
-  const aspect = sourceWidth / sourceHeight;
-
-  if (!config.crop && aspect <= 2.05) {
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return applyTextureQuality(texture);
-  }
-
-  // Redraw onto a 2:1 canvas: crop away map-sheet margins and, for maps that
-  // only cover an equatorial band, smear the edge rows toward the poles.
-  const canvas = document.createElement("canvas");
-  canvas.width = 2048;
-  canvas.height = 1024;
-  const context = canvas.getContext("2d");
-
-  const bandHeight = Math.min(canvas.height, Math.round(canvas.width / aspect));
-  const bandY = Math.round((canvas.height - bandHeight) / 2);
-
-  if (bandY > 0) {
-    context.drawImage(
-      image,
-      sourceX, sourceY, sourceWidth, 2,
-      0, 0, canvas.width, bandY + 1
-    );
-    context.drawImage(
-      image,
-      sourceX, sourceY + sourceHeight - 2, sourceWidth, 2,
-      0, bandY + bandHeight - 1, canvas.width, canvas.height - bandY - bandHeight + 1
-    );
-  }
-
-  context.drawImage(
-    image,
-    sourceX, sourceY, sourceWidth, sourceHeight,
-    0, bandY, canvas.width, bandHeight
-  );
-
-  texture.dispose();
-
-  const prepared = new THREE.CanvasTexture(canvas);
-  prepared.colorSpace = THREE.SRGBColorSpace;
-  prepared.wrapS = THREE.RepeatWrapping;
-  prepared.wrapT = THREE.ClampToEdgeWrapping;
-  return applyTextureQuality(prepared);
 }
 
 function seededRandom(seed) {
@@ -1881,7 +1815,7 @@ function paintStripedTexture(context, width, height, options) {
 }
 
 function createRing(definition) {
-  const ringTexture = createRingTexture();
+  const ringTexture = createRingTexture(definition.textureType);
   const geometry = new THREE.RingGeometry(
     definition.ring.innerRadius,
     definition.ring.outerRadius,
@@ -1900,7 +1834,7 @@ function createRing(definition) {
   ring.rotation.y = definition.ring.tiltY;
 
   if (definition.textureType === "saturn") {
-    loadTexture("./assets/2k_saturn_ring_alpha.png")
+    loadTexture("./assets/2k_saturn_ring_alpha.webp")
       .then((texture) => {
         texture.colorSpace = THREE.SRGBColorSpace;
         material.map.dispose();
@@ -1926,31 +1860,32 @@ function remapRingUvsRadially(geometry, ring) {
   }
 }
 
-function createRingTexture() {
+function createRingTexture(bodyType) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
-  canvas.height = 64;
-
+  canvas.height = 1;
   const context = canvas.getContext("2d");
-  const gradient = context.createLinearGradient(0, 0, canvas.width, 0);
-  gradient.addColorStop(0, "rgba(0, 0, 0, 0)");
-  gradient.addColorStop(0.18, "rgba(225, 211, 172, 0.85)");
-  gradient.addColorStop(0.4, "rgba(178, 154, 108, 0.35)");
-  gradient.addColorStop(0.62, "rgba(232, 222, 197, 0.92)");
-  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let index = 0; index < 22; index += 1) {
-    context.fillStyle = `rgba(255, 247, 225, ${0.03 + Math.random() * 0.08})`;
-    context.fillRect(
-      Math.random() * canvas.width,
-      0,
-      10 + Math.random() * 36,
-      canvas.height
-    );
+  if (bodyType === "uranus") {
+    // Widely separated, dark narrow rings around the ice giant.
+    const radialBands = [0.09, 0.16, 0.21, 0.36, 0.43, 0.56, 0.72, 0.80, 0.94];
+    for (const radius of radialBands) {
+      const strongest = radius === 0.94;
+      context.fillStyle = strongest ? "rgba(158,151,145,0.68)" : "rgba(140,138,139,0.40)";
+      context.fillRect(radius * canvas.width, 0, strongest ? 10 : 5, 1);
+    }
+  } else {
+    // The broad Saturnian belt remains visible while its observed profile loads.
+    const gradient = context.createLinearGradient(0, 0, canvas.width, 0);
+    gradient.addColorStop(0, "rgba(150,129,119,0)");
+    gradient.addColorStop(0.21, "rgba(174,156,140,0.43)");
+    gradient.addColorStop(0.57, "rgba(226,207,173,0.93)");
+    gradient.addColorStop(0.68, "rgba(208,188,160,0.85)");
+    gradient.addColorStop(0.70, "rgba(148,133,127,0.12)");
+    gradient.addColorStop(0.73, "rgba(211,195,178,0.70)");
+    gradient.addColorStop(1, "rgba(169,157,144,0)");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, canvas.width, 1);
   }
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
@@ -1964,10 +1899,10 @@ function createHostStar(hostStar) {
   const starMesh = new THREE.Mesh(
     new THREE.SphereGeometry(hostStar.radius, 48, 48),
     new THREE.MeshBasicMaterial({
-      map: createGlowTexture(hostStar.glow),
       color: new THREE.Color(hostStar.color)
     })
   );
+  hostStarMaterials.push(starMesh.material);
   hostStarGroup.add(starMesh);
 
   const glowSprite = createGlowSprite({
@@ -1978,49 +1913,6 @@ function createHostStar(hostStar) {
   hostStarGroup.add(glowSprite);
 
   return hostStarGroup;
-}
-
-function createSunTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const context = canvas.getContext("2d");
-  const center = canvas.width / 2;
-
-  const gradient = context.createRadialGradient(
-    center,
-    center,
-    80,
-    center,
-    center,
-    center
-  );
-  gradient.addColorStop(0, "#fffef0");
-  gradient.addColorStop(0.26, "#ffd982");
-  gradient.addColorStop(0.58, "#ff9d2f");
-  gradient.addColorStop(0.82, "#ff6c1a");
-  gradient.addColorStop(1, "#8c2f07");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let index = 0; index < 260; index += 1) {
-    const angle = Math.random() * Math.PI * 2;
-    const distance = 90 + Math.random() * 320;
-    const x = center + Math.cos(angle) * distance;
-    const y = center + Math.sin(angle) * distance;
-    const radius = 16 + Math.random() * 54;
-    const alpha = 0.04 + Math.random() * 0.12;
-
-    context.beginPath();
-    context.fillStyle = `rgba(255, 232, 180, ${alpha})`;
-    context.arc(x, y, radius, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
 }
 
 function createGlowSprite({ color, scale, opacity }) {
@@ -2067,9 +1959,19 @@ function createGlowTexture(color) {
 }
 
 function setupStars() {
-  // Two star layers moving at different speeds create better depth than a single particle cloud.
+  const point = document.createElement("canvas");
+  point.width = point.height = 32;
+  const context = point.getContext("2d");
+  const glow = context.createRadialGradient(16, 16, 0, 16, 16, 16);
+  glow.addColorStop(0, "#fff");
+  glow.addColorStop(0.4, "rgba(255,255,255,0.92)");
+  glow.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 32, 32);
+  const profile = new THREE.CanvasTexture(point);
   starLayers = [
     createStarLayer({
+      map: profile,
       count: 5000,
       radiusMin: 80,
       radiusMax: 300,
@@ -2077,6 +1979,7 @@ function setupStars() {
       opacity: 0.95
     }),
     createStarLayer({
+      map: profile,
       count: 2400,
       radiusMin: 150,
       radiusMax: 450,
@@ -2084,6 +1987,7 @@ function setupStars() {
       opacity: 0.62
     }),
     createStarLayer({
+      map: profile,
       count: 1600,
       radiusMin: 300,
       radiusMax: 700,
@@ -2096,17 +2000,18 @@ function setupStars() {
 }
 
 function createStarLayer(config) {
+  const random = seededRandom(config.count);
   const positions = new Float32Array(config.count * 3);
   const colors = new Float32Array(config.count * 3);
 
   for (let index = 0; index < config.count; index += 1) {
     const positionOffset = index * 3;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
+    const theta = random() * Math.PI * 2;
+    const phi = Math.acos(2 * random() - 1);
     const radius = THREE.MathUtils.lerp(
       config.radiusMin,
       config.radiusMax,
-      Math.pow(Math.random(), 0.65)
+      Math.pow(random(), 0.65)
     );
     const sinPhi = Math.sin(phi);
 
@@ -2114,10 +2019,11 @@ function createStarLayer(config) {
     positions[positionOffset + 1] = radius * Math.cos(phi);
     positions[positionOffset + 2] = radius * sinPhi * Math.sin(theta);
 
+    const warm = random() < 0.28;
     const color = new THREE.Color().setHSL(
-      0.56 + THREE.MathUtils.randFloatSpread(0.1),
-      0.35,
-      0.75 + Math.random() * 0.22
+      warm ? 0.07 + random() * 0.05 : 0.56 + random() * 0.05,
+      0.14 + random() * 0.23,
+      0.74 + random() * 0.23
     );
 
     colors[positionOffset] = color.r;
@@ -2131,6 +2037,7 @@ function createStarLayer(config) {
 
   const material = new THREE.PointsMaterial({
     color: 0xffffff,
+    map: config.map,
     size: config.size,
     transparent: true,
     opacity: config.opacity,
@@ -2171,9 +2078,13 @@ function setupNebulaSprites() {
     }
   ];
 
-  nebulaSprites = nebulaConfigs.map((config) => {
+  const cloud = textureLoader.load("./assets/nebula.webp");
+  cloud.colorSpace = THREE.SRGBColorSpace;
+  nebulaSprites = nebulaConfigs.map((config, index) => {
     const material = new THREE.SpriteMaterial({
-      map: createNebulaTexture(config.color),
+      map: cloud,
+      color: config.color,
+      rotation: index * 1.73,
       transparent: true,
       opacity: config.opacity,
       blending: THREE.AdditiveBlending,
@@ -2189,8 +2100,10 @@ function setupNebulaSprites() {
 
 function setupIntergalacticLandmarks() {
   intergalacticSprites = INTERGALACTIC_LANDMARK_DEFS.map((definition) => {
+    const texture = textureLoader.load(definition.url);
+    texture.colorSpace = THREE.SRGBColorSpace;
     const material = new THREE.SpriteMaterial({
-      map: createGalaxyTexture(definition.color),
+      map: texture,
       transparent: true,
       opacity: definition.opacity,
       blending: THREE.AdditiveBlending,
@@ -2198,110 +2111,11 @@ function setupIntergalacticLandmarks() {
     });
     const sprite = new THREE.Sprite(material);
     sprite.position.copy(definition.position);
-    sprite.scale.set(definition.scale, definition.scale * 0.48, 1);
+    sprite.scale.set(definition.scale, definition.scale, 1);
     sprite.material.rotation = definition.rotation;
     scene.add(sprite);
     return sprite;
   });
-}
-
-function createGalaxyTexture(color) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const context = canvas.getContext("2d");
-  const center = canvas.width / 2;
-  const galaxyColor = new THREE.Color(color);
-
-  context.translate(center, center);
-  context.rotate(Math.random() * Math.PI);
-  context.translate(-center, -center);
-
-  for (let index = 0; index < 26; index += 1) {
-    const gradient = context.createRadialGradient(
-      center + THREE.MathUtils.randFloatSpread(90),
-      center + THREE.MathUtils.randFloatSpread(42),
-      0,
-      center,
-      center,
-      120 + index * 18
-    );
-    const strong = `rgba(${Math.round(galaxyColor.r * 255)}, ${Math.round(
-      galaxyColor.g * 255
-    )}, ${Math.round(galaxyColor.b * 255)}, ${0.12 - index * 0.003})`;
-    gradient.addColorStop(0, strong);
-    gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-  }
-
-  context.setTransform(1, 0, 0, 1, 0, 0);
-
-  for (let index = 0; index < 260; index += 1) {
-    context.beginPath();
-    context.fillStyle = `rgba(255,255,255,${0.01 + Math.random() * 0.06})`;
-    context.arc(
-      center + THREE.MathUtils.randFloatSpread(260),
-      center + THREE.MathUtils.randFloatSpread(140),
-      0.6 + Math.random() * 2.2,
-      0,
-      Math.PI * 2
-    );
-    context.fill();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function createNebulaTexture(color) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const context = canvas.getContext("2d");
-  const center = canvas.width / 2;
-  const nebulaColor = new THREE.Color(color);
-  const colorStrong = `rgba(${Math.round(nebulaColor.r * 255)}, ${Math.round(
-    nebulaColor.g * 255
-  )}, ${Math.round(nebulaColor.b * 255)}, 0.34)`;
-  const colorSoft = `rgba(${Math.round(nebulaColor.r * 255)}, ${Math.round(
-    nebulaColor.g * 255
-  )}, ${Math.round(nebulaColor.b * 255)}, 0.14)`;
-
-  const gradient = context.createRadialGradient(
-    center,
-    center,
-    60,
-    center,
-    center,
-    center
-  );
-  gradient.addColorStop(0, colorStrong);
-  gradient.addColorStop(0.36, colorSoft);
-  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let index = 0; index < 48; index += 1) {
-    context.beginPath();
-    context.fillStyle = "rgba(255, 255, 255, 0.025)";
-    context.arc(
-      center + THREE.MathUtils.randFloatSpread(340),
-      center + THREE.MathUtils.randFloatSpread(260),
-      30 + Math.random() * 120,
-      0,
-      Math.PI * 2
-    );
-    context.fill();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
 }
 
 function setupControls() {
@@ -2437,10 +2251,12 @@ function getCameraPositionFromBody(body) {
     .multiplyScalar(Math.cos(SURFACE_VIEW_TILT_RAD))
     .add(localUp.clone().multiplyScalar(Math.sin(SURFACE_VIEW_TILT_RAD)))
     .normalize();
-  const eyeHeight = Math.max(0.08, body.radius * 0.06);
+  const localNormal = surfaceNormal.clone().applyQuaternion(body.mesh.quaternion.clone().invert());
+  const surfaceRadius = 1 / localNormal.divide(body.mesh.scale).length();
+  const eyeHeight = Math.max(0.14, body.radius * 0.06);
 
   return body.position.clone()
-    .add(surfaceNormal.multiplyScalar(body.radius + eyeHeight))
+    .add(surfaceNormal.multiplyScalar(surfaceRadius + eyeHeight))
     .add(tangent.multiplyScalar(body.radius * 0.035));
 }
 
@@ -2461,15 +2277,19 @@ function getInspectCameraPositionForBody(body) {
   tangent.normalize();
 
   const localUp = new THREE.Vector3().crossVectors(tangent, sunward).normalize();
-  const ringBoost = body.ring ? 2.1 : 1;
-  const distance = Math.max(body.radius * 4.9 * ringBoost, 5.5);
-  const side = tangent.multiplyScalar(body.radius * 0.38);
-  const lift = localUp.multiplyScalar(body.radius * 0.34);
-
-  return target.clone()
-    .add(sunward.multiplyScalar(distance))
-    .add(side)
-    .add(lift);
+  const extent = body.ring?.geometry.parameters.outerRadius ?? Math.max(body.radius, body.mesh.scale.x);
+  const halfFov = THREE.MathUtils.degToRad(CAMERA_FOV_BY_MODE[VIEW_MODES.INSPECT] / 2);
+  const halfFrame = Math.atan(Math.tan(halfFov) * Math.min(camera.aspect, 1));
+  const distance = extent * 1.75 / Math.sin(halfFrame);
+  const direction = sunward.addScaledVector(tangent, 0.65).addScaledVector(localUp, 0.24).normalize();
+  if (body.ring) {
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(body.ring.quaternion);
+    const elevation = direction.dot(normal);
+    if (Math.abs(elevation) < 0.35) {
+      direction.addScaledVector(normal, (elevation < 0 ? -0.35 : 0.35) - elevation).normalize();
+    }
+  }
+  return target.addScaledVector(direction, distance);
 }
 
 function applyControlLimits(body) {
@@ -2479,7 +2299,7 @@ function applyControlLimits(body) {
 
   if (activeViewMode === VIEW_MODES.INSPECT) {
     const ringBoost = body.ring ? 2.2 : 1;
-    controls.minDistance = Math.max(body.radius * 1.35 * ringBoost, 1.8);
+    controls.minDistance = Math.max(body.radius + 0.16, Math.max(body.radius, body.mesh.scale.x) * 1.35 * ringBoost);
     controls.maxDistance = Math.max(body.radius * 18 * ringBoost, 42);
     return;
   }
@@ -2537,7 +2357,9 @@ function updateHud(body) {
     : "從這裡回望地球";
 
   hudLabel.textContent = hudTitle;
-  hudDesc.textContent = `${modeLabel} · ${info.type} · ${info.summary}`;
+  const surface = getSurfaceMap(body);
+  const mapNote = surface?.partial ? " 素色區域為觀測空缺。" : surface?.impression ? " 表面紋理為藝術想像。" : "";
+  hudDesc.textContent = `${modeLabel} · ${info.type} · ${info.summary}${mapNote}`;
   hudInfo.style.display = "";
   hudComposition.textContent = info.composition;
   hudGravity.textContent = info.gravity;
@@ -2864,20 +2686,18 @@ async function loadEarthTextures() {
     await Promise.allSettled([
       loadTexture("./assets/earth_atmos_2048.jpg"),
       loadTexture("./assets/earth_specular_2048.jpg"),
-      loadTexture("./assets/earth_clouds_1024.png")
+      loadTexture("./assets/earth_clouds_1024.webp")
     ]);
 
   if (colorTexture.status === "fulfilled") {
     colorTexture.value.colorSpace = THREE.SRGBColorSpace;
     earthMesh.material.color.setHex(0xffffff);
+    colorTexture.value.wrapS = THREE.RepeatWrapping;
     earthMesh.material.map = colorTexture.value;
-    // Subtle terrain relief from the color map — reads as coastline/mountain
-    // texture without needing a separate elevation map.
-    earthMesh.material.bumpMap = colorTexture.value;
-    earthMesh.material.bumpScale = 0.03;
   }
 
   if (specularTexture.status === "fulfilled") {
+    specularTexture.value.wrapS = THREE.RepeatWrapping;
     earthMesh.material.specularMap = specularTexture.value;
   }
 
@@ -2885,8 +2705,9 @@ async function loadEarthTextures() {
 
   if (cloudTexture.status === "fulfilled") {
     cloudTexture.value.colorSpace = THREE.SRGBColorSpace;
+    cloudTexture.value.wrapS = THREE.RepeatWrapping;
     cloudMesh.material.map = cloudTexture.value;
-    cloudMesh.material.opacity = 0.26;
+    cloudMesh.material.opacity = 0.59;
     cloudMesh.material.needsUpdate = true;
   }
 
@@ -2994,6 +2815,23 @@ function animate(now = performance.now()) {
       body.ring.rotation.z += delta * 0.02;
     }
   });
+
+  // Keep a small set of nearby world canvases. Returning to an evicted planet
+  // regenerates exactly the same surface from its name.
+  if (loadedExoplanets.size > 12) {
+    for (const body of loadedExoplanets) {
+      if (body === currentHudBody || camera.position.distanceToSquared(body.position) < (body.radius * 45) ** 2) continue;
+      const material = body.mesh.material;
+      material.map.dispose();
+      material.map = null;
+      material.color.setHex(0x8b95aa);
+      material.needsUpdate = true;
+      body.surfaceRequested = false;
+      proceduralTextures.delete(body.name);
+      loadedExoplanets.delete(body);
+      if (loadedExoplanets.size <= 12) break;
+    }
+  }
 
   nebulaSprites.forEach((sprite, index) => {
     sprite.userData.baseOpacity ??= sprite.material.opacity;

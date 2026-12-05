@@ -59,7 +59,7 @@ export function buildStoneGarden() {
   cherry.group.rotation.y = -0.5;
   group.add(cherry.group);
 
-  const maple = buildDeciduousTree({ seed: 505, height: 3.1, lean: -0.4, barkColor: 0x46362a, leafCount: 950, leafSize: 0.105, spread: 1.15 });
+  const maple = buildDeciduousTree({ foliage: "maple", seed: 505, height: 3.1, lean: -0.4, barkColor: 0x46362a, leafCount: 950, leafSize: 0.105, spread: 1.15 });
   maple.group.position.set(8.7, 0.1, -3.0);
   maple.group.rotation.y = 2.4;
   group.add(maple.group);
@@ -115,7 +115,7 @@ export function buildStoneGarden() {
 
   function applySeason(season) {
     const flora = SEASON_FLORA[season];
-    setLeafPalette(cherry.leaves, flora.cherry, 11);
+    setLeafPalette(cherry.leaves, flora.cherry, 11, season === "spring");
     setLeafPalette(maple.leaves, flora.maple, 23);
     cherry.leaves.visible = flora.deciduousVisible;
     maple.leaves.visible = flora.deciduousVisible;

@@ -2,7 +2,7 @@
 // lantern and the waterfall corner. (The original layout.)
 import * as THREE from "../shared/vendor/three.module.js";
 import { createWaterfall } from "./waterfall.js";
-import { buildDeciduousTree, buildPine, buildMossMound, setLeafPalette, SEASON_FLORA } from "./flora.js";
+import { buildDeciduousTree, buildThicket, buildPine, buildMossMound, setLeafPalette, SEASON_FLORA } from "./flora.js";
 import { buildWall, createRock, createLantern, snowMat } from "./parts.js";
 
 export function buildIslandGarden() {
@@ -23,26 +23,12 @@ export function buildIslandGarden() {
   group.add(leftWall);
 
   // backdrop forest + hedge
-  const forestMat = new THREE.MeshStandardMaterial({ color: 0x4a6b3c, roughness: 1 });
-  [
-    [-5.5, 1.9, -7.2, 2.6], [-1.5, 2.3, -7.8, 3.1], [2.8, 1.7, -7.0, 2.4],
-    [6.4, 2.1, -7.6, 2.8], [-8.8, 1.8, -3.5, 2.5], [-8.4, 2.2, 1.5, 2.9]
-  ].forEach(([x, y, z, s], i) => {
-    const blob = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), forestMat.clone());
-    blob.material.color.offsetHSL((i % 3 - 1) * 0.015, 0, (i % 2 ? 0.03 : -0.04));
-    blob.position.set(x, y, z);
-    blob.scale.set(s, s * 0.72, s * 0.9);
-    group.add(blob);
-  });
-  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x32502f, roughness: 1 });
-  for (let z = -3.6; z <= 4.2; z += 1.55) {
-    const bush = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), hedgeMat.clone());
-    bush.material.color.offsetHSL(0, 0, (Math.sin(z * 7.3) * 0.04));
-    bush.position.set(7.95, 0.55, z);
-    bush.scale.set(0.95, 0.8, 0.98);
-    bush.castShadow = true;
-    group.add(bush);
-  }
+  const crowns = [
+    [-5.5, 1.65, -7.2, 2.6], [-1.5, 2.0, -7.8, 3.1], [2.8, 1.65, -7.0, 2.4],
+    [6.4, 1.75, -7.6, 2.8], [-8.8, 1.6, -3.5, 2.5], [-8.4, 1.9, 1.5, 2.9]
+  ];
+  for (let z = -3.6; z <= 4.2; z += 1.55) crowns.push([7.95, 0.45, z, 1]);
+  group.add(buildThicket(crowns));
 
   // rocks
   createRock(group, snowGroup, 11, 0.6, 1.3, 0.52, 2.55, -1.15, 0.4);
@@ -70,7 +56,7 @@ export function buildIslandGarden() {
   cherry.group.rotation.y = 0.7;
   group.add(cherry.group);
 
-  const maple = buildDeciduousTree({ seed: 202, height: 2.7, lean: -0.24, barkColor: 0x46362a, leafCount: 1050, leafSize: 0.108, spread: 1.2 });
+  const maple = buildDeciduousTree({ foliage: "maple", seed: 202, height: 2.7, lean: -0.24, barkColor: 0x46362a, leafCount: 1050, leafSize: 0.108, spread: 1.2 });
   maple.group.position.set(5.2, 0.18, -2.65);
   maple.group.rotation.y = -0.4;
   group.add(maple.group);
@@ -111,7 +97,7 @@ export function buildIslandGarden() {
 
   function applySeason(season) {
     const flora = SEASON_FLORA[season];
-    setLeafPalette(cherry.leaves, flora.cherry, 11);
+    setLeafPalette(cherry.leaves, flora.cherry, 11, season === "spring");
     setLeafPalette(maple.leaves, flora.maple, 23);
     cherry.leaves.visible = flora.deciduousVisible;
     maple.leaves.visible = flora.deciduousVisible;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f5f0">
   <title>旅行人格測驗 · 你的命定國家</title>
-  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="public/art/travel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="preview/quiz.css">
   <script type="module" src="preview/quiz.js"></script>
 </head>
@@ -13,6 +13,7 @@
   <header><a href="../">← 作品集</a><span>旅行人格測驗</span></header>
   <main>
     <section id="start">
+      <img class="journey" src="public/art/coastal-railway.webp" width="1200" height="600" alt="一列紅色列車沿著山海之間的鐵道駛出隧道。">
       <p class="kicker">10 題・約 60 秒</p>
       <h1>如果明天可以消失七天，<em>你最適合去哪裡？</em></h1>
       <p class="intro">從日常的小選擇，找到與你旅行步調相近的國家。</p>
@@ -27,6 +28,7 @@
       <button type="button" class="back" id="back">← 上一題</button>
     </section>
     <section id="result" hidden>
+      <img class="destination-art" id="destination-art" width="1200" height="800" alt="">
       <p class="kicker">你的旅行人格</p>
       <h2 id="persona" tabindex="-1"></h2>
       <p class="destination" id="destination"></p>

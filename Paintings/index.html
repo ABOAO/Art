@@ -336,8 +336,8 @@
     <div id="sceneError" hidden><span role="status"></span><button type="button">重試</button></div>
 
     <!-- 點擊手機螢幕後開啟的原圖 -->
-    <dialog id="lightbox" aria-label="梵谷場景裡的合照">
-      <img id="lightboxImg" alt="ABAO 與《星夜》的合照" />
+    <dialog id="lightbox" aria-label="梵谷展廳裡的參觀手記">
+      <img id="lightboxImg" alt="依 ABAO 與《星夜》合照繪製的彩鉛肖像" />
       <button id="lightboxClose" type="button" aria-label="關閉">✕</button>
     </dialog>
 
@@ -350,16 +350,16 @@
         // 三位畫家會出現在左下角切換選單;The Starry Night 是隱藏場景,
         // 只能透過「點擊梵谷場景的畫作」這個彩蛋進入。
         var PAINTERS = [
-          { id: "ClaudeMonet",     label: "Claude Monet",      file: "assets/ClaudeMonet.webp" },
-          { id: "LeonardodaVinci", label: "Leonardo da Vinci", file: "assets/LeonardodaVinci.webp" },
-          { id: "VincentvanGogh",  label: "Vincent van Gogh",  file: "assets/VincentvanGogh.webp" },
+          { id: "ClaudeMonet",     label: "Claude Monet",      heading: 86, elevation: 1, file: "assets/ClaudeMonet.webp" },
+          { id: "LeonardodaVinci", label: "Leonardo da Vinci", heading: 137, portraitHeading: 167, elevation: 5, file: "assets/LeonardodaVinci.webp" },
+          { id: "VincentvanGogh",  label: "Vincent van Gogh",  heading: 153, portraitHeading: 179, elevation: 5, file: "assets/VincentvanGogh.webp" },
         ];
-        var STARRY = { id: "TheStarryNight", label: "The Starry Night", file: "assets/TheStarryNight.webp" };
+        var STARRY = { id: "TheStarryNight", label: "The Starry Night", heading: 209, portraitHeading: 233, elevation: 19, file: "assets/TheStarryNight.webp" };
         // 梵谷的「過去 / 現在」:同一位畫家的兩個場景,用左下角的時代切換鈕互換。
-        // 「現在」是當代美術館實景,畫面裡那支手機的綠幕會被換成 ABAO 與《星夜》的合照。
+        // 「現在」的展台手機顯示 ABAO 的彩鉛參觀手記。
         var VANGOGH_PAST = PAINTERS[2];                       // assets/VincentvanGogh.png(臥房)
-        var VANGOGH_NOW = { id: "VincentvanGoghNow", label: "Vincent van Gogh", file: "assets/VincentvanGoghNow.webp", painterId: "VincentvanGogh" };
-        var PHONE_PHOTO = "assets/VincentvanGoghABAO.webp";    // 手機螢幕上的照片 / 點擊後開啟的原圖
+        var VANGOGH_NOW = { id: "VincentvanGoghNow", label: "Vincent van Gogh", heading: 154, portraitHeading: 180, elevation: 4, file: "assets/VincentvanGoghNow.webp", painterId: "VincentvanGogh" };
+        var PHONE_PORTRAIT = "assets/VincentvanGoghABAO.webp";    // 展台手機上的插畫和燈箱
 
         var canvas = document.getElementById("scene");
         var loadingEl = document.getElementById("loading");
@@ -429,9 +429,9 @@
           "uniform vec2  uLightPos[" + MAX_LIGHTS + "];",   // 光源在全景 UV 的位置
           "uniform vec3  uLightColor[" + MAX_LIGHTS + "];", // 暖光顏色
           "uniform vec4  uLightParam[" + MAX_LIGHTS + "];", // x=半徑 y=強度 z=混亂度 w=種子
-          "uniform sampler2D uPhone;",    // 手機螢幕要貼上的照片(梵谷「現在」場景)
+          "uniform sampler2D uPhone;",    // 手機螢幕要貼上的插畫(梵谷「現在」場景)
           "uniform float uPhoneOn;",      // 1 = 啟用手機螢幕替換
-          "uniform vec4  uPhoneRect;",    // 綠幕在影像 UV 的範圍 (xMin,yMin,xMax,yMax)
+          "uniform vec4  uPhoneRect;",    // 螢幕在影像 UV 的範圍 (xMin,yMin,xMax,yMax)
           "uniform float uPhoneCover;",   // 水平裁切比例(讓照片以 cover 方式填滿螢幕)
           "",
           "float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }",
@@ -488,11 +488,11 @@
           "    float d  = panoDist(uvI, lp);",
           // 暖光池:中心最亮,向外平滑衰減;半徑會隨火光輕微脹縮
           "    float r  = radius * (0.85 + 0.15*fl);",
-          "    float pool = smoothstep(r, 0.0, d); pool *= pool;",
+          "    float pool = (1.0 - smoothstep(0.0, r, d)); pool *= pool;",
           "    vec3  warm = uLightColor[i];",
           "    col += warm * pool * inten * fl;",
           // 光源核心:讓真正的火焰/燈芯像素更亮、更會跳
-          "    float core = smoothstep(r*0.30, 0.0, d);",
+          "    float core = (1.0 - smoothstep(0.0, r*0.30, d));",
           "    col += warm * core * (0.5 + fm) * inten * fl * 0.9;",
           "  }",
           "",
@@ -536,18 +536,18 @@
           "  // 5) 日光透葉的搖曳與水面閃光(莫內花園)",
           "  if(uShimmer > 0.0){",
           "    // 陽光透過柳條投下的斞斑光影(高對比、會流動)",
-          "    float d1 = sin(uvI.x*16.0 + t*0.8) * sin(uvI.y*12.0 - t*0.55);",
-          "    float d2 = sin((uvI.x*1.7 + uvI.y)*10.0 + t*1.2);",
+          "    float d1 = sin(uvI.x*18.849556 + t*0.8) * sin(uvI.y*12.0 - t*0.55);",
+          "    float d2 = sin((uvI.x*18.849556 + uvI.y*10.0) + t*1.2);",
           "    float dapple = d1*0.6 + d2*0.4;",            // -1..1
           "    col *= 1.0 + dapple * uShimmer * 0.17;",
           "    // 陽光在枝葉間緩慢漂移的大片明暗(更明顯的流動感)",
-          "    float beam = sin(uvI.x*3.2 - t*0.28) * sin(uvI.y*2.6 + t*0.22);",
+          "    float beam = sin(uvI.x*6.283185 - t*0.28) * sin(uvI.y*2.6 + t*0.22);",
           "    col *= 1.0 + beam * uShimmer * 0.07;",
           "    // 暖陽光的緩慢呼吸",
           "    col += vec3(0.07, 0.055, 0.02) * (0.5 + 0.5*sin(t*0.55)) * uShimmer;",
           "    // 水面的點狀陽光閃爍 —— 只在地平線以下(池面)、且夠亮的反光上",
           "    float lum = dot(base, vec3(0.299, 0.587, 0.114));",
-          "    float pond = smoothstep(0.55, 0.34, uvI.y);",        // 只取下半(水面)
+          "    float pond = (1.0 - smoothstep(0.34, 0.55, uvI.y));",        // 只取下半(水面)
           "    float waterMask = smoothstep(0.42, 0.80, lum) * pond;",
           "    vec2 g = uvI * vec2(150.0, 85.0);",
           "    vec2 cid = floor(g);",
@@ -556,7 +556,7 @@
           "    vec2 jit = vec2(hash21(cid + 3.1), hash21(cid + 7.7)) - 0.5;",
           "    float dotD = length(cuv - jit*0.6);",
           "    float ph = 0.5 + 0.5*sin(t*(2.0 + rnd*2.5) + rnd*6.2831);",
-          "    float spark = smoothstep(0.16, 0.0, dotD) * pow(ph, 9.0);", // 小圓點、非整格
+          "    float spark = (1.0 - smoothstep(0.0, 0.16, dotD)) * pow(ph, 9.0);", // 小圓點、非整格
           "    col += vec3(1.0, 0.97, 0.86) * waterMask * spark * uShimmer * 0.95;",
           "  }",
           "",
@@ -568,8 +568,8 @@
           "    vec2 q = vec2(uvI.x*uAspect, uvI.y);",
           "    float sw = 0.0;",
           "    { vec2 d = q - vec2(0.69*uAspect, 0.87); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*26.0 - t*3.2); }", // 月亮漩渦
-          "    { vec2 d = q - vec2(0.43*uAspect, 0.62); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*30.0 - t*2.5); }", // 中央大漩渦
-          "    { vec2 d = q - vec2(0.10*uAspect, 0.63); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*3.0 + r*24.0 + t*2.9); }", // 左側漩渦
+          "    { vec2 d = q - vec2(0.41*uAspect, 0.74); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*2.0 + r*30.0 - t*2.5); }", // 中央大漩渦
+          "    { vec2 d = q - vec2(0.87*uAspect, 0.68); float r=length(d); float a=atan(d.y,d.x); sw += sin(a*3.0 + r*24.0 + t*2.9); }", // 左側漩渦
           "    sw /= 3.0;",                               // -1..1
           "    // 星點:跟著漩渦波 + 自有相位狂跳",
           "    vec2 cell = floor(uvI * vec2(140.0, 70.0));",
@@ -581,27 +581,21 @@
           "    col *= 1.0 + skyMask * sw * uSwirl * 0.32;",
           "  }",
           "",
-          "  // 7) 綠幕替換:把照片貼到「現在」場景中那支手機的螢幕上",
-          "  //    只在綠幕範圍內、且像素夠「綠」的地方替換,綠的程度當作混合量 → 邊緣自然",
           "  if(uPhoneOn > 0.5 && uvI.x > uPhoneRect.x && uvI.x < uPhoneRect.z && uvI.y > uPhoneRect.y && uvI.y < uPhoneRect.w){",
-          "    float gm = smoothstep(0.008, 0.03, base.g - max(base.r, base.b));", // 連極淡的綠邊也吃掉,免留綠框
-          "    if(gm > 0.0){",
-          "      vec2 p = (uvI - uPhoneRect.xy) / (uPhoneRect.zw - uPhoneRect.xy);", // 0..1:x左→右、y下→上
-          "      float sx = 0.5 + (p.x - 0.5) * uPhoneCover;",                       // 水平 cover 裁切
-          "      vec3 ph = texture2D(uPhone, vec2(sx, p.y)).rgb;",                    // 螢幕上→照片上
-          "      col = mix(col, ph, gm);",
-          "    }",
+          "    vec2 p = (uvI - uPhoneRect.xy) / (uPhoneRect.zw - uPhoneRect.xy);",
+          "    p.x = 0.5 + (p.x - 0.5) * uPhoneCover;",
+          "    col = texture2D(uPhone, p).rgb;",
           "  }",
           "",
           "  // 腳下柔影:天底(正下方)輕微壓暗,模擬站立者身影,讓地面有「貼地」的縱深感",
-          "  col *= 1.0 - 0.20 * smoothstep(0.17, 0.0, vUv.y);",
+          "  col *= 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.17, vUv.y));",
           "",
           "  // 除錯:標出各錨定光源中心(水蕩環 + 紫點)",
           "  if(uDebug > 0.5){",
           "    for(int i = 0; i < " + MAX_LIGHTS + "; i++){",
           "      if(i >= uLightCount) break;",
           "      float dd = panoDist(uvI, uLightPos[i]);",
-          "      col = mix(col, vec3(0.0,1.0,1.0), smoothstep(0.010, 0.0, abs(dd-0.025)));",
+          "      col = mix(col, vec3(0.0,1.0,1.0), (1.0 - smoothstep(0.0, 0.010, abs(dd-0.025))));",
           "      if(dd < 0.006) col = vec3(1.0,0.0,1.0);",
           "    }",
           "  }",
@@ -618,6 +612,8 @@
           lightParam.push(new THREE.Vector4(0.1, 0, 0, 0));
         }
 
+        // 重新投影後的展台螢幕邊界，同時供著色器和點擊判定使用。
+        var phoneRect = new THREE.Vector4(0.315821, 0.449831, 0.329398, 0.500564);
         var material = new THREE.ShaderMaterial({
           uniforms: {
             map:            { value: null },
@@ -638,10 +634,8 @@
             uLightParam:    { value: lightParam },
             uPhone:         { value: null },
             uPhoneOn:       { value: 0 },
-            // 綠幕範圍(影像 UV,下0上1):x[左,右]、y[下,上];梵谷「現在」場景的手機螢幕
-            // 新版 VincentvanGoghNow.png(1774×887, 2:1):手機在最左側,綠幕約 px x[30,53] y[394,437]
-            uPhoneRect:     { value: new THREE.Vector4(0.0169, 0.5062, 0.0304, 0.5558) },
-            uPhoneCover:    { value: 0.727 } // 照片(3:4,2316×3088)以 cover 填滿手機螢幕(~0.545)的水平裁切比
+            uPhoneRect:     { value: phoneRect },
+            uPhoneCover:    { value: (phoneRect.z - phoneRect.x) * 2 / ((phoneRect.w - phoneRect.y) * 0.75) }
           },
           vertexShader: FX_VERT,
           fragmentShader: FX_FRAG
@@ -654,37 +648,34 @@
         var FX = {
           // 莫內花園:白天 —— 陽光透葉的斞斑搖曳 + 水面閃光(加強、看得見)
           ClaudeMonet: {
-            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 1.0, swirl: 0.0,
+            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.48, swirl: 0.0,
             lights: []
           },
-          // 達文西畫室:右側壁爐 + 模特兒旁燭燈 + 左側層架小燭火
+          // 達文西畫室的右側壁爐
           LeonardodaVinci: {
-            fireGlow: 0.35, fireFlicker: 0.45, globalFlicker: 0.02, twinkle: 0.0, shimmer: 0.0, swirl: 0.0,
+            fireGlow: 0.15, fireFlicker: 0.24, globalFlicker: 0.02, twinkle: 0.0, shimmer: 0.0, swirl: 0.0,
             lights: [
-              { pos: [0.715, 0.435], color: [1.0, 0.52, 0.20], r: 0.16, i: 0.55, chaos: 0.85 }, // 壁爐火
-              { pos: [0.578, 0.500], color: [1.0, 0.68, 0.34], r: 0.07, i: 0.30, chaos: 0.45 }, // 模特兒旁燭燈
-              { pos: [0.137, 0.488], color: [1.0, 0.66, 0.32], r: 0.06, i: 0.24, chaos: 0.50 }  // 左側層架燭火
+              { pos: [0.906, 0.511], color: [1.0, 0.55, 0.25], r: 0.065, i: 0.15, chaos: 0.85 }
             ]
           },
-          // 梵谷臥房:夜晚 —— 左桌玻璃罩油燈(主角)+ 右下壁爐火
+          // 梵谷臥房左桌上的玻璃油燈
           VincentvanGogh: {
-            fireGlow: 0.4, fireFlicker: 0.5, globalFlicker: 0.03, twinkle: 0.12, shimmer: 0.0, swirl: 0.0,
+            fireGlow: 0.12, fireFlicker: 0.24, globalFlicker: 0.03, twinkle: 0.12, shimmer: 0.0, swirl: 0.0,
             lights: [
-              { pos: [0.104, 0.500], color: [1.0, 0.74, 0.42], r: 0.20, i: 0.6,  chaos: 0.30 }, // 油燈(穩,暖黃)
-              { pos: [0.858, 0.415], color: [1.0, 0.48, 0.16], r: 0.11, i: 0.5,  chaos: 0.85 }  // 壁爐火(狂,橘紅)
+              { pos: [0.128, 0.564], color: [1.0, 0.72, 0.38], r: 0.072, i: 0.16, chaos: 0.30 }
             ]
           },
-          // 梵谷「現在」:當代美術館實景照,明亮無火光,只把手機螢幕換成 ABAO 的照片
+          // 當代展廳使用固定的展覽照明
           VincentvanGoghNow: {
             fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 0.0,
             lights: []
           },
           // 星夜:畫作 —— 漩渦狀的星空脈動 + 村莊窗光的燭火搖曳
           TheStarryNight: {
-            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 1.0,
+            fireGlow: 0.0, fireFlicker: 0.0, globalFlicker: 0.0, twinkle: 0.0, shimmer: 0.0, swirl: 0.28,
             lights: [
-              { pos: [0.520, 0.180], color: [1.0, 0.78, 0.36], r: 0.06, i: 0.22, chaos: 0.45 }, // 村莊中央窗光
-              { pos: [0.800, 0.200], color: [1.0, 0.78, 0.36], r: 0.06, i: 0.20, chaos: 0.45 }  // 右側民房窗光
+              { pos: [0.182, 0.46], color: [1.0, 0.78, 0.36], r: 0.024, i: 0.05, chaos: 0.45 }, // 村莊中央窗光
+              { pos: [0.643, 0.536], color: [1.0, 0.78, 0.36], r: 0.035, i: 0.06, chaos: 0.45 }  // 右側民房窗光
             ]
           }
         };
@@ -707,7 +698,7 @@
             lightParam[i].set(L.r, L.i, L.chaos, (i + 1) * 13.7);
           }
           u.uLightCount.value = n;
-          // 只有梵谷「現在」場景才把手機綠幕換成照片
+          // 展台上的高解析度螢幕只出現在當代場景
           u.uPhoneOn.value = (id === "VincentvanGoghNow") ? 1 : 0;
         }
 
@@ -752,6 +743,14 @@
               new Promise(function (resolve) { setTimeout(resolve, delay); })
             ]);
             if (requestId !== sceneRequest) return;
+            if (sc !== current) {
+              tLon = lon = camera.aspect < 0.85 && sc.portraitHeading ? sc.portraitHeading : sc.heading;
+              tLat = lat = sc.elevation;
+            }
+            if (!current) showHint("拖曳環視四周 · 滾輪／雙指縮放");
+            else if (sc === VANGOGH_NOW) showHint("向左環視，點展台上的手機打開參觀手記");
+            else if (sc === VANGOGH_PAST) showHint("點畫布走進《星夜》");
+            else hint.classList.add("is-gone");
             current = sc;
             targetFov = 75;
             material.uniforms.map.value = texture;
@@ -945,8 +944,9 @@
           qx /= len; qy /= len; qz /= len;
           var u = Math.atan2(qz, qx) / (2 * Math.PI); if (u < 0) u += 1;
           var v = 1 - Math.acos(clamp(qy, -1, 1)) / Math.PI;
-          // 手機螢幕約在 u∈[0.017,0.030]、v∈[0.506,0.556](畫面最左側);稍微放寬方便點擊
-          return u > 0.008 && u < 0.042 && v > 0.494 && v < 0.568;
+          // 放寬至螢幕外框，方便在觸控螢幕上選取。
+          return u > phoneRect.x - 0.006 && u < phoneRect.z + 0.006 &&
+            v > phoneRect.y - 0.012 && v < phoneRect.w + 0.012;
         }
         function handleTap() {
           if (!current) return;
@@ -958,12 +958,16 @@
         var lightbox = document.getElementById("lightbox");
         var lightboxImg = document.getElementById("lightboxImg");
         function openLightbox() {
-          if (!lightboxImg.getAttribute("src")) lightboxImg.src = PHONE_PHOTO;
+          if (!lightboxImg.getAttribute("src")) lightboxImg.src = PHONE_PORTRAIT;
           lightbox.showModal();
         }
-        lightbox.addEventListener("close", function () { canvas.focus(); });
+        // 觸控開啟燈箱後，瀏覽器可能將同一次點按的 click 送到背景上。
+        var pressedBackdrop = false;
+        lightbox.addEventListener("pointerdown", function (e) { pressedBackdrop = e.target === lightbox; });
+        lightbox.addEventListener("close", function () { pressedBackdrop = false; canvas.focus(); });
         lightbox.addEventListener("click", function (e) {
-          if (e.target === lightbox || e.target.closest("#lightboxClose")) lightbox.close();
+          if ((pressedBackdrop && e.target === lightbox) || e.target.closest("#lightboxClose")) lightbox.close();
+          pressedBackdrop = false;
         });
 
         canvas.addEventListener("keydown", function (e) {
@@ -1085,10 +1089,14 @@
           renderer.setSize(window.innerWidth, window.innerHeight, false);
         });
 
-        setTimeout(function () {
-          var h = document.getElementById("hint");
-          if (h) h.classList.add("is-gone");
-        }, 4200);
+        var hint = document.getElementById("hint");
+        var hintTimer;
+        function showHint(message) {
+          clearTimeout(hintTimer);
+          hint.textContent = message;
+          hint.classList.remove("is-gone");
+          hintTimer = setTimeout(function () { hint.classList.add("is-gone"); }, 4200);
+        }
 
         // 起始場景:第一位畫家
         loadScene(PAINTERS[0]);

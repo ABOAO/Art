@@ -33,6 +33,9 @@ function render() {
   if (index === QUIZ_QUESTIONS.length) {
     const match = scoreQuiz(answers);
     const country = COUNTRY_PROFILES.find((profile) => profile.code === match.countryCode);
+    const plate = element("destination-art");
+    plate.src = `public/art/destination-${country.code}.jpg`;
+    plate.alt = country.illustrationAlt;
     element("persona").textContent = country.personalityType;
     element("destination").textContent = country.flag + " " + country.name + " · 契合度 " + match.matchPercentage + "%";
     element("description").textContent = country.description;

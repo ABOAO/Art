@@ -24,6 +24,10 @@ const publicDirectories = [
   ['Paintings/assets', /\.webp$/],
   ['Paintings/lib', /\.js$/],
   ['Universe/assets', /\.(?:png|jpe?g|webp)$|^ATTRIBUTION\.md$/],
+  ['Gym', /\.(?:js|css)$/],
+  ['Gym/assets', /\.(?:png|ttf)$|^FONT-LICENSE\.md$/],
+  ['Gym/vendor', /^(?:tf\.min\.js|LICENSE\.txt|SOURCES\.md)$/],
+  ['Gym/vendor/movenet', /\.(?:json|bin)$/],
   ['Work01/preview', /\.(?:js|css)$/, true],
   ['Work01/public/art', /\.(?:webp|jpg|svg)$/]
 ];
@@ -50,7 +54,7 @@ const staging = await mkdtemp(path.join(path.dirname(destination), '.art-build-'
 const site = path.join(staging, 'site');
 const previous = path.join(staging, 'previous');
 try {
-  for (const directory of ['', ...artworks, 'Work01']) {
+  for (const directory of ['', ...artworks, 'Gym', 'Work01']) {
     await mkdir(path.join(site, directory), { recursive: true });
     await copyFile(path.join(root, directory, 'index.html'), path.join(site, directory, 'index.html'));
   }
@@ -75,4 +79,4 @@ try {
 } finally {
   await rm(staging, { recursive: true, force: true });
 }
-console.log('Built the gallery, seven artworks and quiz in ' + path.relative(root, destination) + '/');
+console.log('Built the gallery, seven artworks, exercise game and quiz in ' + path.relative(root, destination) + '/');

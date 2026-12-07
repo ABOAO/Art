@@ -51,11 +51,18 @@ async function checkHTML(file) {
 }
 
 await checkHTML(path.join(root, 'index.html'));
-for (const name of [...artworks, 'Work01']) {
+for (const name of [...artworks, 'Gym', 'Work01']) {
   if (!entries.has(name)) throw new Error(`Missing gallery link to ${name}/`);
 }
 for (const name of entries) {
   await checkHTML(path.join(root, name, 'index.html'));
-  if (name !== 'Work01') await access(path.join(root, 'shared/previews/thumb', name + '.webp'));
+  if (artworks.includes(name)) await access(path.join(root, 'shared/previews/thumb', name + '.webp'));
+}
+// The camera loads its model on demand, outside the HTML script graph.
+const modelDirectory = path.join(root, 'Gym/vendor/movenet');
+const model = JSON.parse(await readFile(path.join(modelDirectory, 'model.json'), 'utf8'));
+await access(path.join(root, 'Gym/vendor/tf.min.js'));
+for (const group of model.weightsManifest) {
+  for (const shard of group.paths) await access(path.join(modelDirectory, shard));
 }
 console.log(`Checked the gallery, ${entries.size} entries and ${checked.size + inlineScripts} scripts with their local imports.`);

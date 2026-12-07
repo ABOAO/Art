@@ -37,7 +37,8 @@ a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 .feature-label { position: absolute; z-index: 1; left: clamp(16px, 2.4vw, 34px); bottom: clamp(12px, 1.8vw, 24px); display: flex; align-items: baseline; gap: 12px; color: white; font: 500 clamp(19px, 2vw, 31px)/1.4 var(--serif); }
 .feature-label i, .art-card i { font: italic 16px Georgia, serif; }
 #collection { scroll-margin-top: 12px; }
-.collection-head { border-top: 1px solid var(--line); padding-block: 20px; }
+.collection-head { border-top: 1px solid var(--line); padding-block: 20px; flex-wrap: wrap; row-gap: 0; }
+.collection-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .collection-head h2 { margin: 0; font: 550 clamp(24px, 2.1vw, 34px)/1.4 var(--serif); }
 .collection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px clamp(16px, 2.15vw, 36px); }
 .art-card { display: block; min-width: 0; }

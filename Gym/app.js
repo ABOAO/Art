@@ -3,10 +3,7 @@
   const byId = id => document.getElementById(id);
   const canvas = byId('game');
   const guide = byId('guide');
-  const video = byId('video');
-  const skeleton = byId('skeleton');
   const runButton = byId('run');
-  const cameraButton = byId('camera');
   const panel = byId('console');
   const pad = (value, places = 2) => String(value).padStart(places, '0');
   const caption = (button, text) => { button.querySelector('span').textContent = text; };
@@ -39,7 +36,10 @@
   const exercises = window.GymExercises;
   const savedMode = read('exercise');
   let mode = Object.hasOwn(exercises, savedMode) ? savedMode : 'squat';
-  let cameraActive = false;
+  const camera = window.GymRoomControls.connectRepCamera({
+    getMode: () => mode,
+    onRep: () => jump(true)
+  });
   let resumeAfterHelp = false;
   let startedAt = null;
   let elapsed = checkpoint.elapsed;
@@ -145,7 +145,7 @@
       } else if (state.cleared) {
         title = state.levelName + '通關！';
         text = '下一站　' + levels[state.level].name;
-        if (cameraActive) text += ' · 再做一次動作即可出發';
+        if (camera.active) text += ' · 再做一次動作即可出發';
       }
       byId('overlay-title').textContent = title;
       byId('overlay-text').textContent = text;
@@ -164,7 +164,7 @@
     onLocked: state => showNotice('還差 ' + (state.totalCoins - state.coins) + ' 枚金幣，折返收集！'),
     onWin: state => {
       showNotice();
-      if (cameraActive) window.GymPose.setMode(mode);
+      if (camera.active) window.GymPose.setMode(mode);
       const progress = { completed: state.level, jumps: restoredJumps + state.jumps, elapsed: Math.round(elapsed) };
       if (readCheckpoint().completed <= state.level) save('campaign-v1', JSON.stringify(progress));
       beep(state.won ? [523, 659, 784, 1047, 1319] : [523, 659, 784], 0.13);
@@ -183,7 +183,7 @@
     showNotice();
     played = false;
     game.restartLevel();
-    if (cameraActive) window.GymPose.setMode(mode);
+    if (camera.active) window.GymPose.setMode(mode);
     begin();
     canvas.focus({ preventScroll: true });
   }
@@ -200,7 +200,7 @@
       game.nextLevel();
     }
     entryElapsed = elapsed;
-    if (cameraActive) window.GymPose.setMode(mode);
+    if (camera.active) window.GymPose.setMode(mode);
     begin();
     canvas.focus({ preventScroll: true });
   }
@@ -213,10 +213,10 @@
     } else if (state.running) {
       game.pause();
       showNotice();
-      if (cameraActive) window.GymPose.setMode(mode);
+      if (camera.active) window.GymPose.setMode(mode);
       byId('overlay-action').focus({ preventScroll: true });
     } else {
-      if (played && cameraActive) window.GymPose.setMode(mode);
+      if (played && camera.active) window.GymPose.setMode(mode);
       begin();
       canvas.focus({ preventScroll: true });
     }
@@ -275,41 +275,6 @@
   });
   showMode();
 
-  function drawPose(points) {
-    window.GymRoomControls.drawPose(video, skeleton, points);
-  }
-
-  function cameraStatus(text, state) {
-    const ready = ['align', 'ready', 'down'].includes(state);
-    const live = ready || Boolean(video.srcObject);
-    if (state === 'error' || state === 'off') cameraActive = false;
-    const labels = { loading: '啟動中', align: '對位中', ready: '辨識中', down: '辨識中', error: '未連線', off: '未啟用' };
-    byId('camera-status').textContent = labels[state];
-    byId('camera-status').classList.toggle('live', ready);
-    byId('camera-preview').classList.toggle('active', live && cameraActive);
-    byId('preview-caption').textContent = state === 'loading' ? '正在啟動攝影機' : '攝影機尚未開啟';
-    byId('camera-note').textContent = text;
-    byId('camera-note').classList.toggle('error', state === 'error');
-    cameraButton.setAttribute('aria-pressed', String(cameraActive));
-    caption(cameraButton, cameraActive ? (state === 'loading' ? '取消啟動' : '關閉攝影機') : '啟用攝影機');
-  }
-
-  function stopCamera() {
-    window.GymPose.stop();
-    drawPose([]);
-    cameraStatus('影像僅在你的裝置上辨識。', 'off');
-  }
-
-  cameraButton.addEventListener('click', () => {
-    if (cameraActive) { stopCamera(); return; }
-    cameraActive = true;
-    window.GymPose.start(mode, video, {
-      onStatus: cameraStatus,
-      onPose: drawPose,
-      onRep: () => jump(true)
-    });
-  });
-
   byId('help').addEventListener('click', () => {
     resumeAfterHelp = game.getState().running;
     if (resumeAfterHelp) game.pause();
@@ -322,7 +287,7 @@
     if (event.target === guide && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) guide.close();
   });
   guide.addEventListener('close', () => {
-    if (cameraActive) window.GymPose.setMode(mode);
+    if (camera.active) window.GymPose.setMode(mode);
     if (resumeAfterHelp && !document.hidden) begin();
     resumeAfterHelp = false;
   });
@@ -365,5 +330,5 @@
       game.pause();
     }
   });
-  window.addEventListener('pagehide', () => { game.pause(); stopCamera(); });
+  window.addEventListener('pagehide', () => { game.pause(); camera.stop(); });
 })();

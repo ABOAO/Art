@@ -1,0 +1,59 @@
+.aviary {
+  --feather: #934c20;
+  --roost: #45342f;
+  background-color: #fcf8f0;
+  background-image: radial-gradient(#e3d7c4 .8px, transparent .9px);
+}
+.aviary .game-type, .aviary h1 em, .aviary .panel-title > .icon { color: var(--feather); }
+.aviary h1 { text-shadow: 2px 3px 0 #eadbc6; }
+.aviary .speed-marks { background: repeating-linear-gradient(90deg, #bf8045 0 4px, transparent 4px 7px); }
+.aviary .game-hud { background: var(--roost); }
+.aviary .world-name, .aviary .score span { color: #f0e6d4; }
+.aviary .score span { font: 700 12px/1.3 system-ui, sans-serif; }
+.aviary .stage { background: #a9ddea; }
+.aviary .primary { background: var(--feather); }
+.aviary .primary:hover { background: #783b19; }
+.aviary .panel-title { background: #f6e8cc; }
+.aviary .vent { background: repeating-linear-gradient(90deg, #c6a778 0 3px, transparent 3px 6px); }
+.aviary .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.aviary .mode.selected { border-color: var(--feather); color: #77451c; background: #fff3da; box-shadow: none; }
+.aviary .mode:not(.selected):hover { border-color: #bc7e4e; }
+.aviary .mode-check { background: var(--feather); }
+.aviary .camera-button { border-color: #79543b; background: #fff3df; color: #694127; box-shadow: 2px 2px 0 #91775d; }
+.aviary .camera-button:hover { background: #fbe8c8; }
+.aviary .stage-overlay { background: #352a264d; }
+.aviary .overlay-card { background: #fff9eb; }
+.flight-cue {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  max-width: 92%;
+  text-align: center;
+  color: var(--roost);
+  background: #fff8df;
+  border: 2px solid var(--line);
+  box-shadow: 2px 2px 0 var(--line);
+  font-size: clamp(12px, 1.4vw, 16px);
+  font-weight: 700;
+  pointer-events: none;
+}
+.flight-log {
+  display: flex;
+  margin: 16px 0 0;
+  padding: 10px 0;
+  border-block: 1px dashed #c6b8a8;
+}
+.flight-log > div { display: flex; flex: 1; align-items: center; gap: 10px; padding: 3px 18px; }
+.flight-log > div + div { border-left: 1px dashed #c6b8a8; }
+.flight-log dt { color: #665447; font-size: 13px; font-weight: 700; }
+.flight-log dd { margin: 0; font-size: 12px; }
+.flight-log b { font: 13px/1.3 var(--pixel); }
+@media (max-width: 580px) {
+  .flight-log { margin-top: 12px; }
+  .flight-log > div { gap: 6px; padding: 2px 9px; }
+  .flight-log dt { font-size: 11px; }
+  .flight-log b { font-size: 11px; }
+  .flight-cue { width: max-content; padding: 4px 7px; }
+}

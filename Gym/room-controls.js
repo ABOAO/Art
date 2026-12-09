@@ -79,5 +79,47 @@
     }
   }
 
-  window.GymRoomControls = { connectSound, drawPose };
+  // Both rep-driven rooms use the same camera preview and pose tracker.
+  function connectRepCamera({ getMode, onRep, onDisconnect, activeHint }) {
+    const byId = id => document.getElementById(id);
+    const video = byId('video'), skeleton = byId('skeleton'), button = byId('camera');
+    const labels = { loading: '啟動中', align: '對位中', ready: '辨識中', down: '辨識中', error: '未連線', off: '未啟用' };
+    let active = false;
+
+    function showStatus(text, state) {
+      const wasActive = active;
+      if (state === 'off' || state === 'error') active = false;
+      const tracking = ['align', 'ready', 'down'].includes(state);
+      byId('camera-status').textContent = labels[state];
+      byId('camera-status').classList.toggle('live', tracking);
+      byId('camera-preview').classList.toggle('active', active && (tracking || Boolean(video.srcObject)));
+      byId('preview-caption').textContent = state === 'loading' ? '正在啟動攝影機' : '攝影機尚未開啟';
+      byId('camera-note').textContent = state === 'down' && activeHint ? activeHint(getMode()) : text;
+      byId('camera-note').classList.toggle('error', state === 'error');
+      button.setAttribute('aria-pressed', String(active));
+      button.querySelector('span').textContent = active ? (state === 'loading' ? '取消啟動' : '關閉攝影機') : '啟用攝影機';
+      if (wasActive && !active) onDisconnect?.();
+    }
+
+    function stop() {
+      window.GymPose.stop();
+      drawPose(video, skeleton, []);
+      showStatus('影像僅在你的裝置上辨識。', 'off');
+    }
+
+    function start() {
+      if (active) return;
+      active = true;
+      window.GymPose.start(getMode(), video, {
+        onPose: points => drawPose(video, skeleton, points),
+        onStatus: showStatus,
+        onRep
+      });
+    }
+
+    button.addEventListener('click', () => active ? stop() : start());
+    return { start, stop, get active() { return active; } };
+  }
+
+  window.GymRoomControls = { connectSound, drawPose, connectRepCamera };
 })();

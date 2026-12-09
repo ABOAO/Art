@@ -2,7 +2,7 @@
 .library-intro { padding: clamp(32px, 5vw, 76px) 0 25px; }
 .library-intro p { color: #554a62; font-weight: 700; }
 .library-pad { width: 80px; height: 80px; color: #ab95c5; }
-.cartridges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(18px, 2.6vw, 40px); }
+.cartridges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 1.8vw, 26px); }
 .cartridge {
   --cart-ink: #392d50;
   --cart-accent: #764cce;
@@ -13,6 +13,7 @@
   background: #fffdfd;
   box-shadow: 5px 5px 0 var(--line);
 }
+.bird-cart { --cart-ink: #48352c; --cart-accent: #98521e; --cart-glow: #ffcc60; }
 .fishing-cart { --cart-ink: #233e43; --cart-accent: #2e776e; --cart-glow: #f0d58b; }
 .cartridge:hover, .cartridge:focus-visible { transform: translate(-1px, -2px); box-shadow: 6px 7px 0 var(--line); }
 .cart-header {
@@ -153,8 +154,10 @@
 .fish-slot canvas { width: 49px; height: 36px; object-fit: contain; image-rendering: pixelated; flex: none; }
 .fish-slot strong { font-size: 13px; white-space: nowrap; }
 .fish-slot span { font: 10px var(--pixel); color: #536758; margin-left: auto; }
+@media (min-width: 651px) and (max-width: 1150px) {
+  .cartridge .cart-content { align-items: flex-start; flex-direction: column; gap: 10px; }
+}
 @media (max-width: 930px) {
-  .cart-content { align-items: flex-start; flex-direction: column; gap: 10px; }
   .fish-slot { padding: 9px; gap: 4px; }
   .fish-slot canvas { width: 38px; }
 }

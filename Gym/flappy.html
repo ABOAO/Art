@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcf7ed">
+  <meta name="description" content="完成一次深蹲或伏地挺身，讓像素小鳥拍翅上升。穿過水管缺口，挑戰自己的飛行紀錄。">
+  <title>Flappy Bird 飛越水管 · Pulse Arcade</title>
+  <link rel="icon" href="assets/arcade-icon.png" type="image/png">
+  <link rel="preload" href="assets/press-start.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="flappy.css">
+  <script src="exercises.js" defer></script>
+  <script src="pose.js" defer></script>
+  <script src="room-controls.js" defer></script>
+  <script src="flappy-engine.js" defer></script>
+  <script src="flappy-art.js" defer></script>
+  <script src="flappy.js" defer></script>
+</head>
+<body class="aviary">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./" aria-label="Pulse Arcade 遊戲選單">
+        <span class="brand-chip" aria-hidden="true"><i class="sprite alien"></i></span>
+        <span lang="en">PULSE<span class="brand-purple">ARCADE</span></span>
+      </a>
+      <nav aria-label="遊戲工具">
+        <a class="lobby-link" href="./"><span aria-hidden="true">‹</span> 遊戲選單</a>
+        <span class="nav-divider"></span>
+        <button class="sound-button" id="sound" type="button" aria-label="關閉音效" aria-pressed="true" title="關閉音效"><i class="icon speaker"></i></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="bird-room" data-phase="ready">
+    <div class="intro">
+      <div>
+        <div class="game-type"><span class="speed-marks" aria-hidden="true"></span>飛越水管</div>
+        <h1 lang="en">FLAPPY <em>BIRD</em></h1>
+        <p>完成一次深蹲或伏地挺身，小鳥就拍翅上升。穿過一對水管得一分！</p>
+      </div>
+      <div class="record"><i class="sprite trophy" aria-hidden="true"></i><div><span>最佳分數</span><strong id="best">00</strong></div></div>
+    </div>
+    <div class="layout">
+      <section class="game-column" aria-label="飛行遊戲">
+        <div class="console">
+          <div class="game-hud">
+            <div class="world"><i class="sprite flag" aria-hidden="true"></i><strong lang="en">SKY RUN</strong><span class="hud-slash"></span><span class="world-name">雲間航道</span></div>
+            <div class="score"><span>得分</span><strong id="score">00</strong></div>
+          </div>
+          <div class="stage">
+            <canvas id="game" width="360" height="168" tabindex="0" role="button" aria-label="飛行畫面，按一下或按空白鍵拍翅"></canvas>
+            <div class="flight-cue" id="cue" role="status" hidden></div>
+            <div id="overlay" class="stage-overlay" hidden>
+              <div class="overlay-card">
+                <h2 id="overlay-title"></h2><p id="overlay-text"></p>
+                <button id="overlay-action" class="button primary" type="button"></button>
+              </div>
+            </div>
+          </div>
+          <div class="game-toolbar">
+            <button class="button primary run" id="run" type="button"><i class="icon play" aria-hidden="true"></i><span>準備起飛</span></button>
+            <span class="status" id="run-status" role="status"><i aria-hidden="true"></i><span>準備就緒</span></span>
+          </div>
+        </div>
+        <dl class="flight-log">
+          <div><dt>本局拍翅</dt><dd><b id="flaps">00</b> 下</dd></div>
+          <div><dt>飛行時間</dt><dd><b id="elapsed">00:00</b></dd></div>
+        </dl>
+      </section>
+      <aside class="controls" aria-labelledby="controls-title">
+        <div class="panel-title"><i class="icon sliders"></i><h2 id="controls-title">體感控制台</h2><span class="vent" aria-hidden="true"></span></div>
+        <div class="panel-body">
+          <section class="workout" aria-labelledby="modes-label">
+            <h3 id="modes-label">選擇動作</h3>
+            <div id="mode-options" class="mode-options" role="group" aria-labelledby="modes-label">
+              <button type="button" class="mode" data-mode="squat" aria-pressed="true"><i class="exercise-figure" aria-hidden="true"></i><span>深蹲</span><i class="mode-check" aria-hidden="true"></i></button>
+              <button type="button" class="mode" data-mode="pushup" aria-pressed="false"><i class="exercise-figure" aria-hidden="true"></i><span>伏地挺身</span><i class="mode-check" aria-hidden="true"></i></button>
+            </div>
+            <p class="mode-guide" id="mode-guide" aria-live="polite"></p>
+          </section>
+          <section class="camera-controls" aria-labelledby="camera-heading">
+            <div class="camera-header">
+              <h3 id="camera-heading">攝影機預覽</h3>
+              <span class="camera-status" id="camera-status">未啟用</span>
+            </div>
+            <div class="camera-preview" id="camera-preview">
+              <video id="video" muted playsinline></video><canvas id="skeleton" aria-hidden="true"></canvas>
+              <div class="camera-placeholder"><i class="sprite camera-art"></i><span id="preview-caption">攝影機尚未開啟</span></div>
+              <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+              <span class="cam-tag" lang="en">CAM 01</span>
+            </div>
+            <button id="camera" class="button camera-button" type="button" aria-pressed="false"><i class="icon camera-icon"></i><span>啟用攝影機</span></button>
+            <p id="camera-note" class="camera-note" role="status">影像僅在你的裝置上辨識。</p>
+          </section>
+        </div>
+      </aside>
+    </div>
+    <footer class="bottom">
+      <div class="shortcuts"><i class="icon controller" aria-hidden="true"></i><strong>快捷操作</strong><span class="touch-hint">點按遊戲畫面拍翅</span><span><kbd>SPACE</kbd> 拍翅</span><span><kbd>P</kbd> 暫停</span></div>
+      <a href="./">返回遊戲選單 <span aria-hidden="true">↗</span></a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -58,7 +58,7 @@ for (const name of entries) {
   await checkHTML(path.join(root, name, 'index.html'));
   if (artworks.includes(name)) await access(path.join(root, 'shared/previews/thumb', name + '.webp'));
 }
-for (const room of ['runner', 'fishing']) {
+for (const room of ['runner', 'fishing', 'flappy']) {
   await checkHTML(path.join(root, 'Gym', room + '.html'));
 }
 // The camera loads its model on demand, outside the HTML script graph.

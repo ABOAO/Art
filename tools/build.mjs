@@ -24,7 +24,7 @@ const publicDirectories = [
   ['Paintings/assets', /\.webp$/],
   ['Paintings/lib', /\.js$/],
   ['Universe/assets', /\.(?:png|jpe?g|webp)$|^ATTRIBUTION\.md$/],
-  ['Gym', /\.(?:js|css)$|^(?:runner|fishing)\.html$/],
+  ['Gym', /\.(?:js|css)$|^(?:runner|fishing|flappy)\.html$/],
   ['Gym/assets', /\.(?:png|ttf)$|^FONT-LICENSE\.md$/],
   ['Gym/vendor', /^(?:tf\.min\.js|LICENSE\.txt|SOURCES\.md)$/],
   ['Gym/vendor/movenet', /\.(?:json|bin)$/],

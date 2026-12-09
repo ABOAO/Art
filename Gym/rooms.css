@@ -1,0 +1,195 @@
+/* Game library */
+.library-intro { padding: clamp(32px, 5vw, 76px) 0 25px; }
+.library-intro p { color: #554a62; font-weight: 700; }
+.library-pad { width: 80px; height: 80px; color: #ab95c5; }
+.cartridges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(18px, 2.6vw, 40px); }
+.cartridge {
+  --cart-ink: #392d50;
+  --cart-accent: #764cce;
+  --cart-glow: #d0ec9b;
+  display: block;
+  min-width: 0;
+  border: 2px solid var(--line);
+  background: #fffdfd;
+  box-shadow: 5px 5px 0 var(--line);
+}
+.fishing-cart { --cart-ink: #233e43; --cart-accent: #2e776e; --cart-glow: #f0d58b; }
+.cartridge:hover, .cartridge:focus-visible { transform: translate(-1px, -2px); box-shadow: 6px 7px 0 var(--line); }
+.cart-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 15px;
+  background: var(--cart-ink);
+  color: #fff;
+  font: 10px/1.5 var(--pixel);
+}
+.cart-header::before { content: ""; width: 7px; height: 7px; background: var(--cart-glow); }
+.cart-header .vent { background: repeating-linear-gradient(90deg, #ffffff6b 0 3px, transparent 3px 6px); }
+.cover { display: block; width: 100%; height: auto; aspect-ratio: 360 / 168; image-rendering: pixelated; }
+.cart-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: clamp(15px, 1.6vw, 26px);
+  border-top: 2px solid var(--line);
+}
+.cart-content h2 { margin: 0 0 6px; font-size: clamp(20px, 1.7vw, 27px); letter-spacing: .035em; }
+.cart-content p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.cart-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 10px 4px 4px;
+  color: white;
+  border: 2px solid var(--line);
+  background: var(--cart-accent);
+  box-shadow: 2px 2px 0 var(--line);
+  font-size: 13px;
+  font-weight: 750;
+}
+.cart-action .icon { width: 23px; height: 23px; }
+.library-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 33px 0 30px;
+  padding-top: 14px;
+  border-top: 1px dashed #b8afc4;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Fishing room */
+.lake {
+  --lake-ink: #243e45;
+  --water: #27766e;
+  --shallow: #e4f3ec;
+  background-color: #f5f8f5;
+  background-image: radial-gradient(#d4e2da .8px, transparent .9px);
+}
+.lake .game-type, .lake h1 em, .lake .panel-title>.icon { color: var(--water); }
+.lake .speed-marks { background: repeating-linear-gradient(90deg, #538e77 0 4px, transparent 4px 7px); }
+.lake h1 { text-shadow: 2px 3px 0 #d4e5d9; }
+.lake .game-hud { background: var(--lake-ink); }
+.lake .score span { font: 650 12px/1.4 system-ui, sans-serif; color: #ccdcd6; }
+.lake .game-hud .world-name { color: #d9e4df; }
+.lake-stage { isolation: isolate; background: #a8d6c4; }
+#lake-scene { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.float-icon {
+  display: inline-block;
+  width: 11px;
+  height: 16px;
+  margin-inline: 4px;
+  background: linear-gradient(#fff3bc 0 18%,#e47259 18% 52%,#fbf5dd 52% 76%,#493f50 76%);
+  clip-path: polygon(40% 0,60% 0,60% 20%,80% 20%,80% 32%,100% 32%,100% 69%,76% 69%,76% 82%,60% 82%,60% 100%,40% 100%,40% 82%,24% 82%,24% 69%,0 69%,0 32%,20% 32%,20% 20%,40% 20%);
+}
+.bite-signal {
+  position: absolute;
+  top: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff4c7;
+  border: 2px solid var(--line);
+  box-shadow: 3px 3px 0 var(--line);
+  padding: 9px 15px;
+  color: #553a27;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.bite-signal strong { font-size: 18px; margin: 0 6px 0 3px; }
+.lake-readout { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; background: #f1f7f3; }
+.lake-message { min-width: 0; }
+.lake-message strong, .lake-message span { display: block; }
+.lake-message strong { color: var(--lake-ink); font-size: 18px; }
+.lake-message span { font-size: 13px; line-height: 1.5; color: #4c615c; margin-top: 3px; }
+.hold { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; min-width: min(150px, 26%); }
+.hold label { font-size: 12px; color: #52635d; white-space: nowrap; }
+.hold strong { font: 13px var(--pixel); color: var(--lake-ink); white-space: nowrap; }
+.hold small { font: 700 11px system-ui, sans-serif; }
+.hold progress { grid-column: 1/-1; width: 100%; height: 6px; margin-top: 6px; appearance: none; border: 0; background: #cbdad0; color: var(--water); }
+.hold progress::-webkit-progress-bar { background: #cbdad0; }
+.hold progress::-webkit-progress-value { background: var(--water); }
+.hold progress::-moz-progress-bar { background: var(--water); }
+.lake [data-phase="bite"] .lake-readout { background: #fff4ce; }
+.lake [data-phase="escaped"] .lake-readout { background: #fff0e4; }
+.lake .game-toolbar { border-top: 1px solid #c2cfc4; }
+.lake .primary { background: var(--water); }
+.lake .primary:hover { background: #225e59; }
+.lake-hint { font-size: 12px; color: #50665d; font-weight: 650; }
+.lake-hint::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; background: #81b392; }
+.lake .panel-title { background: #dfede5; }
+.lake .vent { background: repeating-linear-gradient(90deg, #90b4a0 0 3px, transparent 3px 6px); }
+.fishing-panel-body { padding: 17px; }
+.fishing-panel-body h3, .creel h2 { font-size: 15px; margin: 0; }
+.lake-steps { list-style: none; counter-reset: steps; padding: 0; margin: 13px 0 16px; }
+.lake-steps li { position: relative; counter-increment: steps; padding-left: 33px; margin: 12px 0; }
+.lake-steps li::before {
+  content: counter(steps);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 22px;
+  line-height: 22px;
+  text-align: center;
+  font: 10px/22px var(--pixel);
+  color: #41695b;
+  border: 1px solid #a2bdac;
+  background: #edf4ef;
+}
+.lake-steps li.active::before { color: white; background: #347a68; border-color: var(--lake-ink); }
+.lake-steps strong { font-size: 14px; }
+.lake-steps p { margin: 3px 0 0; color: #5b6662; font-size: 12px; line-height: 1.6; }
+.lake .camera-button { background: #e8f3eb; color: #335e52; border-color: #456559; box-shadow: 2px 2px 0 #708b76; }
+.creel { margin-top: 18px; border: 2px solid var(--line); box-shadow: 3px 3px 0 #bbc6c0; background: #fffdf8; }
+.creel-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 13px; border-bottom: 1px solid #d9dbcc; background: #f1f1e5; }
+.creel-head span { color: #686c63; font-size: 11px; }
+.creel-slots { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.fish-slot { display: flex; align-items: center; gap: 7px; padding: 9px 12px; }
+.fish-slot + .fish-slot { border-left: 1px dashed #c7cabf; }
+.fish-slot canvas { width: 49px; height: 36px; object-fit: contain; image-rendering: pixelated; flex: none; }
+.fish-slot strong { font-size: 13px; white-space: nowrap; }
+.fish-slot span { font: 10px var(--pixel); color: #536758; margin-left: auto; }
+@media (max-width: 930px) {
+  .cart-content { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .fish-slot { padding: 9px; gap: 4px; }
+  .fish-slot canvas { width: 38px; }
+}
+@media (max-width: 810px) {
+  .fishing-panel-body { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .lake-steps { margin-bottom: 0; }
+}
+@media (max-width: 650px) {
+  .library-pad { width: 52px; height: 52px; }
+  .cartridges { grid-template-columns: 1fr; gap: 16px; }
+  .cart-content { flex-direction: row; align-items: center; }
+  .cart-header { padding: 8px 11px; font-size: 9px; }
+  .library-intro { display: flex; padding: 24px 0 15px; }
+  .library-intro h1 { margin-bottom: 3px; }
+  .library-note { margin-top: 20px; }
+}
+@media (max-width: 580px) {
+  .cart-content { padding: 12px; }
+  .cart-content h2 { font-size: 20px; margin-bottom: 3px; }
+  .cart-content p { font-size: 12px; }
+  .cart-action { font-size: 12px; }
+  .lake-readout { padding: 10px; gap: 8px; }
+  .lake-message strong { font-size: 15px; }
+  .lake-message span { font-size: 12px; }
+  .hold { min-width: 72px; display: block; text-align: right; }
+  .hold label { display: block; font-size: 10px; }
+  .hold strong { font-size: 11px; }
+  .hold progress { display: block; margin-top: 3px; height: 4px; }
+  .bite-signal { padding: 4px 7px; font-size: 11px; }
+  .bite-signal strong { font-size: 13px; }
+  .lake .score span, .lake-hint { font-size: 10px; }
+  .creel { margin-top: 13px; }
+  .fish-slot { display: grid; grid-template-columns: auto auto; justify-content: center; column-gap: 5px; row-gap: 1px; }
+  .fish-slot canvas { grid-column: 1/-1; justify-self: center; height: 28px; }
+  .fish-slot strong { font-size: 12px; }
+  .fish-slot span { font-size: 9px; }
+  .fishing-panel-body { display: block; padding: 12px; }
+}

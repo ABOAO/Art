@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7fb">
+  <meta name="description" content="用深蹲、開合跳、抬膝等六種運動控制瑪利歐跳躍，跑過四座像素世界，收齊金幣並抵達終點旗。">
+  <title>Motion Runner 體感跑酷 · Pulse Arcade</title>
+  <link rel="icon" href="assets/arcade-icon.png" type="image/png">
+  <link rel="preload" href="assets/press-start.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="levels.js" defer></script>
+  <script src="scenery.js" defer></script>
+  <script src="game.js" defer></script>
+  <script src="exercises.js" defer></script>
+  <script src="pose.js" defer></script>
+  <script src="room-controls.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./" aria-label="Pulse Arcade 遊戲選單">
+        <span class="brand-chip" aria-hidden="true"><i class="sprite alien"></i></span>
+        <span lang="en">PULSE<span class="brand-purple">ARCADE</span></span>
+      </a>
+      <nav aria-label="遊戲工具">
+        <a class="lobby-link" href="./"><span aria-hidden="true">‹</span> 遊戲選單</a>
+        <button class="help-button" id="help" type="button" aria-label="遊玩說明"><i class="icon help-icon"></i><span>遊玩說明</span></button>
+        <span class="nav-divider"></span>
+        <button class="sound-button" id="sound" type="button" aria-label="關閉音效" aria-pressed="true" title="關閉音效"><i class="icon speaker"></i></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <div class="game-type"><span class="speed-marks" aria-hidden="true"></span>體感跑酷</div>
+        <h1 lang="en">MOTION <em>RUNNER</em></h1>
+        <p>選一種運動，每完成一次就起跳。收齊本關金幣，再跑向終點旗！</p>
+      </div>
+      <div class="record" aria-label="最高分數">
+        <i class="sprite trophy" aria-hidden="true"></i>
+        <div><span>最高分數</span><strong id="best">000000</strong></div>
+      </div>
+    </div>
+    <section class="route" aria-labelledby="route-title">
+      <div class="route-progress">
+        <div><h2 id="route-title">冒險進度</h2><strong id="route-percent">0%</strong></div>
+        <progress id="route-meter" value="0" max="4" aria-labelledby="route-title"></progress>
+      </div>
+      <ol class="route-stops" id="route-stops" aria-label="關卡路線"></ol>
+    </section>
+    <div class="layout">
+      <section class="game-column" aria-label="遊戲與即時紀錄">
+        <div class="console" id="console">
+          <div class="game-hud">
+            <div class="world"><i class="sprite flag"></i><strong lang="en" id="world-code">STAGE 01</strong><span class="hud-slash"></span><span class="world-name" id="world-name">晴空草原</span></div>
+            <div class="score"><span lang="en">SCORE</span><strong id="score">000000</strong></div>
+          </div>
+          <div class="stage" id="stage">
+            <canvas id="game" width="720" height="336" tabindex="0" aria-label="晴空草原遊戲畫面。點按或按空白鍵可跳躍。"></canvas>
+            <div class="stage-notice" id="stage-notice" role="status" hidden></div>
+            <div id="overlay" class="stage-overlay" hidden>
+              <div class="overlay-card">
+                <i id="overlay-icon" class="sprite trophy"></i>
+                <h2 id="overlay-title" aria-live="polite">遊戲暫停</h2>
+                <p id="overlay-text"></p>
+                <button class="button primary" type="button" id="overlay-action">繼續遊戲</button>
+              </div>
+            </div>
+          </div>
+          <div class="game-toolbar">
+            <div class="toolbar-left"><button class="button primary run" id="run" type="button"><i class="icon play"></i><span>開始遊戲</span></button><button id="restart" class="square" type="button" aria-label="重跑本關" title="重跑本關"><i class="icon reset"></i></button></div>
+            <div class="toolbar-right"><span class="status" id="run-status"><i></i><span>準備就緒</span></span><button id="fullscreen" class="square full" type="button" aria-label="進入全螢幕" title="全螢幕（F）"><i class="icon expand"></i></button></div>
+          </div>
+        </div>
+        <div class="stats" aria-label="遊戲紀錄">
+          <div class="stat"><div class="stat-pic shoe-bg"><i class="sprite shoe"></i></div><div class="stat-content"><span>跳躍次數</span><div><strong id="jumps">00</strong><small>次</small></div></div></div>
+          <div class="stat"><div class="stat-pic coin-bg"><i class="sprite coin"></i></div><div class="stat-content"><span>本關金幣</span><div><strong id="coins">00</strong><small id="coins-total">/ 03</small></div></div></div>
+          <div class="stat"><div class="stat-pic time-bg"><i class="sprite clock"></i></div><div class="stat-content"><span>遊戲時間</span><div><strong id="elapsed">00:00</strong></div></div></div>
+        </div>
+      </section>
+      <aside class="controls" aria-labelledby="controls-title">
+        <div class="panel-title"><i class="icon sliders"></i><h2 id="controls-title">體感控制台</h2><span class="vent" aria-hidden="true"></span></div>
+        <div class="panel-body">
+          <section class="workout" aria-labelledby="modes-label">
+            <h3 id="modes-label">選擇動作</h3>
+            <div id="mode-options" class="mode-options" role="group" aria-labelledby="modes-label"></div>
+            <p class="mode-guide" id="mode-guide" aria-live="polite"></p>
+          </section>
+          <section class="camera-controls" aria-labelledby="camera-heading">
+            <div class="camera-header">
+              <h3 id="camera-heading">攝影機預覽</h3>
+              <span class="camera-status" id="camera-status">未啟用</span>
+            </div>
+            <div class="camera-preview" id="camera-preview">
+              <video id="video" muted playsinline></video><canvas id="skeleton" aria-hidden="true"></canvas>
+              <div class="camera-placeholder"><i class="sprite camera-art"></i><span id="preview-caption">攝影機尚未開啟</span></div>
+              <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+              <span class="cam-tag" lang="en">CAM 01</span>
+            </div>
+            <button id="camera" class="button camera-button" type="button" aria-pressed="false"><i class="icon camera-icon"></i><span>啟用攝影機</span></button>
+            <p id="camera-note" class="camera-note" role="status">影像僅在你的裝置上辨識。</p>
+          </section>
+        </div>
+      </aside>
+    </div>
+    <footer class="bottom">
+      <div class="shortcuts"><i class="icon controller"></i><strong>快捷操作</strong><span class="touch-hint">點按遊戲畫面跳躍</span><span><kbd>SPACE</kbd> 跳躍</span><span><kbd>P</kbd> 暫停</span><span><kbd>F</kbd> 全螢幕</span></div>
+      <a href="../">返回作品集 <span aria-hidden="true">↗</span></a>
+    </footer>
+  </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="guide-head"><div><i class="icon controller"></i><h2 id="guide-title">遊玩說明</h2></div><button class="square" id="close-help" type="button" aria-label="關閉說明"><i class="icon close"></i></button></div>
+    <ol class="instructions">
+      <li><strong>自動奔跑，碰牆折返</strong><p>按「開始遊戲」後，瑪利歐會自己奔跑，碰到牆壁或水管側面就會折返。</p></li>
+      <li><strong>用身體控制跳躍</strong><p>在體感控制台選擇動作並啟用攝影機。依照圖示下方的提示面向鏡頭或側身入鏡；完成動作再回到起始姿勢，角色就會跳一下。遊戲中也能切換動作。</p></li>
+      <li><strong>收齊金幣，抵達終點旗</strong><p>每枚金幣得 100 分。收齊本關的金幣後，跑到終點旗就能過關。漏掉的金幣可以折返補拿，也可以用空白鍵或點按畫面跳躍。</p></li>
+      <li><strong>從上次通關處繼續</strong><p>每過一關，瀏覽器就會記住進度。按「下一關」或再做一次動作便能出發。完成第四關即達成 100%。</p></li>
+    </ol>
+    <button class="button primary guide-ready" type="button" id="understood">知道了</button>
+  </dialog>
+</body>
+</html>

@@ -24,7 +24,7 @@ const publicDirectories = [
   ['Paintings/assets', /\.webp$/],
   ['Paintings/lib', /\.js$/],
   ['Universe/assets', /\.(?:png|jpe?g|webp)$|^ATTRIBUTION\.md$/],
-  ['Gym', /\.(?:js|css)$/],
+  ['Gym', /\.(?:js|css)$|^(?:runner|fishing)\.html$/],
   ['Gym/assets', /\.(?:png|ttf)$|^FONT-LICENSE\.md$/],
   ['Gym/vendor', /^(?:tf\.min\.js|LICENSE\.txt|SOURCES\.md)$/],
   ['Gym/vendor/movenet', /\.(?:json|bin)$/],
@@ -79,4 +79,4 @@ try {
 } finally {
   await rm(staging, { recursive: true, force: true });
 }
-console.log('Built the gallery, seven artworks, exercise game and quiz in ' + path.relative(root, destination) + '/');
+console.log('Built the gallery, seven artworks, exercise arcade and quiz in ' + path.relative(root, destination) + '/');

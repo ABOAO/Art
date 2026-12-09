@@ -58,6 +58,9 @@ for (const name of entries) {
   await checkHTML(path.join(root, name, 'index.html'));
   if (artworks.includes(name)) await access(path.join(root, 'shared/previews/thumb', name + '.webp'));
 }
+for (const room of ['runner', 'fishing']) {
+  await checkHTML(path.join(root, 'Gym', room + '.html'));
+}
 // The camera loads its model on demand, outside the HTML script graph.
 const modelDirectory = path.join(root, 'Gym/vendor/movenet');
 const model = JSON.parse(await readFile(path.join(modelDirectory, 'model.json'), 'utf8'));

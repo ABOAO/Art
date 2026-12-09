@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eff7f5">
+  <meta name="description" content="在像素湖畔拋餌。保持平板撐直到魚上鉤，再起身把魚收入魚簍。">
+  <title>平板撐釣魚 · Pulse Arcade</title>
+  <link rel="icon" href="assets/arcade-icon.png" type="image/png">
+  <link rel="preload" href="assets/press-start.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="rooms.css">
+  <script src="pose.js" defer></script>
+  <script src="room-controls.js" defer></script>
+  <script src="fishing-engine.js" defer></script>
+  <script src="fishing-art.js" defer></script>
+  <script src="fishing.js" defer></script>
+</head>
+<body class="lake">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./" aria-label="Pulse Arcade 遊戲選單">
+        <span class="brand-chip" aria-hidden="true"><i class="sprite alien"></i></span>
+        <span lang="en">PULSE<span class="brand-purple">ARCADE</span></span>
+      </a>
+      <nav aria-label="釣魚工具">
+        <a class="lobby-link" href="./"><span aria-hidden="true">‹</span> 遊戲選單</a>
+        <span class="nav-divider"></span>
+        <button class="sound-button" id="sound" type="button" aria-label="關閉音效" aria-pressed="true"><i class="icon speaker"></i></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="fishing-room" data-phase="idle">
+    <div class="intro">
+      <div>
+        <div class="game-type"><span class="speed-marks" aria-hidden="true"></span>平板撐釣魚</div>
+        <h1 lang="en">PLANK <em>FISHING</em></h1>
+        <p>撐穩後自動拋餌，等浮標下沉、魚上鉤了，再起身收竿。</p>
+      </div>
+    </div>
+    <div class="layout">
+      <section class="game-column" aria-label="湖畔釣場">
+        <div class="console">
+          <div class="game-hud">
+            <div class="world"><i class="float-icon" aria-hidden="true"></i><strong lang="en">DAWN LAKE</strong><span class="hud-slash"></span><span class="world-name">晨霧湖畔</span></div>
+            <div class="score"><span>本次漁獲</span><strong id="catch-count">00</strong></div>
+          </div>
+          <div class="stage lake-stage">
+            <canvas id="lake-scene" width="360" height="168" role="img" aria-label="晨霧湖畔，釣客坐在木棧橋上。"></canvas>
+            <div id="bite-signal" class="bite-signal" hidden><i class="float-icon"></i><strong>魚上鉤了！</strong>起身收竿</div>
+          </div>
+          <div class="lake-readout">
+            <div class="lake-message" role="status">
+              <strong id="round-title">準備就緒</strong>
+              <span id="round-guide">按「準備拋餌」，再側身進入平板撐。</span>
+            </div>
+            <div class="hold"><label for="hold-meter">撐住時間</label><strong id="hold-time">0.0 <small>秒</small></strong>
+              <progress id="hold-meter" aria-label="等待上鉤的進度" max="100" value="0"></progress>
+            </div>
+          </div>
+          <div class="game-toolbar">
+            <button id="cast" class="button primary" type="button"><i class="icon play" aria-hidden="true"></i><span>準備拋餌</span></button>
+            <span class="lake-hint" id="round-status">等待拋餌</span>
+          </div>
+        </div>
+        <section class="creel" aria-labelledby="creel-title">
+          <div class="creel-head"><h2 id="creel-title">我的魚簍</h2><span>本次垂釣</span></div>
+          <div class="creel-slots" id="creel-slots"></div>
+        </section>
+      </section>
+      <aside class="controls" aria-labelledby="fishing-controls-title">
+        <div class="panel-title"><i class="icon sliders"></i><h2 id="fishing-controls-title">釣魚控制台</h2><span class="vent" aria-hidden="true"></span></div>
+        <div class="fishing-panel-body">
+          <section aria-labelledby="rules-title">
+            <h3 id="rules-title">怎麼釣魚</h3>
+            <ol class="lake-steps">
+              <li><strong>入鏡拋餌</strong><p>側身讓肩、髖、膝與腳踝入鏡。用手掌或前臂撐地，身體撐直就會拋出魚餌。</p></li>
+              <li><strong>撐住等魚</strong><p>讓身體維持一直線。魚咬餌前就起身，這一竿的魚會逃走。</p></li>
+              <li><strong>起身收竿</strong><p>看到上鉤提示或聽見鈴聲，再起身讓上半身直立，魚就會進入魚簍。</p></li>
+            </ol>
+          </section>
+          <section class="camera-controls" aria-labelledby="lake-camera-title">
+            <div class="camera-header"><h3 id="lake-camera-title">攝影機預覽</h3><span class="camera-status" id="camera-status">未啟用</span></div>
+            <div class="camera-preview" id="camera-preview">
+              <video id="video" muted playsinline></video><canvas id="skeleton" aria-hidden="true"></canvas>
+              <div class="camera-placeholder"><i class="sprite camera-art"></i><span id="preview-caption">攝影機尚未開啟</span></div>
+              <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+              <span class="cam-tag" lang="en">CAM 01</span>
+            </div>
+            <button id="camera" class="button camera-button" type="button" aria-pressed="false"><i class="icon camera-icon"></i><span>啟用攝影機</span></button>
+            <p id="camera-note" class="camera-note" role="status">影像僅在你的裝置上辨識。</p>
+          </section>
+        </div>
+      </aside>
+    </div>
+    <footer class="bottom"><a href="./">‹ 返回遊戲選單</a><a href="../">返回作品集 <span aria-hidden="true">↗</span></a></footer>
+  </main>
+</body>
+</html>

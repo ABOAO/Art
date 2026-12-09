@@ -5,7 +5,6 @@
   const guide = byId('guide');
   const video = byId('video');
   const skeleton = byId('skeleton');
-  const context = skeleton.getContext('2d');
   const runButton = byId('run');
   const cameraButton = byId('camera');
   const panel = byId('console');
@@ -20,55 +19,7 @@
     try { localStorage.setItem('pulse-arcade.' + key, String(value)); } catch {}
   }
 
-  let sound = read('sound') !== 'off';
-  let audio;
-  function unlockAudio() {
-    if (!sound) return;
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!audio && Audio) audio = new Audio();
-      if (audio?.state === 'suspended') audio.resume().catch(() => {});
-    } catch {}
-  }
-
-  function beep(notes, length, volume = 0.028) {
-    if (!sound || audio?.state !== 'running') return;
-    notes.forEach((pitch, index) => {
-      const oscillator = audio.createOscillator();
-      const gain = audio.createGain();
-      const start = audio.currentTime + index * length;
-      oscillator.type = 'square';
-      oscillator.frequency.value = pitch;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(volume, start + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + length);
-      oscillator.connect(gain);
-      gain.connect(audio.destination);
-      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-      oscillator.start(start);
-      oscillator.stop(start + length);
-    });
-  }
-
-  function showSound() {
-    const label = sound ? '關閉音效' : '開啟音效';
-    const button = byId('sound');
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', String(sound));
-    button.querySelector('i').classList.toggle('muted', !sound);
-  }
-
-  byId('sound').addEventListener('click', () => {
-    sound = !sound;
-    save('sound', sound ? 'on' : 'off');
-    showSound();
-    unlockAudio();
-    if (sound) beep([660], 0.09);
-  });
-  showSound();
-  document.addEventListener('pointerdown', unlockAudio, { once: true });
-  document.addEventListener('keydown', unlockAudio, { once: true });
+  const { unlockAudio, beep } = window.GymRoomControls.connectSound(byId('sound'));
 
   const levels = window.GymLevels;
 
@@ -85,7 +36,9 @@
   const checkpoint = readCheckpoint();
   let best = Math.max(0, Number(read('best')) || 0);
   let played = false;
-  let mode = 'squat';
+  const exercises = window.GymExercises;
+  const savedMode = read('exercise');
+  let mode = Object.hasOwn(exercises, savedMode) ? savedMode : 'squat';
   let cameraActive = false;
   let resumeAfterHelp = false;
   let startedAt = null;
@@ -284,42 +237,46 @@
   byId('restart').addEventListener('click', restartLevel);
   canvas.addEventListener('click', () => { unlockAudio(); jump(); });
 
-  const guides = { squat: '蹲下再站起，角色就會跳一下。', pushup: '降低身體再撐起，角色就會跳一下。' };
-  document.querySelectorAll('.mode').forEach(button => button.addEventListener('click', () => {
-    const next = button.dataset.mode;
-    if (mode === next) return;
-    mode = next;
-    document.querySelectorAll('.mode').forEach(option => {
-      const selected = option.dataset.mode === mode;
-      option.classList.toggle('selected', selected);
-      option.setAttribute('aria-pressed', String(selected));
-    });
-    byId('mode-guide').textContent = guides[mode];
-    window.GymPose.setMode(mode);
-  }));
+  const options = byId('mode-options');
+  for (const [id, exercise] of Object.entries(exercises)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mode';
+    button.dataset.mode = id;
 
-  const bones = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+    const figure = document.createElement('i');
+    figure.className = 'exercise-figure';
+    figure.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = exercise.name;
+    const check = document.createElement('i');
+    check.className = 'mode-check';
+    check.setAttribute('aria-hidden', 'true');
+    button.append(figure, label, check);
+    options.append(button);
+  }
+
+  function showMode() {
+    for (const button of options.children) {
+      const selected = button.dataset.mode === mode;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    byId('mode-guide').textContent = exercises[mode].guide;
+  }
+
+  options.addEventListener('click', event => {
+    const button = event.target.closest('button[data-mode]');
+    if (!button || mode === button.dataset.mode) return;
+    mode = button.dataset.mode;
+    window.GymPose.setMode(mode);
+    showMode();
+    save('exercise', mode);
+  });
+  showMode();
+
   function drawPose(points) {
-    const w = video.videoWidth || 640, h = video.videoHeight || 480;
-    if (skeleton.width !== w || skeleton.height !== h) { skeleton.width = w; skeleton.height = h; }
-    context.clearRect(0, 0, w, h);
-    if (!points.length) return;
-    context.strokeStyle = '#bafb8b';
-    context.lineWidth = Math.max(2, w / 165);
-    context.lineCap = 'round';
-    for (const [start, end] of bones) {
-      const a = points[start], b = points[end];
-      if (a.visibility < 0.32 || b.visibility < 0.32) continue;
-      context.beginPath();
-      context.moveTo(a.x * w, a.y * h);
-      context.lineTo(b.x * w, b.y * h);
-      context.stroke();
-    }
-    context.fillStyle = '#e8caff';
-    for (const p of points) {
-      if (p.visibility < 0.32) continue;
-      context.fillRect(p.x * w - 2, p.y * h - 2, 5, 5);
-    }
+    window.GymRoomControls.drawPose(video, skeleton, points);
   }
 
   function cameraStatus(text, state) {

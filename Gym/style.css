@@ -145,10 +145,6 @@ button:active:not(:disabled) { transform: translate(1px, 1px); }
 
 .clock { --x: 5; }
 
-.squat { --x: 6; }
-
-.pushup { --x: 7; }
-
 .camera-art { --y: 1; }
 
 .help-icon { --y: 1; --x: 1; }
@@ -464,8 +460,8 @@ h1 em { font-style: normal; color: var(--purple); }
 
 .mode-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
   margin-top: 10px;
 }
 
@@ -477,7 +473,8 @@ h1 em { font-style: normal; color: var(--purple); }
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  height: 80px;
+  height: 70px;
+  padding: 4px 2px;
   border: 1.5px solid #c5bfce;
   background: #f8f7fa;
   color: #504858;
@@ -495,7 +492,34 @@ h1 em { font-style: normal; color: var(--purple); }
 
 .mode:not(.selected):hover { border-color: var(--purple); }
 
-.mode .sprite { width: 40px; height: 40px; }
+.exercise-figure {
+  display: block;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: url("assets/exercises.png") no-repeat;
+  background-size: 600% 300%;
+  background-position: var(--figure-x) 100%;
+  image-rendering: pixelated;
+}
+
+.mode[data-mode="squat"] { --figure-x: 0%; }
+.mode[data-mode="pushup"] { --figure-x: 20%; }
+.mode[data-mode="jumpingJack"] { --figure-x: 40%; }
+.mode[data-mode="highKnee"] { --figure-x: 60%; }
+.mode[data-mode="overheadReach"] { --figure-x: 80%; }
+.mode[data-mode="lunge"] { --figure-x: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mode.selected .exercise-figure { animation: demonstrate-rep 2.1s step-end infinite; }
+}
+
+@keyframes demonstrate-rep {
+  0%, 100% { background-position-y: 0%; }
+  24%, 71% { background-position-y: 50%; }
+  40% { background-position-y: 100%; }
+  85% { background-position-y: 0%; }
+}
 
 .mode-check {
   display: none;
@@ -504,7 +528,6 @@ h1 em { font-style: normal; color: var(--purple); }
   right: 0;
   color: white;
   background-color: var(--purple);
-  mask: none;
   width: 15px;
   height: 15px;
 }
@@ -778,7 +801,7 @@ body.full-open { overflow: hidden; }
   .intro { padding: 43px 0 36px; }
   .panel-body { padding: 21px; }
   .camera-preview { aspect-ratio: 1.92; }
-  .mode { height: 88px; }
+  .mode { height: 76px; }
 }
 
 @media (max-width:1120px) {
@@ -790,7 +813,7 @@ body.full-open { overflow: hidden; }
   .stat-pic { width: 39px; height: 39px; }
   .stat-pic i { width: 36px; height: 36px; }
   .stats { gap: 10px; }
-  .mode { height: 72px; }
+  .mode { height: 65px; font-size: 12px; }
   .camera-preview { aspect-ratio: 2.2; }
 }
 
@@ -805,20 +828,10 @@ body.full-open { overflow: hidden; }
     gap: 0 20px;
     padding: 16px;
   }
-  .panel-body>h3, .mode-options, .mode-guide { grid-column: 1; }
-  .panel-body>h3 { grid-row: 1; }
-  .mode-options { grid-row: 2; }
-  .mode-guide { grid-row: 3; margin: 8px 0; }
-  .camera-header, .camera-preview, .camera-button, .camera-note { grid-column: 2; }
-  .camera-header {
-    grid-row: 1;
-    padding: 0;
-    border: 0;
-    margin: 0;
-  }
-  .camera-preview { grid-row: 2/4; margin-top: 10px; }
-  .camera-button { grid-row: 4; }
-  .camera-note { grid-row: 5; }
+  .mode-guide { margin: 8px 0 0; }
+  .workout, .camera-controls { min-width: 0; }
+  .camera-header { padding: 0; border: 0; margin: 0 0 10px; }
+  .camera-preview { aspect-ratio: 2.25; }
   .stats { margin-top: 14px; }
   .stat { padding: 12px 14px; }
   .bottom { margin-top: 23px; }
@@ -892,20 +905,30 @@ body.full-open { overflow: hidden; }
   .layout { gap: 17px; }
   .panel-title { height: 39px; padding: 0 11px; }
   .panel-title h2 { font-size: 15px; }
-  .panel-body { padding: 12px; column-gap: 12px; }
+  .panel-body { display: block; padding: 12px; }
+  .camera-controls {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 0 12px;
+    align-items: center;
+    border-top: 1px dashed #d4cddb;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
   .panel-body h3 { font-size: 12px; }
   .mode-options { gap: 5px; }
-  .mode { height: 69px; font-size: 11px; }
-  .mode .sprite { width: 31px; height: 31px; }
-  .mode-guide, .camera-note { font-size: 10px; }
+  .mode { height: 60px; font-size: 12px; }
+  .exercise-figure { width: 33px; height: 33px; }
+  .mode-guide { font-size: 12px; }
+  .camera-note { font-size: 11px; grid-column: 2; align-self: start; }
   .camera-status { font-size: 9px; }
-  .camera-header { align-items: start; }
-  .camera-preview { aspect-ratio: 1.65; }
+  .camera-header { grid-column: 1 / -1; margin-bottom: 7px; }
+  .camera-preview { grid-row: 2 / 4; aspect-ratio: 1.8; }
   .cam-tag { font-size: 6px; }
   .camera-placeholder .sprite { width: 26px; height: 26px; }
   .camera-placeholder span { font-size: 9px; }
   .corner { width: 6px; height: 6px; }
-  .camera-button { margin-top: 7px; }
+  .camera-button { margin-top: 0; align-self: end; }
   .shortcuts { gap: 9px; }
   .shortcuts>.icon { display: none; }
   .shortcuts strong { font-size: 11px; }
@@ -929,7 +952,6 @@ body.full-open { overflow: hidden; }
   .help-button span { display: none; }
   .score { gap: 4px; }
   .stat-content>span { margin-left: 19px; }
-  .panel-body { grid-template-columns: .95fr 1fr; }
   .shortcuts strong { display: none; }
 }
 .route {
@@ -1051,4 +1073,25 @@ body.full-open { overflow: hidden; }
   .route-stops li { flex-direction: column; }
   .route-stops li, .route-stops li:last-child { flex: 1; }
   .route-stops li:not(:last-child)::after { display: none; }
+}
+
+.lobby-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lobby-link span { color: var(--purple); font-size: 19px; }
+.lobby-link:hover { color: var(--purple); }
+@media (max-width: 580px) {
+  .lobby-link { font-size: 12px; gap: 3px; }
+  nav:has(.lobby-link) .help-button span { display: none; }
+}
+@media (max-width: 350px) {
+  .brand { font-size: 12px; gap: 6px; }
+  .topbar nav { gap: 5px; }
+  .nav-divider { display: none; }
 }

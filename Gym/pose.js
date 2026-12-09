@@ -45,7 +45,8 @@
     const xmin = Math.min(...xs), xmax = Math.max(...xs);
     const ymin = Math.min(...ys), ymax = Math.max(...ys);
     // Keep enough room for a standing athlete to descend or rise between frames.
-    const size = Math.min(Math.max(w, h), Math.max(xmax - xmin, ymax - ymin, Math.min(w, h) * 0.45) * 1.38);
+    const padding = s.mode === 'overheadReach' || s.mode === 'jumpingJack' ? 1.60 : 1.38;
+    const size = Math.min(Math.max(w, h), Math.max(xmax - xmin, ymax - ymin, Math.min(w, h) * 0.45) * padding);
     const cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2;
     const prev = s.crop;
     s.crop = prev ? {
@@ -59,7 +60,10 @@
     const { video, context, model } = s;
     const w = video.videoWidth, h = video.videoHeight;
     const modeVersion = s.modeVersion;
-    if (w !== s.width || h !== s.height) s.crop = null;
+    if (w !== s.width || h !== s.height) {
+      s.crop = null;
+      s.tracker?.reset(s.mode);
+    }
     s.width = w;
     s.height = h;
     const crop = s.crop || { cx: w / 2, cy: h / 2, size: Math.max(w, h) };
@@ -86,42 +90,6 @@
     }
   }
 
-  function jointAngle(a, b, c) {
-    const ax = a.x - b.x, ay = a.y - b.y;
-    const cx = c.x - b.x, cy = c.y - b.y;
-    const length = Math.hypot(ax, ay) * Math.hypot(cx, cy);
-    if (length < 0.0003) return NaN;
-    const dot = Math.max(-1, Math.min(1, (ax * cx + ay * cy) / length));
-    return Math.acos(dot) * 180 / Math.PI;
-  }
-
-  function measure(mode, points, aspect) {
-    const squat = mode === 'squat';
-    const ids = squat ? [11, 23, 25, 27] : [23, 11, 13, 15];
-    let best = null;
-    for (const side of [0, 1]) {
-      const joints = ids.map(id => points[id + side]);
-      const score = Math.min(...joints.map(p => p.visibility));
-      if (score < 0.32 || (best && score <= best.score)) continue;
-      // Undo normalized camera aspect ratio before calculating joint angles.
-      const [anchor, a, b, c] = joints.map(p => ({ x: p.x * aspect, y: p.y }));
-      if (squat) {
-        if (anchor.y >= a.y || a.y >= c.y) continue;
-      } else if (Math.abs(anchor.x - a.x) < Math.abs(anchor.y - a.y) * 1.1 || c.y <= a.y) {
-        continue;
-      }
-      const angle = jointAngle(a, b, c);
-      if (Number.isFinite(angle)) best = { score, angle };
-    }
-    return best?.angle;
-  }
-
-  function resetCycle(s) {
-    s.phase = 'initial';
-    s.candidate = null;
-    s.lastSeen = null;
-  }
-
   function status(s, message, state) {
     if (session !== s || s.message === message) return;
     s.message = message;
@@ -129,33 +97,9 @@
   }
 
   function trackMovement(s, points, now) {
-    const squat = s.mode === 'squat';
-    const angle = measure(s.mode, points, s.video.videoWidth / s.video.videoHeight);
-    if (s.lastSeen !== null && now - s.lastSeen > 950) resetCycle(s);
-    if (angle === undefined) {
-      s.candidate = null;
-      status(s, squat ? '側身入鏡，讓肩膀到腳踝清楚可見' : '側身入鏡，讓肩膀、手腕和髖部清楚可見', 'align');
-      return;
-    }
-    s.lastSeen = now;
-    const upright = angle >= (squat ? 155 : 150);
-    const bent = angle <= (squat ? 115 : 112);
-    const candidate = upright ? 'up' : bent ? 'down' : null;
-    if (!candidate || s.candidate !== candidate) {
-      s.candidate = candidate;
-      s.since = now;
-    } else if (now - s.since >= 85) {
-      if (s.phase === 'up' && candidate === 'down') {
-        s.phase = 'down';
-      } else if (s.phase !== 'up' && candidate === 'up') {
-        const completed = s.phase === 'down';
-        s.phase = 'up';
-        if (completed) s.callbacks.onRep?.();
-      }
-    }
-    if (s.phase === 'initial') status(s, squat ? '先站直，準備開始深蹲' : '先伸直手臂，準備開始伏地挺身', 'align');
-    if (s.phase === 'up') status(s, squat ? '已就位，屈膝下蹲' : '已就位，彎曲手肘降低身體', 'ready');
-    if (s.phase === 'down') status(s, squat ? '站起來就會跳躍' : '撐起身體就會跳躍', 'down');
+    const result = s.tracker.update(points, s.video.videoWidth / s.video.videoHeight, now);
+    status(s, result.text, result.state);
+    if (result.rep) s.callbacks.onRep?.();
   }
 
   function stop() {
@@ -203,8 +147,8 @@
           const points = await infer(s);
           if (session !== s) return;
           if (modeVersion === s.modeVersion && !document.hidden) {
-            s.callbacks.onPose?.(points);
-            trackMovement(s, points, now);
+            s.callbacks.onPose?.(points, now);
+            if (s.tracker) trackMovement(s, points, now);
           }
         } catch {
           fail(s, '無法分析相機畫面，請重新開啟體感');
@@ -217,21 +161,32 @@
   }
 
   function setMode(mode) {
-    if (!session || !['squat', 'pushup'].includes(mode)) return;
+    if (!session?.tracker || !Object.hasOwn(window.GymExercises, mode)) return;
     const s = session;
     s.mode = mode;
     s.modeVersion++;
     s.crop = null;
     s.misses = 0;
-    resetCycle(s);
-    if (s.model) status(s, mode === 'squat' ? '請側身站直' : '請側身撐地，伸直手臂', 'align');
+    s.tracker.reset(mode);
+    if (s.model) status(s, window.GymExercises[mode].initial, 'align');
   }
 
-  async function start(mode, video, callbacks = {}) {
+  function start(mode, video, callbacks = {}) {
+    if (!Object.hasOwn(window.GymExercises, mode)) mode = 'squat';
+    return openCamera(video, callbacks, mode, window.GymRepTracker.create(mode));
+  }
+
+  function startTracking(video, callbacks = {}) {
+    return openCamera(video, callbacks, null, null);
+  }
+
+  async function openCamera(video, callbacks, mode, tracker) {
     stop();
-    const s = { video, callbacks, modeVersion: 0, frame: 0, lastInference: -Infinity, lastFrame: -1, misses: 0 };
+    const s = {
+      video, callbacks, mode, tracker,
+      modeVersion: 0, frame: 0, lastInference: -Infinity, lastFrame: -1, misses: 0
+    };
     session = s;
-    setMode(mode === 'pushup' ? 'pushup' : 'squat');
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       fail(s, '相機需要安全連線，請用 HTTPS 或 localhost 開啟');
       return false;
@@ -266,7 +221,8 @@
       canvas.width = canvas.height = inputSize;
       s.context = canvas.getContext('2d', { willReadFrequently: true });
       if (!s.context) throw new Error('canvas');
-      setMode(s.mode);
+      if (s.tracker) setMode(s.mode);
+      else status(s, '攝影機已就緒', 'ready');
       run(s);
       return true;
     } catch {
@@ -277,7 +233,13 @@
 
   window.addEventListener('pagehide', stop);
   document.addEventListener('visibilitychange', () => {
-    if (session) setMode(session.mode);
+    if (!session) return;
+    if (session.tracker) setMode(session.mode);
+    else {
+      session.modeVersion++;
+      session.crop = null;
+      session.misses = 0;
+    }
   });
-  window.GymPose = { start, stop, setMode };
+  window.GymPose = { start, startTracking, stop, setMode };
 })();

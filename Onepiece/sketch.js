@@ -368,7 +368,7 @@ function buildGlobe(mapTexture) {
 
 const sailScene = new THREE.Scene();
 const sailCamera = new THREE.PerspectiveCamera(
-  72, window.innerWidth / window.innerHeight, 0.1, 900,
+  72, window.innerWidth / window.innerHeight, 0.35, 900,
 );
 sailCamera.position.set(12.5, 3.6, 15.5);
 
@@ -565,6 +565,7 @@ const reflectionTarget = new THREE.WebGLRenderTarget(1, 1, {
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
   depthBuffer: true,
+  stencilBuffer: renderer.capabilities.isWebGL2,
 });
 reflectionTarget.texture.colorSpace = THREE.NoColorSpace;
 reflectionTarget.texture.generateMipmaps = false;
@@ -749,6 +750,9 @@ const sailTarget = new THREE.WebGLRenderTarget(1, 1, {
   minFilter: THREE.LinearFilter,
   magFilter: THREE.LinearFilter,
   depthBuffer: true,
+  // The packed 24-bit depth buffer keeps closely spaced hull plating distinct.
+  stencilBuffer: renderer.capabilities.isWebGL2,
+  samples: Math.min(4, renderer.capabilities.maxSamples),
 });
 sailTarget.texture.colorSpace = THREE.NoColorSpace;
 sailTarget.texture.generateMipmaps = false;
@@ -990,132 +994,253 @@ const flags = [];
 // 千陽號 Thousand Sunny
 // ---------------------------------------------------------------------------
 
-// 在橢圓(半徑 a、b)上放置一圈面向外側法線的物件
-function ringPlace(g, geo, material, a, b, y, angles, flatten = 0.5) {
-  const up = new THREE.Vector3(0, 1, 0);
-  for (const t of angles) {
-    const x = a * Math.cos(t);
-    const z = b * Math.sin(t);
-    const n = new THREE.Vector3(Math.cos(t) / a, 0, Math.sin(t) / b).normalize();
-    const m = put(g, geo, material, [x, y, z]);
-    m.quaternion.setFromUnitVectors(up, n);
-    m.scale.set(1, flatten, 1);
-  }
-}
-
 function buildSunny(g) {
-  const woodDark = mat(0x6e4423);
-  const wood = mat(0xa9713d);
-  const woodLight = mat(0xcb9a63);
-  const gold = mat(0xf2b632, { rough: 0.5, metal: 0.35 });
-  const white = mat(0xf3efe4);
-  const black = mat(0x141414);
-  const lionGold = mat(0xf5b71e, { rough: 0.55 });
-  const lionGold2 = mat(0xf9c94b, { rough: 0.55 });
-  const lionFace = mat(0xf9d45c, { rough: 0.6 });
+  const oak = mat(0x935d39);
+  const darkWood = mat(0x69412b);
+  const red = mat(0xad302b);
+  const cream = mat(0xf6efdf);
+  const black = mat(0x332e30);
+  const brass = mat(0xe7ae31, { rough: 0.5, metal: 0.15 });
+  const grass = mat(0x68a050);
+  const sphere = new THREE.SphereGeometry(1, 20, 14);
+  const cylinder = new THREE.CylinderGeometry(1, 1, 1, 32);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const tau = Math.PI * 2;
 
-  // ---- 船體(圓潤的雙桅帆船)----
-  put(g, new THREE.SphereGeometry(1, 36, 24), woodDark, [0, 0, 0], [0, 0, 0], [2.2, 1.5, 4.6]);
-  put(g, new THREE.CylinderGeometry(1, 1, 1.0, 36), wood, [0, 0.72, 0], [0, 0, 0], [2.24, 1, 4.64]);
-  // 金色飾帶與舷窗
-  put(g, new THREE.CylinderGeometry(1, 1, 0.34, 36), gold, [0, 1.1, 0], [0, 0, 0], [2.3, 1, 4.7]);
-  ringPlace(
-    g, new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14), mat(0x2b1c10),
-    2.31, 4.71, 1.1,
-    [0.35, 0.75, 2.39, 2.79, -0.35, -0.75, Math.PI + 0.35, Math.PI + 0.75],
-    1,
-  );
-  // 舷牆與白色頂緣
-  put(g, new THREE.CylinderGeometry(1, 1, 0.65, 36), woodLight, [0, 1.78, 0], [0, 0, 0], [2.14, 1, 4.5]);
-  {
-    const railGeo = new THREE.TorusGeometry(1, 0.06, 10, 64);
-    railGeo.rotateX(Math.PI / 2);
-    put(g, railGeo, white, [0, 2.12, 0], [0, 0, 0], [2.14, 1, 4.5]);
+  // Raising the ends of each plank gives the hull its two high bulwarks
+  // and the grass well amidships. Each station is [length, beam, gunwale].
+  const stations = [
+    [-4.55, 0.66, 2.04], [-4.25, 1.42, 2.18], [-3.3, 1.89, 2.22],
+    [-2.1, 2.15, 1.71], [-1.12, 2.22, 1.46], [1.05, 2.22, 1.46],
+    [2.0, 2.08, 1.95], [3.17, 1.65, 2.22], [4.16, 1.03, 2.21], [4.58, 0.35, 1.98],
+  ];
+  const strakes = [
+    [-1.14, .08], [-.66, .52, darkWood], [.04, .84, oak], [.13, .88, black],
+    [.27, .92, oak], [.33, .94, cream], [.72, .99, red], [.77, 1, cream],
+    [.94, 1, red], [1, 1.01, cream],
+  ];
+  // Positive heights after the keel are fractions of each station's gunwale.
+  function plankPoint(station, layer, side) {
+    const [z, beam, top] = station;
+    const [height, width] = layer;
+    return [side * width * beam, height < 0 ? height : top * height, z];
   }
-  // 甲板與草皮
-  put(g, new THREE.CylinderGeometry(1, 1, 0.1, 36), woodLight, [0, 1.55, 0], [0, 0, 0], [2.05, 1, 4.4]);
-  put(g, new THREE.CylinderGeometry(1, 1, 0.09, 32), mat(0x6cc04f), [0, 1.63, 0.7], [0, 0, 0], [1.7, 1, 2.9]);
+  const vertices = [];
+  const colors = [];
+  function quad(a, b, c, d, color) {
+    for (const point of [a, b, c, c, d, a]) {
+      vertices.push(...point);
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+  for (let i = 1; i < stations.length; i++) {
+    const aft = stations[i - 1], fore = stations[i];
+    for (const side of [-1, 1]) {
+      for (let j = 1; j < strakes.length; j++) {
+        const low = strakes[j - 1], high = strakes[j];
+        const a = plankPoint(aft, low, side), b = plankPoint(aft, high, side);
+        const c = plankPoint(fore, high, side), d = plankPoint(fore, low, side);
+        if (side > 0) quad(a, b, c, d, high[2].color);
+        else quad(d, c, b, a, high[2].color);
+      }
+    }
+    const top = strakes.at(-1);
+    const deck = aft[0] >= -2.1 && fore[0] <= 2 ? grass : oak;
+    quad(plankPoint(aft, top, -1), plankPoint(fore, top, -1),
+         plankPoint(fore, top, 1), plankPoint(aft, top, 1), deck.color);
+  }
+  for (const end of [stations[0], stations.at(-1)]) {
+    for (let j = 1; j < strakes.length; j++) {
+      const low = strakes[j - 1], high = strakes[j];
+      const a = plankPoint(end, low, -1), b = plankPoint(end, low, 1);
+      const c = plankPoint(end, high, 1), d = plankPoint(end, high, -1);
+      if (end[0] > 0) quad(a, b, c, d, high[2].color);
+      else quad(d, c, b, a, high[2].color);
+    }
+  }
+  const hull = new THREE.BufferGeometry();
+  hull.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  hull.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  hull.computeVertexNormals();
+  const paintedWood = mat(0xffffff, { rough: 0.88, metal: 0 });
+  paintedWood.vertexColors = true;
+  put(g, hull, paintedWood);
 
-  // ---- 士兵船塢系統的側面圓盤 ----
+  // Both Soldier Dock shutters carry the same upright, outward-facing red 1.
+  const one = new THREE.Shape();
+  const numeral = [[-.29,.34],[-.04,.54],[.15,.54],[.15,-.52],[-.09,-.52],[-.09,.24],[-.29,.11]];
+  numeral.forEach(([x, y], i) => i ? one.lineTo(x, y) : one.moveTo(x, y));
+  one.closePath();
+  const digit = new THREE.ShapeGeometry(one);
   for (const side of [-1, 1]) {
-    put(g, new THREE.CylinderGeometry(0.92, 0.92, 0.1, 28), mat(0xe8dcc0),
-      [side * 2.12, 0.45, 0.2], [0, 0, Math.PI / 2]);
-    const rim = new THREE.TorusGeometry(0.92, 0.07, 10, 36);
-    put(g, rim, gold, [side * 2.17, 0.45, 0.2], [0, Math.PI / 2, 0]);
+    put(g, cylinder, black, [side*2.12, .70, .08], [0, 0, Math.PI/2], [.89, .31, .89]);
+    put(g, cylinder, oak, [side*2.29, .70, .08], [0, 0, Math.PI/2], [.74, .04, .74]);
+    put(g, digit, red, [side*2.32, .70, .08], [0, side*Math.PI/2, 0]);
+    for (const z of [-3.20, -2.53, 2.52, 3.12]) {
+      const x = z < -2.8 ? 1.88 : z < 0 ? 2.04 : z > 3 ? 1.71 : 1.94;
+      put(g, sphere, cream, [side*x, 1.18, z], [0, 0, 0], [.15, .16, .16]);
+      put(g, sphere, black, [side*(x+.07), 1.18, z], [0, 0, 0], [.12, .095, .095]);
+    }
   }
 
-  // ---- 獅子太陽艏像 ----
-  const headZ = 4.55;
-  // 雙層放射狀鬃毛
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    put(g, new THREE.ConeGeometry(0.25, 1.2, 8), lionGold,
-      [Math.cos(a) * 1.12, 1.95 + Math.sin(a) * 1.12, headZ - 0.25],
-      [0, 0, a - Math.PI / 2]);
-    const a2 = a + Math.PI / 14;
-    put(g, new THREE.ConeGeometry(0.2, 0.85, 8), lionGold2,
-      [Math.cos(a2) * 0.9, 1.95 + Math.sin(a2) * 0.9, headZ - 0.05],
-      [0, 0, a2 - Math.PI / 2]);
+  const bow = new THREE.Group();
+  bow.position.set(0, 1.58, 4.37);
+  bow.rotation.x = -.14;
+  g.add(bow);
+  const diskRotation = [Math.PI/2, 0, 0];
+  put(bow, cylinder, brass, [0, 0, .01], diskRotation, [1.26, .17, 1.26]);
+  put(bow, cylinder, black, [0, 0, .12], diskRotation, [.87, .07, .87]);
+  for (let i = 0; i < 12; i++) {
+    const a = i*tau/12;
+    put(bow, sphere, brass, [1.06*Math.cos(a), 1.06*Math.sin(a), .11],
+      [0, 0, 0], [.086, .086, .06]);
   }
-  // 金色頸環
-  {
-    const collar = new THREE.TorusGeometry(0.68, 0.13, 12, 28);
-    put(g, collar, gold, [0, 1.7, headZ - 0.45], [0, 0, 0]);
+  for (const dir of [-1, 1]) {
+    put(bow, cylinder, cream, [0, 0, .23], [0, 0, dir*Math.PI/4], [.075, 2.19, .075]);
+    for (const end of [-1, 1]) {
+      for (const lobe of [-1, 1]) {
+        put(bow, sphere, cream, [end*.80 + lobe*.065, -dir*end*.80 + dir*lobe*.065, .23],
+          [0, 0, 0], [.12, .12, .095]);
+      }
+    }
   }
-  // 臉
-  put(g, new THREE.SphereGeometry(0.82, 28, 20), lionFace, [0, 1.95, headZ + 0.15], [0, 0, 0], [1, 1, 0.72]);
-  put(g, new THREE.SphereGeometry(0.44, 20, 16), white, [0, 1.68, headZ + 0.62], [0, 0, 0], [1.15, 0.8, 0.6]);
-  put(g, new THREE.SphereGeometry(0.13, 12, 10), woodDark, [0, 1.95, headZ + 0.86]);
+  const mane = mat(0xf2642b);
+  const ray = new THREE.Shape();
+  ray.moveTo(-.18, .32);
+  ray.quadraticCurveTo(-.28, .79, 0, 1.12);
+  ray.quadraticCurveTo(.23, .76, .18, .33);
+  ray.closePath();
+  const blade = new THREE.ExtrudeGeometry(ray, {
+    depth: .14, bevelEnabled: true, bevelSize: .025, bevelThickness: .035, bevelSegments: 1, curveSegments: 7,
+  });
+  for (const degrees of [-129, -70, -36, 0, 36, 70, 129]) {
+    put(bow, blade, mane, [0, 0, .22], [0, 0, THREE.MathUtils.degToRad(degrees)]);
+  }
+  put(bow, sphere, mat(0xffd236), [0, 0, .53], [0, 0, 0], [.54, .54, .47]);
+  put(bow, sphere, mat(0xffebb8), [0, -.18, .98], [0, 0, 0], [.25, .24, .18]);
+  put(bow, sphere, darkWood, [0, -.09, 1.145], [0, 0, 0], [.071, .067, .047]);
+  put(bow, box, darkWood, [0, -.19, 1.156], [0, 0, 0], [.017, .12, .012]);
   for (const side of [-1, 1]) {
-    put(g, new THREE.SphereGeometry(0.16, 14, 12), white, [side * 0.33, 2.22, headZ + 0.6], [0, 0, 0], [1, 1.2, 0.5]);
-    put(g, new THREE.SphereGeometry(0.075, 10, 8), black, [side * 0.33, 2.22, headZ + 0.72]);
-  }
-  // 微笑
-  {
-    const smile = new THREE.TorusGeometry(0.26, 0.035, 8, 24, Math.PI * 0.75);
-    put(g, smile, black, [0, 1.62, headZ + 0.85], [0.25, 0, Math.PI + Math.PI * 0.125]);
+    put(bow, sphere, cream, [side*.31, .115, .892], [0, side*.5, 0], [.105, .118, .05]);
+    put(bow, sphere, black, [side*.325, .119, .923], [0, side*.5, 0], [.079, .086, .035]);
   }
 
-  // ---- 前桅(巨大主帆)----
-  put(g, new THREE.CylinderGeometry(0.13, 0.16, 5.4, 14), wood, [0, 4.1, 1.9]);
-  put(g, new THREE.SphereGeometry(0.2, 12, 10), gold, [0, 6.85, 1.9]);
-  put(g, new THREE.CylinderGeometry(0.06, 0.06, 4.7, 10), wood, [0, 6.2, 1.9], [0, 0, Math.PI / 2]);
-  const mainSail = makeSail(4.4, 3.1);
-  mainSail.position.set(0, 4.55, 2.05);
-  g.add(mainSail);
-
-  // ---- 主桅(後方,瞭望室與旗幟)----
-  put(g, new THREE.CylinderGeometry(0.12, 0.15, 6.2, 14), wood, [0, 4.5, -1.1]);
-  put(g, new THREE.CylinderGeometry(0.055, 0.055, 3.6, 10), wood, [0, 6.2, -1.1], [0, 0, Math.PI / 2]);
-  const rearSail = makeSail(3.4, 2.3);
-  rearSail.position.set(0, 5.0, -0.95);
-  g.add(rearSail);
-  // 圓頂瞭望室(索隆的健身房)
-  put(g, new THREE.SphereGeometry(0.58, 20, 16), woodDark, [0, 7.35, -1.1], [0, 0, 0], [1, 0.9, 1]);
-  put(g, new THREE.CylinderGeometry(0.6, 0.6, 0.2, 20), gold, [0, 7.2, -1.1]);
-  put(g, new THREE.CylinderGeometry(0.03, 0.03, 1.1, 8), woodDark, [0, 8.2, -1.1]);
-  const flag = makeFlag(1.1, 0.72);
-  flag.position.set(0.58, 8.35, -1.1);
-  flag.rotation.y = Math.PI / 2;
-  g.add(flag);
-  flags.push(flag);
-
-  // ---- 船尾樓 ----
-  put(g, new THREE.CylinderGeometry(1, 1, 0.5, 28), wood, [0, 1.95, -3.1], [0, 0, 0], [1.9, 1, 1.5]);
-  put(g, new THREE.BoxGeometry(2.6, 1.25, 1.85), white, [0, 2.75, -3.15]);
-  {
-    const roof = new THREE.CylinderGeometry(0.68, 0.68, 2.75, 20);
-    put(g, roof, woodDark, [0, 3.32, -3.15], [0, 0, Math.PI / 2], [1, 1, 0.5]);
+  // Red-and-gold domes cap the forecastle lookout and the round stern library.
+  function dome(x, y, z, radius) {
+    for (let i = 0; i < 8; i++) {
+      const wedge = new THREE.SphereGeometry(radius, 4, 7, tau*i/8, tau/8, 0, Math.PI/2);
+      put(g, wedge, i % 2 ? brass : red, [x, y, z], [0, 0, 0], [1, .55, 1]);
+    }
   }
+  const glass = mat(0x4c8999);
+  put(g, cylinder, cream, [0, 2.50, -3.12], [0, 0, 0], [1.32, .82, 1.19]);
+  put(g, cylinder, glass, [0, 2.84, -3.12], [0, 0, 0], [1.30, .21, 1.18]);
+  dome(0, 2.98, -3.12, 1.43);
+  put(g, cylinder, black, [0, .65, -4.64], diskRotation, [.69, .47, .69]);
+  put(g, new THREE.TorusGeometry(.61, .09, 8, 28), brass, [0, .65, -4.90]);
+
+  const main = makeSail(5.20, 3.12);
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 320;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#faf6ec";
+  ctx.fillRect(0, 0, 512, 320);
+  ctx.fillStyle = "#e6dfd0";
+  for (let x = 18; x < 512; x += 48) ctx.fillRect(x, 0, 1, 320);
+  ctx.translate(256, 158);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3.8;
+  ctx.strokeStyle = "#25242a";
+  function insignia(path, fill) {
+    const contour = new Path2D(path);
+    ctx.fillStyle = fill;
+    ctx.fill(contour);
+    ctx.stroke(contour);
+  }
+  for (const angle of [-.84, .84, Math.PI-.84, Math.PI+.84]) {
+    ctx.save();
+    ctx.rotate(angle);
+    insignia("M-7 4 L-7 -111 Q-7 -116 -14 -118 C-32 -120 -30 -143 -15 -145 Q-6 -147 0 -136 C8 -154 29 -147 28 -134 Q28 -122 15 -117 Q7 -114 7 -107 L7 4Z", "#fffdf7");
+    ctx.restore();
+  }
+  insignia("M-36 27 Q-37 105 0 108 Q38 106 37 27Z", "#fffdf7");
+  ctx.stroke(new Path2D("M-34 61 Q0 78 35 61 M-30 80 Q0 95 30 80 M0 46V87 M-18 46 L-17 84 M18 46 L17 84"));
+  insignia("M-55 -34 C-76 8 -46 54 0 56 C47 54 73 12 56 -34 Q0 -72 -55 -34Z", "#fffdf7");
+  ctx.fillStyle = "#25242a";
   for (const side of [-1, 1]) {
-    put(g, new THREE.CylinderGeometry(0.24, 0.24, 0.08, 18), mat(0x9adcf0),
-      [side * 0.72, 2.75, -2.2], [Math.PI / 2, 0, 0]);
-    const winRim = new THREE.TorusGeometry(0.24, 0.045, 8, 20);
-    put(g, winRim, gold, [side * 0.72, 2.75, -2.2], [0, 0, 0]);
+    ctx.beginPath();
+    ctx.ellipse(side*25, 0, 14, 17, side*.10, 0, tau);
+    ctx.fill();
   }
-  // 舵
-  put(g, new THREE.BoxGeometry(0.16, 1.2, 0.6), woodDark, [0, 0.05, -4.6]);
-
+  ctx.beginPath();
+  ctx.ellipse(0, 27, 6, 7, 0, 0, tau);
+  ctx.fill();
+  insignia("M-56 -43 C-53 -118 51 -119 56 -43Z", "#f4b94c");
+  insignia("M-54 -65 Q0 -79 54 -65 L56 -49 Q0 -63 -56 -49Z", "#cf3c34");
+  insignia("M-78 -41 C-56 -65 54 -67 79 -42 Q81 -37 70 -39 Q0 -53 -67 -39 Q-82 -35 -78 -41Z", "#f4b94c");
+  main.userData.fallbackCloth = new THREE.CanvasTexture(canvas);
+  main.userData.fallbackCloth.colorSpace = THREE.SRGBColorSpace;
+  main.material.map = main.userData.fallbackCloth;
+  main.position.set(0, 4.75, 1.34);
+  g.add(main);
+  const plain = mat(0xf9f4ea);
+  const striped = [mat(0xc02a30), mat(0x322b32)];
+  for (const fabric of [plain, ...striped]) fabric.side = THREE.DoubleSide;
+  function cloth(width, height, materials, position, yaw) {
+    const strips = Array.isArray(materials) ? 7 : 12;
+    const geo = new THREE.PlaneGeometry(width, height, strips, 5);
+    const points = geo.attributes.position;
+    for (let i = 0; i < points.count; i++) {
+      const u = points.getX(i)/width + .5;
+      const v = points.getY(i)/height + .5;
+      points.setZ(i, Math.sin(Math.PI*u) * width * (.065 + .075*Math.sin(Math.PI*v)));
+    }
+    if (Array.isArray(materials)) {
+      const colors = [[], []];
+      const indices = geo.index.array;
+      for (let cell = 0; cell < strips * 5; cell++) {
+        colors[(cell % strips) % 2].push(...indices.subarray(cell*6, cell*6 + 6));
+      }
+      geo.setIndex(colors[0].concat(colors[1]));
+      geo.clearGroups();
+      geo.addGroup(0, colors[0].length, 0);
+      geo.addGroup(colors[0].length, colors[1].length, 1);
+    }
+    geo.computeVertexNormals();
+    put(g, geo, materials, position, [0, yaw, 0]);
+  }
+  cloth(4.02, 2.23, plain, [0, 6.25, -1.86], 0);
+  cloth(2.43, 2.01, striped, [0, 4.40, -3.07], Math.PI/2);
+  for (const h of [3.39, 5.41]) {
+    put(g, cylinder, darkWood, [0, h, -3.07], [Math.PI/2, 0, 0], [.045, 2.57, .045]);
+  }
+  for (const [z, top, width, yard] of [[1.30, 7.68, 5.49, 6.32], [-1.90, 8.26, 4.26, 7.37]]) {
+    put(g, cylinder, oak, [0, (top+1.4)/2, z], [0, 0, 0], [.095, top-1.4, .095]);
+    put(g, cylinder, darkWood, [0, yard, z], [0, 0, Math.PI/2], [.055, width, .055]);
+    const flag = makeFlag(.82, .49);
+    flag.rotation.y = Math.PI/2;
+    flag.position.set(0, top-.23, z-.41);
+    g.add(flag);
+    flags.push(flag);
+  }
+  put(g, cylinder, cream, [0, 6.81, 1.30], [0, 0, 0], [.43, .28, .43]);
+  dome(0, 6.97, 1.30, .49);
+  const rigging = [];
+  for (const side of [-1, 1]) {
+    function stay(z, t) {
+      return [side*(2.07 - 2*t), 1.49 + 4.72*t, z*(1-t) + 1.28*t];
+    }
+    for (const z of [.06, .40, .74]) rigging.push(...stay(z, 0), ...stay(z, 1));
+    for (let i = 1; i < 14; i++) rigging.push(...stay(.06, i/14), ...stay(.74, i/14));
+  }
+  const ropes = new THREE.BufferGeometry();
+  ropes.setAttribute("position", new THREE.Float32BufferAttribute(rigging, 3));
+  const ropeMaterial = new THREE.LineBasicMaterial({ color: 0x5f493b });
+  const stays = new THREE.LineSegments(ropes, ropeMaterial);
+  // The loader disposes the fallback geometry when the detailed model arrives.
+  ropes.addEventListener("dispose", () => ropeMaterial.dispose());
+  g.add(stays);
   g.userData.baseScale = 1;
 }
 
@@ -1242,6 +1367,7 @@ let shipPopT = 1; // 換船時的縮放動畫進度
 function setShip(name) {
   if (activeShip === name) return;
   activeShip = name;
+  updateSailLens();
   loadShip(name);
   shipSunny.visible = name === "sunny";
   shipMerry.visible = name === "merry";
@@ -1293,9 +1419,32 @@ window.addEventListener("keyup", (e) => {
 window.addEventListener("blur", () => drive.keys.clear());
 document.addEventListener("art:input-reset", () => drive.keys.clear());
 
+function updateSailLens() {
+  sailCamera.fov = activeShip === "sunny" && !drive.on ? 52 : 72;
+  sailCamera.updateProjectionMatrix();
+}
+
+function orbitTargetHeight() {
+  return activeShip === "sunny" ? 4.45 : 5;
+}
+
+function resetShipView() {
+  const height = orbitTargetHeight();
+  sailControls.target.set(0, height, 0);
+  if (activeShip === "sunny") {
+    // Leave room for the figurehead and both yards on a portrait screen.
+    const framing = Math.max(1, 0.64 / sailCamera.aspect);
+    sailCamera.position.set(11.75 * framing, height + 1.95 * framing, 13.5 * framing);
+  } else {
+    sailCamera.position.set(12.5, 3.6, 15.5);
+  }
+  sailControls.update();
+}
+
 function setDrive(on) {
   if (on && mode !== "sail") return;
   drive.on = on;
+  updateSailLens();
   document.body.dataset.driving = String(on);
   el.btnDrive.setAttribute("aria-pressed", String(on));
   drive.keys.clear();
@@ -1304,7 +1453,7 @@ function setDrive(on) {
   sailControls.enabled = !on && mode === "sail";
   el.hint.textContent = on ? HINT_DRIVE : HINT_VIEW;
   if (!on) {
-    sailControls.target.copy(shipRig.position).setY(5.0);
+    sailControls.target.copy(shipRig.position).setY(orbitTargetHeight());
   }
 }
 
@@ -1403,11 +1552,16 @@ async function tryLoadGLB(name, group, targetLen) {
     const center = box.getCenter(new THREE.Vector3());
     model.position.x -= center.x;
     model.position.z -= center.z;
-    model.position.y -= box.min.y + targetLen * 0.06; // 船底略沉入水面
+    const draft = name === "sunny" ? 0.105 : 0.06;
+    model.position.y -= box.min.y + targetLen * draft;
     const geometries = new Set();
     group.traverse(child => {
       if (child.geometry) geometries.add(child.geometry);
-      if (child.material?.map === sailTexture || child.material?.map === flagTexture) child.material.dispose();
+      const cloth = child.userData.fallbackCloth;
+      if (cloth || child.material?.map === sailTexture || child.material?.map === flagTexture) {
+        cloth?.dispose();
+        child.material.dispose();
+      }
       if (child.userData.isFlag) flags.splice(flags.indexOf(child), 1);
     });
     group.clear();
@@ -1513,8 +1667,7 @@ function enterSail(lat, lon) {
     drive.speed = 0;
     clearWake();
     setDrive(false);
-    sailCamera.position.set(12.5, 3.6, 15.5);
-    sailControls.target.set(0, 5.0, 0);
+    resetShipView();
     el.location.classList.add("visible");
     el.controls.classList.add("visible");
     el.back.classList.add("visible");
@@ -1698,7 +1851,7 @@ function animate(now) {
     sailCamera.lookAt(camLook);
     el.speed.textContent = `航速 ${(Math.abs(drive.speed) * 1.94).toFixed(1)} 節`;
   } else {
-    sailControls.target.lerp(camLook.set(px, 5.0, pz), 1 - Math.exp(-7.7 * dt));
+    sailControls.target.lerp(camLook.set(px, orbitTargetHeight(), pz), 1 - Math.exp(-7.7 * dt));
     sailControls.update();
   }
 

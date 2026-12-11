@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2048" height="1024" viewBox="0 0 2048 1024">
+  <defs>
+    <pattern id="panels" width="118" height="768" patternUnits="userSpaceOnUse">
+      <rect width="118" height="768" fill="#faf6ec"/>
+      <path d="M2 0V768" stroke="#dbd3c3" stroke-width="1.3"/>
+      <path d="M5 0V768" stroke="#e6dfd0" stroke-width=".9" stroke-dasharray="4 2"/>
+    </pattern>
+    <g id="bone">
+      <path d="M-9 0 L-10 -107 C-10 -113 -15 -116 -20 -118
+               C-34 -121 -37 -132 -34 -141 C-32 -150 -24 -155 -17 -154
+               C-11 -154 -7 -150 -5 -146 C-1 -155 6 -159 14 -157
+               C25 -154 29 -146 28 -138 C27 -129 22 -124 14 -121
+               C9 -119 9 -114 9 -107 L9 0Z" fill="#fffdf6" stroke="#242429" stroke-width="4.2" stroke-linejoin="round"/>
+    </g>
+    <g id="roger" stroke-linecap="round" stroke-linejoin="round">
+      <use xlink:href="#bone" transform="rotate(-47)"/>
+      <use xlink:href="#bone" transform="rotate(47)"/>
+      <use xlink:href="#bone" transform="rotate(132)"/>
+      <use xlink:href="#bone" transform="rotate(-132)"/>
+      <!-- The round chin and two arched rows of teeth continue below the cranium. -->
+      <path d="M-41 36 Q-39 69 -34 86 C-30 108 -14 118 1 118
+               C20 118 32 106 37 86 Q42 64 42 34Z" fill="#fffdf6" stroke="#242429" stroke-width="4.5"/>
+      <path d="M-36 78 Q0 94 37 78 M-40 59 Q0 76 40 59 M-22 45 L-20 83 M0 49 L0 87 M22 45 L20 83"
+            stroke="#242429" stroke-width="3.5" fill="none"/>
+      <path d="M-63 -36 C-73 -9 -65 26 -47 41 C-36 53 -19 59 0 60
+               C19 59 35 52 47 41 C66 25 73 -9 63 -36 C59 -72 -58 -72 -63 -36Z" fill="#fffdf6" stroke="#242429" stroke-width="4.5"/>
+      <g fill="#242429">
+        <ellipse cx="-27" cy="1" rx="16" ry="18" transform="rotate(-8 -27 1)"/>
+        <ellipse cx="27" cy="1" rx="16" ry="18" transform="rotate(8 27 1)"/>
+        <ellipse cx="0" cy="29" rx="7.3" ry="8.2"/>
+      </g>
+      <path d="M-63 -52 C-60 -92 -36 -111 -2 -112 C34 -113 59 -91 62 -53Z"
+            fill="#f8bc47" stroke="#242429" stroke-width="4.2"/>
+      <g fill="none" stroke="#bc7b34" stroke-width="1.8">
+        <path d="M-43 -85 l4 -3 m4 -9 l4 2 m10 -8 l5 -2 m22 7 l4 2 m12 12 l5 2 m6 7 l4 1 M-18 -83 l3 2"/>
+      </g>
+      <path d="M-59 -69 Q-9 -83 58 -65 L62 -52 Q7 -69 -64 -52Z" fill="#df4a37" stroke="#242429" stroke-width="3.4"/>
+      <path d="M-88 -44 C-87 -52 -69 -60 -42 -64 C-5 -70 33 -66 60 -59
+               C77 -55 92 -48 89 -43 C87 -38 78 -39 64 -42
+               C24 -52 -22 -53 -63 -44 C-76 -41 -87 -38 -88 -44Z"
+            fill="#f6bc4c" stroke="#242429" stroke-width="4"/>
+    </g>
+  </defs>
+  <rect width="2048" height="1024" fill="url(#panels)"/>
+  <use xlink:href="#roger" transform="translate(512 277) scale(1.91)"/>
+  <!-- The plain square sail occupies the upper right of the sheet. -->
+  <rect x="1024" y="512" width="1024" height="512" fill="#b92229"/>
+  <path d="M1171 512h146v512h-146z M1463 512h146v512h-146z M1756 512h146v512h-146z" fill="#332c33"/>
+  <g fill="none" stroke="#ded1b8" opacity=".35" stroke-width="1.2">
+    <path d="M1024 518h1024 M1024 1018h1024 M1171 512v512 M1317 512v512 M1463 512v512 M1609 512v512 M1756 512v512 M1902 512v512"/>
+  </g>
+  <rect x="0" y="768" width="512" height="256" fill="#171921"/>
+  <path d="M5 775h501v242H5z" fill="none" stroke="#363842" stroke-width="1.5"/>
+  <use xlink:href="#roger" transform="translate(256 896) scale(.88)"/>
+  <g>
+    <rect x="512" y="768" width="64" height="256" fill="#be292f"/>
+    <rect x="576" y="768" width="64" height="256" fill="#f1bb39"/>
+    <rect x="640" y="768" width="64" height="256" fill="#f7ede1"/>
+    <rect x="704" y="768" width="64" height="256" fill="#fff0bc"/>
+    <rect x="768" y="768" width="64" height="256" fill="#25424a"/>
+    <rect x="832" y="768" width="64" height="256" fill="#79647e"/>
+    <rect x="896" y="768" width="64" height="256" fill="#895634"/>
+    <rect x="960" y="768" width="64" height="256" fill="#c4a179"/>
+  </g>
+</svg>

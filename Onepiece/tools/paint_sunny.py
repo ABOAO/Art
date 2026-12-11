@@ -1,16 +1,12 @@
-"""Bake Thousand Sunny colors into sunny.glb as vertex colors.
+"""Build the sailing model from the original Thousand Sunny sculpt.
 
 Local coords (before node transform): x = port/starboard, y = length (bow at
 -1746, stern at +4233), z = up (keel 368, mast top 5610).
 """
-import json
-import struct
+from collections import defaultdict
 from pathlib import Path
 
-from bake_sails import bake_sails
-
-import numpy as np
-import trimesh
+from sunny_model import SunnyModel
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
 SRC = MODELS / "sunny_white_original.glb"
@@ -27,20 +23,10 @@ GOLD = (244, 196, 48)        # 獅子頭
 ORANGE = (234, 148, 36)      # 獅子鬃毛
 GREY = (208, 206, 196)       # 瞭望台圓頂
 KEEL = (94, 62, 36)
-FLAG = (38, 38, 42)      # 黑旗          # 水線下船底
-
-scene = trimesh.load(SRC, process=False)
-mesh = list(scene.geometry.values())[0]
-faces = mesh.faces
-verts = mesh.vertices
-
-comps = trimesh.graph.connected_components(
-    mesh.face_adjacency, nodes=np.arange(len(faces))
-)
-print("components:", len(comps))
+FLAG = (38, 38, 42)          # 黑旗
 
 
-def classify(ctr, size, nfaces):
+def base_color(ctr, size, nfaces):
     x, y, z = ctr
     sx, sy, sz = size
     # 獅子艏像區:船頭前段、甲板以上
@@ -86,62 +72,74 @@ def classify(ctr, size, nfaces):
     return WOOD_TAN
 
 
-vcol = np.zeros((len(verts), 4), dtype=np.uint8)
-vcol[:, :] = (*WOOD_TAN, 255)
+def connected_faces(faces):
+    """Group faces sharing indexed edges, keeping the STL's hard edges split."""
+    parents = list(range(len(faces)))
 
-hull_comp = None
-for comp in comps:
-    fidx = np.asarray(comp)
-    vidx = np.unique(faces[fidx].ravel())
-    pts = verts[vidx]
-    lo, hi = pts.min(axis=0), pts.max(axis=0)
-    ctr = (lo + hi) / 2
-    size = hi - lo
-    color = classify(ctr, size, len(fidx))
-    vcol[vidx, :3] = color
-    if size[1] > 4000:  # 縱貫全船的大件 = 船殼
-        hull_comp = vidx
+    def root(i):
+        while i != parents[i]:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
 
-# 船殼細部:水線以下塗深色船底
-if hull_comp is not None:
-    low = hull_comp[verts[hull_comp][:, 2] < 950]
-    vcol[low, :3] = KEEL
+    edges = defaultdict(list)
+    for i, (a, b, c) in enumerate(faces):
+        for u, v in [(a, b), (b, c), (c, a)]:
+            edges[min(u, v), max(u, v)].append(i)
+    for neighbours in edges.values():
+        if len(neighbours) == 2:
+            a, b = neighbours
+            parents[root(b)] = root(a)
+    groups = defaultdict(list)
+    for i, face in enumerate(faces):
+        groups[root(i)].append(face)
+    return groups.values()
 
-# sRGB -> linear(GLTF COLOR_0 是線性色彩空間)
-lin = (vcol[:, :3].astype(np.float64) / 255.0) ** 2.2
-vcol[:, :3] = np.round(lin * 255).astype(np.uint8)
 
-mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh, vertex_colors=vcol)
-scene.export(DST)
-print("exported", DST)
+def painted_base(path):
+    model = SunnyModel(path)
+    prim = model.scene["meshes"][0]["primitives"][0]
+    pos = model.read(prim["attributes"]["POSITION"])
+    indices = [r[0] for r in model.read(prim["indices"])]
+    faces = zip(*[iter(indices)] * 3)
+    colors = [WOOD_TAN] * len(pos)
+    for group in connected_faces(list(faces)):
+        vertices = {i for face in group for i in face}
+        coords = list(zip(*(pos[i] for i in vertices)))
+        bounds = [(min(v), max(v)) for v in coords]
+        size = [hi - lo for lo, hi in bounds]
+        centre = [(lo + hi) / 2 for lo, hi in bounds]
+        color = base_color(centre, size, len(group))
+        for i in vertices:
+            colors[i] = KEEL if size[1] > 4000 and pos[i][2] < 950 else color
+    # Preserve the base palette of the carved fittings left in place.
+    palette = {c: tuple(round(255 * (v / 255) ** 2.2) for v in c) + (255,) for c in set(colors)}
+    prim["attributes"]["COLOR_0"] = model.accessor((palette[c] for c in colors), "VEC4", 5121,
+                                                  normalized=True)
+    model.scene["materials"] = [{"name": "Painted fittings", "doubleSided": True,
+                                 "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.85}}]
+    return model
 
-# 後處理 GLB JSON:trimesh 匯出會遺失材質,補回非金屬材質
-# (glTF 預設材質是 metallic=1,無環境貼圖時會整艘變暗)
-with open(DST, "rb") as fp:
-    header = fp.read(12)
-    clen, ctype = struct.unpack("<II", fp.read(8))
-    j = json.loads(fp.read(clen))
-    rest = fp.read()
-j["materials"] = [{
-    "name": "sunny_paint",
-    "doubleSided": True,
-    "pbrMetallicRoughness": {
-        "baseColorFactor": [1, 1, 1, 1],
-        "metallicFactor": 0.0,
-        "roughnessFactor": 0.85,
-    },
-}]
-for m in j.get("meshes", []):
-    for p in m.get("primitives", []):
-        p["material"] = 0
-blob = json.dumps(j, separators=(",", ":")).encode()
-blob += b" " * (-len(blob) % 4)
-with open(DST, "wb") as fp:
-    total = 12 + 8 + len(blob) + len(rest)
-    fp.write(b"glTF" + struct.pack("<II", 2, total))
-    fp.write(struct.pack("<II", len(blob), ctype))
-    fp.write(blob)
-    fp.write(rest)
-print("material patched")
 
-bake_sails(DST, Path(__file__).with_name("sunny-sails.jpg"))
+def build():
+    from bake_sails import decorate_sails
+    from sunny_figurehead import decorate_figurehead
+    from sunny_hull import decorate_hull
+    from sunny_model import compact_buffer
+    from sunny_rigging import replace_shrouds
+
+    model = painted_base(SRC)
+    decorate_sails(model)
+    decorate_figurehead(model)
+    decorate_hull(model)
+    replace_shrouds(model)
+    model.scene["asset"]["extras"]["modifications"] = (
+        "Reconstructed figurehead, sails, foremast rigging and materials. "
+        "Modified model distributed under CC BY-SA 4.0."
+    )
+    compact_buffer(model)
+    model.save(DST)
+
+
+if __name__ == "__main__":
+    build()

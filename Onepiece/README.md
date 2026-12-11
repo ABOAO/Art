@@ -26,9 +26,9 @@
 
 梅利號使用 Anex 模型的原始 UV 配置，新繪的柚木與亞麻材質烘焙在 4096 × 4096 JPEG 內，沿用原船的徽章和板縫。模型作者與授權另記在 GLB 內。[Anex 的原始模型](https://sketchfab.com/3d-models/one-piece-going-merry-0e1f16189e8b4b4d9d9c3c60893d692b)。船隻模型在首次選用時載入，等候期間可用內建造型繼續航行。
 
-註:千陽號原始模型為無材質白模,`models/sunny.glb` 是以 `tools/paint_sunny.py`
-按零件烘焙頂點色、前帆徽章和後帆條紋的修改版(依 CC BY-SA 4.0 同授權釋出);原始檔備份於
-`models/sunny_white_original.glb`,想調整配色可改腳本內的調色盤後重跑。
+千陽號以 Tigerar1 的 [Thousand Sunny Ship 白模](https://sketchfab.com/3d-models/thousand-sunny-ship-59b59a3fb0c04113af5520bce3534a20) 為底，依 [ONE PIECE 官方千陽號設定圖](https://one-piece.com/character/Thousand_Sunny/index.html) 和 [萬代超合金千陽號多角度照片](https://tamashiiweb.com/item/13288/) 重建艏像、帆裝與繩梯，重繪船殼、士兵船塢和船尾樓。修改版沿用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)，作者與來源亦記錄於 GLB。
+
+要重建千陽號模型，在裝有 Pillow 的 Python 環境中從作品集根目錄執行 `python3 Onepiece/tools/paint_sunny.py`。腳本讀取 `models/sunny_white_original.glb` 與 `tools/sunny-sails.jpg`，將材質及幾何烘焙到 `models/sunny.glb`。帆布圖稿在 `tools/sunny-sails.svg`，修改後請以 2048 × 1024 重新輸出同名 JPEG。
 
 ## 特色
 
@@ -38,7 +38,7 @@
 - 點選位置決定場景背景:依緯度分為熱帶、溫帶、寒帶、極地海域——天空、海色、太陽高度、霧氣與浪高都不同,極地還有冰山。
 - 顯示真實海域名稱(五大洋與地中海、加勒比海等),並對應航海王的五大海(東海、西海、南海、北海、偉大的航路;赤道附近即 GRAND LINE,地球儀上也畫有金色航帶)。
 - 海面為自訂 shader(多重正弦波 + 菲涅耳 + 太陽高光 + 浪尖泡沫),波形公式與 JS 端同步,讓船身隨浪起伏、搖擺。
-- 千陽號(獅子艏像、草皮甲板、雙帆)與黃金梅利號(羊頭艏像、捲角、紅白船身)皆以 three.js 基本幾何體手工建模,帆與海賊旗上的草帽骷髏為 canvas 繪製貼圖。
+- 千陽號配有獅子艏像、草皮甲板、兩面白色橫帆及紅黑條紋縱帆。千陽號和梅利號各自帶有可即時顯示的簡化模型，完整船模載入後會自動替換。
 
 ## 執行
 

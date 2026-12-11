@@ -1,4 +1,5 @@
 import * as THREE from "../shared/vendor/three.module.js";
+import { oceanGeometry, makeWavelets, oceanFragment } from "./ocean-surface.js";
 import { OrbitControls } from "../shared/vendor/OrbitControls.module.js";
 
 // ---------------------------------------------------------------------------
@@ -236,18 +237,18 @@ const ZONES = {
   tropical: {
     label: "熱帶海域",
     skyTop: 0x063a91, skyBottom: 0x67bfff,
-    deep: 0x061939, shallow: 0x0a2a44,
+    deep: 0x0b3446, shallow: 0x26737c,
     sun: 0xffb44f, sunElev: 18,
     fog: 0x052a6b, fogNear: 140, fogFar: 420,
-    amp: 0.28, clouds: 0, ice: false,
+    amp: 0.64, clouds: 0, ice: false,
   },
   temperate: {
     label: "溫帶海域",
     skyTop: 0x082d72, skyBottom: 0x72b9ef,
-    deep: 0x061939, shallow: 0x0a2a44,
+    deep: 0x0d2e43, shallow: 0x325f72,
     sun: 0xffa642, sunElev: 16,
     fog: 0x052a6b, fogNear: 120, fogFar: 400,
-    amp: 0.34, clouds: 0, ice: false,
+    amp: 0.72, clouds: 0, ice: false,
   },
   cold: {
     label: "寒帶海域",
@@ -255,7 +256,7 @@ const ZONES = {
     deep: 0x113a55, shallow: 0x3a7086,
     sun: 0xffd9a0, sunElev: 22,
     fog: 0xa9bcc9, fogNear: 90, fogFar: 340,
-    amp: 0.42, clouds: 0, ice: false,
+    amp: 0.84, clouds: 0, ice: false,
   },
   polar: {
     label: "極地海域",
@@ -263,7 +264,7 @@ const ZONES = {
     deep: 0x14364c, shallow: 0x5f93aa,
     sun: 0xffe1b8, sunElev: 12,
     fog: 0xdde8ec, fogNear: 70, fogFar: 300,
-    amp: 0.3, clouds: 0, ice: true,
+    amp: 0.54, clouds: 0, ice: true,
   },
 };
 
@@ -544,7 +545,8 @@ let ampScale = 1;
 function waveHeight(x, z, t) {
   let h = 0;
   for (const w of WAVES) {
-    h += w.amp * Math.sin(w.k * (w.dx * x + w.dz * z) + t * w.speed);
+    const phase = w.k * (w.dx * x + w.dz * z) + t * w.speed;
+    h += w.amp * (Math.sin(phase) - 0.12 * Math.cos(2 * phase));
   }
   return h * ampScale;
 }
@@ -553,8 +555,8 @@ const waveVertexChunk = WAVES.map((w) => {
   const f = (v) => v.toFixed(6);
   return `
     ph = ${f(w.k)} * (${f(w.dx)} * p.x + ${f(w.dz)} * p.z) + uTime * ${f(w.speed)};
-    h += ${f(w.amp)} * sin(ph);
-    c = ${f(w.amp)} * ${f(w.k)} * cos(ph);
+    h += ${f(w.amp)} * (sin(ph) - 0.12 * cos(2.0 * ph));
+    c = ${f(w.amp)} * ${f(w.k)} * (cos(ph) + 0.24 * sin(2.0 * ph));
     dhx += c * ${f(w.dx)};
     dhz += c * ${f(w.dz)};`;
 }).join("\n");
@@ -598,12 +600,15 @@ const waterUniforms = {
   uFogColor: { value: new THREE.Color(0xbdd9ee) },
   uFogRange: { value: new THREE.Vector2(120, 400) },
   uSkyMap: { value: null },
+  uHasSkyMap: skyUniforms.uHasSkyMap,
+  uWavelets: { value: null },
+  uShipPosition: { value: new THREE.Vector2() },
+  uVessel: { value: new THREE.Vector4(0, 1, 5.5, 0) },
   uReflectionMap: { value: reflectionTarget.texture },
   uReflectionMatrix: { value: reflectionMatrix },
 };
 
-const waterGeo = new THREE.PlaneGeometry(760, 760, 156, 156);
-waterGeo.rotateX(-Math.PI / 2);
+const waterGeo = oceanGeometry();
 const waterMat = new THREE.ShaderMaterial({
   uniforms: waterUniforms,
   vertexShader: `
@@ -631,76 +636,7 @@ const waterMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
     }
   `,
-  fragmentShader: `
-    uniform float uTime;
-    uniform vec3 uDeep;
-    uniform vec3 uShallow;
-    uniform vec3 uSunDir;
-    uniform vec3 uSunColor;
-    uniform vec3 uFogColor;
-    uniform vec2 uFogRange;
-    uniform sampler2D uSkyMap;
-    uniform sampler2D uReflectionMap;
-    varying vec3 vWorld;
-    varying vec3 vN;
-    varying float vCrest;
-    varying vec4 vReflectionCoord;
-    const float PI = 3.141592653589793;
-
-    vec2 skyUV(vec3 d) {
-      d = normalize(d);
-      return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5,
-                  asin(clamp(abs(d.y), 0.0, 1.0)) / PI + 0.5);
-    }
-    void main() {
-      vec3 n = normalize(vN);
-      n.xz += 0.018 * vec2(
-        sin(vWorld.x * 1.7 + vWorld.z * 0.6 + uTime * 1.4),
-        cos(vWorld.z * 1.9 - vWorld.x * 0.4 + uTime * 1.1)
-      );
-      n = normalize(n);
-      vec3 v = normalize(cameraPosition - vWorld);
-      float fres = pow(1.0 - max(dot(v, n), 0.0), 3.0);
-      float lift = clamp(vCrest * 0.5 + 0.5, 0.0, 1.0);
-      vec3 col = mix(uDeep, uShallow, lift * 0.34 + fres * 0.62);
-      vec3 reflected = reflect(-v, n);
-      vec2 reflectionUV = skyUV(reflected);
-      // Fine lateral wobble turns the exact sky reflection into the long streaks in the reel.
-      reflectionUV.x += sin(vWorld.x * 2.9 + vWorld.z * 0.24 + uTime * 1.7) * 0.0018;
-      float streak = mix(0.002, 0.016, 1.0 - clamp(abs(reflected.y), 0.0, 1.0));
-      vec3 skyReflection = texture2D(uSkyMap, reflectionUV).rgb * 0.34;
-      skyReflection += texture2D(uSkyMap, reflectionUV + vec2(0.0, streak)).rgb * 0.18;
-      skyReflection += texture2D(uSkyMap, reflectionUV - vec2(0.0, streak)).rgb * 0.18;
-      skyReflection += texture2D(uSkyMap, reflectionUV + vec2(0.0, streak * 2.2)).rgb * 0.15;
-      skyReflection += texture2D(uSkyMap, reflectionUV - vec2(0.0, streak * 2.2)).rgb * 0.15;
-      skyReflection *= vec3(0.95, 0.98, 1.0);
-
-      vec2 planarUV = vReflectionCoord.xy / max(vReflectionCoord.w, 0.0001);
-      planarUV += vec2(n.x, -n.z) * 0.006;
-      vec2 vanishingPoint = vec2(0.5, 0.47);
-      vec2 blurDir = normalize(planarUV - vanishingPoint + vec2(0.0001));
-      float blurAmount = 0.003 + length(planarUV - vanishingPoint) * 0.022;
-      vec3 planarReflection = texture2D(uReflectionMap, planarUV).rgb * 0.34;
-      planarReflection += texture2D(uReflectionMap, planarUV + blurDir * blurAmount).rgb * 0.18;
-      planarReflection += texture2D(uReflectionMap, planarUV - blurDir * blurAmount).rgb * 0.18;
-      planarReflection += texture2D(uReflectionMap, planarUV + blurDir * blurAmount * 2.2).rgb * 0.15;
-      planarReflection += texture2D(uReflectionMap, planarUV - blurDir * blurAmount * 2.2).rgb * 0.15;
-      planarReflection *= vec3(0.95, 0.98, 1.0);
-      vec3 fullReflection = mix(skyReflection, planarReflection, 0.82);
-      // Water reflects more at grazing angles, and reveals its depth when viewed from above.
-      col = mix(col, fullReflection, 0.12 + fres * 0.83);
-      float horizon = pow(1.0 - abs(reflected.y), 7.0);
-      float warmMirror = pow(max(dot(normalize(reflected), normalize(uSunDir)), 0.0), 5.0);
-      col += uSunColor * (horizon * 0.035 + warmMirror * 0.12);
-      vec3 r = reflect(-normalize(uSunDir), n);
-      col += uSunColor * pow(max(dot(r, v), 0.0), 70.0) * 0.42;
-      float foam = smoothstep(0.72, 1.0, vCrest);
-      col = mix(col, vec3(0.94, 0.98, 1.0), foam * 0.45);
-      float fogF = smoothstep(uFogRange.x, uFogRange.y, distance(cameraPosition, vWorld)) * 0.22;
-      col = mix(col, uFogColor, fogF);
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `,
+  fragmentShader: oceanFragment,
 });
 const waterMesh = new THREE.Mesh(waterGeo, waterMat);
 sailScene.add(waterMesh);
@@ -1459,53 +1395,77 @@ function setDrive(on) {
 
 el.btnDrive.addEventListener("click", () => setDrive(!drive.on));
 
-// ---- 船尾浪花粒子 ----
+// Wind and current carry the foam in world coordinates. Every patch is laid
+// on the animated water rather than drawn upright through its surface.
 const WAKE_N = 170;
-const wakePos = new Float32Array(WAKE_N * 3);
+const wakePos = new Float32Array(WAKE_N * 2);
+const wakeVel = new Float32Array(WAKE_N * 2);
 const wakeLife = new Float32Array(WAKE_N);
 const wakeSize = new Float32Array(WAKE_N);
-const wakeVel = new Float32Array(WAKE_N * 3);
-const wakeGeo = new THREE.BufferGeometry();
-wakeGeo.setAttribute("position", new THREE.BufferAttribute(wakePos, 3));
-wakeGeo.setAttribute("aLife", new THREE.BufferAttribute(wakeLife, 1));
-wakeGeo.setAttribute("aSize", new THREE.BufferAttribute(wakeSize, 1));
+const wakeGeo = new THREE.InstancedBufferGeometry();
+const foamPatch = new THREE.PlaneGeometry(2, 2, 2, 2);
+foamPatch.rotateX(-Math.PI / 2);
+wakeGeo.index = foamPatch.index;
+wakeGeo.setAttribute("position", foamPatch.attributes.position);
+wakeGeo.setAttribute("aCenter", new THREE.InstancedBufferAttribute(wakePos, 2));
+wakeGeo.setAttribute("aLife", new THREE.InstancedBufferAttribute(wakeLife, 1));
+wakeGeo.setAttribute("aSize", new THREE.InstancedBufferAttribute(wakeSize, 1));
+wakeGeo.instanceCount = WAKE_N;
 const wakeMat = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
+  uniforms: { uTime: waterUniforms.uTime, uAmp: waterUniforms.uAmp, uWavelets: waterUniforms.uWavelets },
   vertexShader: `
+    uniform float uTime;
+    uniform float uAmp;
+    attribute vec2 aCenter;
     attribute float aLife;
     attribute float aSize;
     varying float vLife;
+    varying vec2 vPatch;
+    varying vec2 vSurface;
     void main() {
       vLife = aLife;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = aSize * (1.8 - aLife) * (240.0 / max(-mv.z, 1.0));
-      gl_Position = projectionMatrix * mv;
+      vPatch = position.xz;
+      vSurface = aCenter + position.xz * aSize * (0.19 - 0.11 * aLife);
+      if (aLife <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+      vec3 p = vec3(vSurface.x, 0.0, vSurface.y);
+      float h = 0.0, dhx = 0.0, dhz = 0.0, ph, c;
+      ${waveVertexChunk}
+      p.y = h * uAmp + 0.045;
+      gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }
   `,
   fragmentShader: `
+    uniform float uTime;
+    uniform sampler2D uWavelets;
     varying float vLife;
+    varying vec2 vPatch;
+    varying vec2 vSurface;
     void main() {
-      float d = length(gl_PointCoord - 0.5);
-      float alpha = smoothstep(0.5, 0.12, d) * vLife * 0.55;
-      gl_FragColor = vec4(0.93, 0.97, 1.0, alpha);
+      vec2 noise = texture2D(uWavelets, vSurface / 3.5 + vec2(0.014, -0.009) * uTime).rb;
+      float edge = 1.0 - smoothstep(0.20, 0.94, length(vPatch) + 0.30 * (noise.y - 0.5));
+      float bubbles = smoothstep(0.22, 0.75, noise.x * 0.45 + noise.y * 0.55);
+      float alpha = vLife * edge * (0.17 + 0.54 * bubbles);
+      gl_FragColor = vec4(0.69, 0.84, 0.86, alpha);
     }
   `,
 });
-const wakePoints = new THREE.Points(wakeGeo, wakeMat);
-wakePoints.frustumCulled = false;
-sailScene.add(wakePoints);
+const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+wakeMesh.frustumCulled = false;
+sailScene.add(wakeMesh);
 let wakeCursor = 0;
 let wakeAcc = 0;
 
-function spawnWake(x, y, z, vx, vz, size) {
+function spawnWake(x, z, vx, vz, size) {
   const i = wakeCursor++ % WAKE_N;
-  wakePos[i * 3] = x;
-  wakePos[i * 3 + 1] = y;
-  wakePos[i * 3 + 2] = z;
-  wakeVel[i * 3] = vx;
-  wakeVel[i * 3 + 1] = 0;
-  wakeVel[i * 3 + 2] = vz;
+  wakePos[i * 2] = x;
+  wakePos[i * 2 + 1] = z;
+  wakeVel[i * 2] = vx;
+  wakeVel[i * 2 + 1] = vz;
   wakeLife[i] = 1;
   wakeSize[i] = size;
 }
@@ -1654,6 +1614,7 @@ function enterSail(lat, lon) {
   if (mode !== "globe" || transitioning || window.ArtRuntime.paused()) return;
   const token = ++transitionToken; transitioning = true;
   loadSky();
+  waterUniforms.uWavelets.value ??= makeWavelets();
   loadShip(activeShip);
   themeSail(lat, lon);
   el.fader.classList.add("on");
@@ -1767,15 +1728,15 @@ function renderWaterReflection() {
 
   const previousTarget = renderer.getRenderTarget();
   const waterWasVisible = waterMesh.visible;
-  const wakeWasVisible = wakePoints.visible;
+  const wakeWasVisible = wakeMesh.visible;
   waterMesh.visible = false;
-  wakePoints.visible = false;
+  wakeMesh.visible = false;
   renderer.setRenderTarget(reflectionTarget);
   renderer.clear();
   renderer.render(sailScene, reflectionCamera);
   renderer.setRenderTarget(previousTarget);
   waterMesh.visible = waterWasVisible;
-  wakePoints.visible = wakeWasVisible;
+  wakeMesh.visible = wakeWasVisible;
 }
 
 function animate(now) {
@@ -1818,23 +1779,27 @@ function animate(now) {
   const rx = fz; // 右舷方向 = 航向轉 90°
   const rz = -fx;
   const h0 = waveHeight(px, pz, t);
-  const pitch = Math.atan2(
-    waveHeight(px + fx * L, pz + fz * L, t) - waveHeight(px - fx * L, pz - fz * L, t), 2 * L,
-  );
-  const roll = Math.atan2(
-    waveHeight(px + rx * W, pz + rz * W, t) - waveHeight(px - rx * W, pz - rz * W, t), 2 * W,
-  );
-  shipRig.position.set(px, h0 * 0.85 + 0.15, pz);
+  const bowHeight = waveHeight(px + fx * L, pz + fz * L, t);
+  const sternHeight = waveHeight(px - fx * L, pz - fz * L, t);
+  const starboardHeight = waveHeight(px + rx * W, pz + rz * W, t);
+  const portHeight = waveHeight(px - rx * W, pz - rz * W, t);
+  const pitch = Math.atan2(bowHeight - sternHeight, 2 * L);
+  const roll = Math.atan2(starboardHeight - portHeight, 2 * W);
+  shipRig.position.set(px, (2 * h0 + bowHeight + sternHeight + portHeight + starboardHeight) / 6 + 0.12, pz);
   tmpEuler.set(
-    pitch * 0.7 + drive.speed * 0.004,
+    -pitch * 0.8 - drive.speed * 0.0015,
     drive.heading + Math.sin(t * 0.23) * 0.03,
-    -roll * 0.6 - (drive.on ? ((drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0)) * Math.min(Math.abs(drive.speed) / 16, 1) * 0.12 : 0),
+    roll * 0.76 - (drive.on ? ((drive.keys.has("left") ? 1 : 0) - (drive.keys.has("right") ? 1 : 0)) * Math.min(Math.abs(drive.speed) / 16, 1) * 0.12 : 0),
     "YXZ",
   );
   shipRig.quaternion.slerp(tmpQuat.setFromEuler(tmpEuler), 1 - Math.exp(-5 * dt));
 
   // 世界跟著船走:海面、天空、太陽
-  waterMesh.position.set(px, 0, pz);
+  waterMesh.position.set(Math.round(px), 0, Math.round(pz));
+  waterUniforms.uShipPosition.value.set(px, pz);
+  const travel = drive.speed < 0 ? -1 : 1;
+  waterUniforms.uVessel.value.set(travel * fx, travel * fz, activeShip === "sunny" ? 5.3 : 4.3,
+    Math.min(1, Math.abs(drive.speed) / 9));
   skyDome.position.set(px, 0, pz);
   const sunDir = waterUniforms.uSunDir.value;
   sunSprite.position.set(px + sunDir.x * 390, sunDir.y * 390, pz + sunDir.z * 390);
@@ -1863,9 +1828,8 @@ function animate(now) {
       const side = Math.random() * 2 - 1;
       // 船尾亂流
       spawnWake(
-        px - fx * 4.4 + rx * side * 1.1,
-        h0 * 0.85 + 0.1,
-        pz - fz * 4.4 + rz * side * 1.1,
+        px - travel * fx * 4.4 + rx * side * 1.1,
+        pz - travel * fz * 4.4 + rz * side * 1.1,
         rx * side * 1.4 - fx * drive.speed * 0.12,
         rz * side * 1.4 - fz * drive.speed * 0.12,
         5 + Math.random() * 5,
@@ -1875,7 +1839,6 @@ function animate(now) {
         const bowSide = Math.random() > 0.5 ? 1 : -1;
         spawnWake(
           px + fx * 4.2 + rx * bowSide * 1.6,
-          h0 * 0.85 + 0.12,
           pz + fz * 4.2 + rz * bowSide * 1.6,
           rx * bowSide * 2.2 + fx * drive.speed * 0.25,
           rz * bowSide * 2.2 + fz * drive.speed * 0.25,
@@ -1887,11 +1850,10 @@ function animate(now) {
   for (let i = 0; i < WAKE_N; i++) {
     if (wakeLife[i] <= 0) continue;
     wakeLife[i] = Math.max(0, wakeLife[i] - dt * 0.6);
-    wakePos[i * 3] += wakeVel[i * 3] * dt;
-    wakePos[i * 3 + 2] += wakeVel[i * 3 + 2] * dt;
-    wakePos[i * 3 + 1] = waveHeight(wakePos[i * 3], wakePos[i * 3 + 2], t) * 0.9 + 0.08;
+    wakePos[i * 2] += wakeVel[i * 2] * dt;
+    wakePos[i * 2 + 1] += wakeVel[i * 2 + 1] * dt;
   }
-  wakeGeo.attributes.position.needsUpdate = true;
+  wakeGeo.attributes.aCenter.needsUpdate = true;
   wakeGeo.attributes.aLife.needsUpdate = true;
   wakeGeo.attributes.aSize.needsUpdate = true;
 

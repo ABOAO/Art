@@ -219,5 +219,80 @@
     return canvas;
   }
 
-  window.SeanCertificate = Object.freeze({ render });
+  function preview(artwork, id, fragment) {
+    const view = document.querySelector('#certificate-preview-template').content.firstElementChild.cloneNode(true);
+    const stage = view.querySelector('.certificate-stage');
+    const object = view.querySelector('.certificate-object');
+    const front = view.querySelector('.certificate-front');
+    const back = view.querySelector('.certificate-back');
+    const flip = view.querySelector('.certificate-flip');
+    const reset = view.querySelector('.certificate-reset');
+    front.append(artwork);
+    fragment.setAttribute('aria-hidden', 'true');
+    back.querySelector('.certificate-detail').append(fragment);
+    back.querySelector('b').textContent = '#' + String(id).padStart(6, '0');
+    back.querySelector('small').textContent = fragment.width + ' × ' + fragment.height + ' PX';
+
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let pitch = reducedMotion ? 0 : 4;
+    let yaw = reducedMotion ? 0 : -7;
+    let drag = null;
+
+    function orient(animate = false) {
+      const reversed = Math.cos(yaw * Math.PI / 180) < 0;
+      object.classList.toggle('is-turning', animate);
+      object.style.setProperty('--pitch', pitch + 'deg');
+      object.style.setProperty('--yaw', yaw + 'deg');
+      object.style.setProperty('--shine', (50 + 45 * Math.sin(yaw * Math.PI / 180)) + '%');
+      front.setAttribute('aria-hidden', String(reversed));
+      back.setAttribute('aria-hidden', String(!reversed));
+      flip.textContent = reversed ? '翻到正面' : '翻到背面';
+      reset.disabled = pitch === 0 && yaw % 180 === 0;
+    }
+
+    function face(angle) {
+      yaw = angle + 360 * Math.round((yaw - angle) / 360);
+      pitch = 0;
+      orient(true);
+    }
+
+    stage.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || drag) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pitch, yaw };
+      stage.setPointerCapture(event.pointerId);
+      stage.classList.add('is-held');
+    });
+    stage.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      yaw = drag.yaw + (event.clientX - drag.x) * 230 / stage.clientWidth;
+      pitch = Math.max(-44, Math.min(44, drag.pitch - (event.clientY - drag.y) * 95 / stage.clientHeight));
+      orient();
+    });
+    function release(event) {
+      if (!drag || event.pointerId !== drag.id) return;
+      drag = null;
+      stage.classList.remove('is-held');
+    }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      stage.addEventListener(type, release);
+    }
+    stage.addEventListener('keydown', event => {
+      switch (event.key) {
+        case 'ArrowLeft': yaw -= 15; break;
+        case 'ArrowRight': yaw += 15; break;
+        case 'ArrowUp': pitch = Math.min(44, pitch + 10); break;
+        case 'ArrowDown': pitch = Math.max(-44, pitch - 10); break;
+        case 'Home': face(0); event.preventDefault(); return;
+        default: return;
+      }
+      event.preventDefault();
+      orient(true);
+    });
+    flip.addEventListener('click', () => face(back.getAttribute('aria-hidden') === 'true' ? 180 : 0));
+    reset.addEventListener('click', () => face(back.getAttribute('aria-hidden') === 'true' ? 0 : 180));
+    orient();
+    return view;
+  }
+
+  window.SeanCertificate = Object.freeze({ render, preview });
 })();

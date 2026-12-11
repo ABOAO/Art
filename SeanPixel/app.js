@@ -249,7 +249,9 @@
     const patch = grains.cellAt(x, y);
     $('#fragment-size').textContent = '第 ' + (patch.index + 1) + ' / ' + grains.count + ' 片 · ' + fragment.width + ' × ' + fragment.height + ' PX';
     enableFragmentDownload(result, record.pixel, fragment);
-    result.querySelector('.art-preview').replaceChildren(canvas);
+    result.querySelector('.art-preview').replaceChildren(
+      window.SeanCertificate.preview(canvas, record.pixel, fragmentFor(record.pixel))
+    );
     const status = result.querySelector('.form-status');
     status.textContent = '';
     const prefix = 'SeanPixel-' + formatId(record.pixel).slice(1);
@@ -341,18 +343,22 @@
     const preview = body.querySelector('.art-preview');
     const buttons = body.querySelectorAll('[data-view]');
     let current;
+    let artwork;
     function display(next) {
       current = next;
       buttons.forEach(item => item.setAttribute('aria-pressed', item.dataset.view === next));
-      preview.replaceChildren(certificateData(record, next));
+      artwork = certificateData(record, next);
+      preview.replaceChildren(next === 'certificate'
+        ? window.SeanCertificate.preview(artwork, id, fragmentFor(id))
+        : artwork);
     }
     if (!record.name || kind === 'card' && panel.classList.contains('immersive')) body.querySelector('.tabs').hidden = true;
     buttons.forEach(item => item.onclick = () => display(item.dataset.view));
     display(kind);
     enableFragmentDownload(body, id, fragmentFor(id));
     body.querySelector('.locate').onclick = () => flyTo(id);
-    body.querySelector('.print').onclick = () => printCanvas(preview.firstChild, current === 'card');
-    body.querySelector('.download').onclick = () => download(preview.firstChild, 'SeanPixel-' + formatId(id).slice(1) + '-' + current + '.png', 'image/png', body.querySelector('.form-status'));
+    body.querySelector('.print').onclick = () => printCanvas(artwork, current === 'card');
+    body.querySelector('.download').onclick = () => download(artwork, 'SeanPixel-' + formatId(id).slice(1) + '-' + current + '.png', 'image/png', body.querySelector('.form-status'));
   }
 
   function showCollection() {

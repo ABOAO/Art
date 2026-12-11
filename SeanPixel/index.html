@@ -152,6 +152,26 @@
     </form>
     <p class="search-credit">影像為 Sean 的肖像。互動靈感來自 <a href="https://science.nasa.gov/mission/roman-space-telescope/adopt-a-pixel/" target="_blank" rel="noopener noreferrer" lang="en">NASA Adopt a Pixel</a>。</p>
   </template>
+  <template id="certificate-preview-template">
+    <div class="certificate-view">
+      <div class="certificate-stage" tabindex="0" role="group" aria-label="可旋轉的認養證書，方向鍵旋轉，Home 鍵回到正面" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home">
+        <div class="certificate-object">
+          <div class="certificate-face certificate-front"></div>
+          <div class="certificate-face certificate-back" aria-hidden="true">
+            <div class="certificate-detail"></div>
+            <div class="certificate-imprint"><span>原照碎片</span><b></b><small></small></div>
+          </div>
+          <span class="certificate-edge-inline" aria-hidden="true"></span>
+          <span class="certificate-edge-block" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="certificate-controls">
+        <span>拖曳旋轉</span>
+        <button type="button" class="certificate-flip">翻到背面</button>
+        <button type="button" class="certificate-reset">擺正角度</button>
+      </div>
+    </div>
+  </template>
   <template id="result-template">
     <div class="tabs" role="group" aria-label="下載內容"><button data-view="certificate" aria-pressed="true">認養證書</button><button data-view="card" aria-pressed="false">碎片收藏卡</button></div>
     <div class="art-preview"></div><p class="form-status" role="status"></p><div class="result-tools"><button class="primary download"><svg><use href="#i-download"/></svg>下載 PNG</button><button class="secondary print">列印</button></div>

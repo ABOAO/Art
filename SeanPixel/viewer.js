@@ -44,14 +44,16 @@
     const coverCenterY = height * 0.333;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let flightActive = false;
-    let introTimer = 0;
     let animation = 0;
 
     function paint() {
       const displayWidth = width * scale;
       const displayHeight = height * scale;
-      left = displayWidth <= viewportWidth ? (viewportWidth - displayWidth) / 2 : clamp(left, viewportWidth / 2 - displayWidth, viewportWidth / 2);
-      top = displayHeight <= viewportHeight ? (viewportHeight - displayHeight) / 2 : clamp(top, viewportHeight / 2 - displayHeight, viewportHeight / 2);
+      // Keep the viewport centre on the photograph, including while a growing
+      // portrait still has margins. Snapping a narrow image to the middle here
+      // would break the camera path at the instant it fills the screen.
+      left = clamp(left, viewportWidth / 2 - displayWidth, viewportWidth / 2);
+      top = clamp(top, viewportHeight / 2 - displayHeight, viewportHeight / 2);
       Object.assign(frame.style, {
         width: displayWidth + "px",
         height: displayHeight + "px",
@@ -102,8 +104,6 @@
       const nextHeight = stage.clientHeight;
       if (!nextWidth || !nextHeight || (viewportWidth === nextWidth && viewportHeight === nextHeight)) return;
       const initial = !viewportWidth;
-      const finishFlight = flightActive;
-      cancelFlight();
       const centerX = initial ? width / 2 : (viewportWidth / 2 - left) / scale;
       const centerY = initial ? coverCenterY : (viewportHeight / 2 - top) / scale;
       const selectedWasVisible = selectedX !== undefined && isVisible(selectedX, selectedY);
@@ -112,14 +112,12 @@
       viewportHeight = nextHeight;
       baseScale = Math.max(nextWidth / width, nextHeight / height);
       fitScale = Math.min(nextWidth / width, nextHeight / height);
+      // The active flight samples these updated dimensions on its next frame.
+      if (flightActive) return;
+      cancelAnimationFrame(animation);
       scale = clamp(baseScale * zoomRatio, Math.min(baseScale, fitScale), maxScale);
       centerAt(centerX, centerY);
       if (selectedWasVisible && !isVisible(selectedX, selectedY)) centerAt(selectedX + 0.5, selectedY + 0.5);
-      if (finishFlight) {
-        const cell = grains.cellAt(selectedX, selectedY);
-        scale = fragmentScale(cell);
-        centerAt(cell.left + cell.width / 2, cell.top + cell.height / 2);
-      }
       paint();
     }
 
@@ -158,46 +156,48 @@
     }
 
     function cancelFlight() {
-      clearTimeout(introTimer);
       cancelAnimationFrame(animation);
-      introTimer = 0;
       animation = 0;
       setFlight(false);
     }
 
-    // Spring progression in image space. Logarithmic zoom covers equal ratios in equal time.
-    function spring(elapsed, duration, stiffness) {
-      const t = clamp(elapsed / duration, 0, 1);
-      return Math.expm1(-stiffness * t) / Math.expm1(-stiffness);
+    function selectedCell() {
+      return selectedX === undefined ? null : grains.cellAt(selectedX, selectedY);
     }
 
-    function moveTo(targetScale, targetX, targetY, slow = false, anchorZoom = false) {
+    function cellCenter(cell) {
+      return { x: cell.left + cell.width / 2, y: cell.top + cell.height / 2 };
+    }
+
+    function moveTo(targetScale, targetX, targetY, { anchor, flightCell } = {}) {
       cancelAnimationFrame(animation);
+      const cell = selectedCell();
+      const focus = anchor || (cell ? cellCenter(cell) : { x: targetX, y: targetY });
       const startScale = scale;
+      const startFit = fitScale;
       const startX = (viewportWidth / 2 - left) / scale;
       const startY = (viewportHeight / 2 - top) / scale;
-      const duration = slow ? 6000 : 1200;
-      const stiffness = slow ? 1.8 : 6.5;
+      const duration = flightCell ? 2400 : 500;
       const start = performance.now();
 
       function step(now) {
-        const elapsed = now - start;
-        if (reducedMotion.matches || elapsed >= duration) {
-          scale = targetScale;
-          centerAt(targetX, targetY);
-          paint();
+        const t = reducedMotion.matches ? 1 : clamp((now - start) / duration, 0, 1);
+        const progress = t * t * (3 - 2 * t);
+        const from = flightCell ? startScale * fitScale / startFit : startScale;
+        const to = flightCell ? fragmentScale(flightCell) : targetScale;
+        scale = from * Math.pow(to / from, progress);
+        // Interpolate the fragment's position on screen, then solve the camera
+        // translation. A shared progress keeps the marker on one continuous
+        // path even when the magnification spans several orders of magnitude.
+        const fromDX = (focus.x - startX) * from, toDX = (focus.x - targetX) * to;
+        const fromDY = (focus.y - startY) * from, toDY = (focus.y - targetY) * to;
+        centerAt(focus.x - (fromDX + (toDX - fromDX) * progress) / scale,
+                 focus.y - (fromDY + (toDY - fromDY) * progress) / scale);
+        paint();
+        if (t === 1) {
           animation = 0;
           setFlight(false);
-          return;
-        }
-        const zoom = spring(elapsed, duration, stiffness);
-        scale = startScale * Math.pow(targetScale / startScale, zoom);
-        // An anchored click keeps the same image coordinate under the pointer throughout the zoom.
-        const pan = anchorZoom ? (1 / startScale - 1 / scale) / (1 / startScale - 1 / targetScale)
-          : spring(elapsed, 1200, 6.5);
-        centerAt(startX + (targetX - startX) * pan, startY + (targetY - startY) * pan);
-        paint();
-        animation = requestAnimationFrame(step);
+        } else animation = requestAnimationFrame(step);
       }
       step(start);
     }
@@ -221,13 +221,29 @@
       paint();
     }
 
-    function zoom(factor, at = { x: viewportWidth / 2, y: viewportHeight / 2 }) {
+    function zoom(factor, at) {
       if (flightActive || !Number.isFinite(factor) || factor <= 0) return;
       const target = clamp(scale * factor, Math.min(fitScale, baseScale), maxScale);
       if (target === scale) return;
+      const cell = selectedCell();
+      if (!at && cell) {
+        const anchor = cellCenter(cell);
+        const limit = factor > 1 ? maxScale : fitScale;
+        const remaining = Math.log(target / scale) / Math.log(limit / scale);
+        const offsetX = left + anchor.x * scale - viewportWidth / 2;
+        const offsetY = top + anchor.y * scale - viewportHeight / 2;
+        const endX = factor > 1 ? 0 : (anchor.x - width / 2) * fitScale;
+        const endY = factor > 1 ? 0 : (anchor.y - height / 2) * fitScale;
+        const x = anchor.x - (offsetX + (endX - offsetX) * remaining) / target;
+        const y = anchor.y - (offsetY + (endY - offsetY) * remaining) / target;
+        moveTo(target, x, y, { anchor });
+        return;
+      }
+      at ||= { x: viewportWidth / 2, y: viewportHeight / 2 };
+      const anchor = { x: (at.x - left) / scale, y: (at.y - top) / scale };
       const x = (at.x - left) / scale + (viewportWidth / 2 - at.x) / target;
       const y = (at.y - top) / scale + (viewportHeight / 2 - at.y) / target;
-      moveTo(target, x, y, false, true);
+      moveTo(target, x, y, { anchor });
     }
 
     function pan(dx, dy) {
@@ -242,8 +258,9 @@
 
     function focusPixel() {
       if (flightActive || selectedX === undefined) return;
-      const cell = grains.cellAt(selectedX, selectedY);
-      moveTo(fragmentScale(cell), cell.left + cell.width / 2, cell.top + cell.height / 2);
+      const cell = selectedCell();
+      const center = cellCenter(cell);
+      moveTo(fragmentScale(cell), center.x, center.y);
     }
 
     function flyToPixel(x, y) {
@@ -253,17 +270,10 @@
       resize();
       pointers.clear();
       mark(x, y);
-      const cell = grains.cellAt(selectedX, selectedY);
-      const approach = () => moveTo(fragmentScale(cell), cell.left + cell.width / 2, cell.top + cell.height / 2, true);
-      if (reducedMotion.matches) {
-        approach();
-        return;
-      }
+      const cell = selectedCell();
+      const center = cellCenter(cell);
       setFlight(true);
-      scale = fitScale;
-      centerAt(width / 2, height / 2);
-      paint();
-      introTimer = setTimeout(approach, 2400);
+      moveTo(fragmentScale(cell), center.x, center.y, { flightCell: cell });
     }
 
     function localPoint(event) {

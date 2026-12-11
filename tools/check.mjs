@@ -51,7 +51,7 @@ async function checkHTML(file) {
 }
 
 await checkHTML(path.join(root, 'index.html'));
-for (const name of [...artworks, 'Gym', 'Work01']) {
+for (const name of [...artworks, 'Gym', 'Work01', 'SeanPixel']) {
   if (!entries.has(name)) throw new Error(`Missing gallery link to ${name}/`);
 }
 for (const name of entries) {

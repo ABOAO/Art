@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#08090b">
+  <meta name="description" content="隨機領取 Sean 肖像中的一小片原照，下載你的照片碎片與認養證書，再用編號找出它在原圖的位置。">
+  <title>Adopt a Pixel · SeanPixel 像素認養計畫</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="claim.css">
+  <script src="grains.js" defer></script>
+  <script src="viewer.js" defer></script>
+  <script src="certificate.js" defer></script>
+  <script src="sheets-config.js" defer></script>
+  <script src="registry.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-logo" viewBox="0 0 28 28"><path fill="currentColor" stroke="none" d="M8 0h12v4H8zM4 4h8v4H4zm12 0h8v4h-8zM0 8h8v8H0zm8 4h12v4H8zm12 0h8v8h-8zM4 20h8v4H4zm12 0h8v4h-8zM8 24h12v4H8z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4-6 4z"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6m5-3h8m-4-4v8"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3.5 3.5h6v6h-6zm11 0h6v6h-6zm-11 11h6v6h-6zm11 0h6v6h-6z"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3.5 8.5v-5h5m7 0h5v5m0 7v5h-5m-7 0h-5v-5"/><rect x="8.5" y="6.5" width="7" height="11" rx=".5"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-6 6M10 20H4v-6m0 6 6-6"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 6h3c4 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c1.6 0 3-1.8 4.4-4.3M14 8.3C15.2 6.8 16.6 6 18 6h3m-4-4 4 4-4 4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m4 3 5 17 3-7 7-3z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5"/></symbol>
+  </svg>
+  <header class="top"><div class="wrap top-inner">
+    <a class="brand" href="./" aria-label="SeanPixel 首頁"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>SeanPixel<span class="brand-period">.</span></span></a>
+    <nav aria-label="主要導覽">
+      <button id="search-open"><svg aria-hidden="true"><use href="#i-search"/></svg>尋找碎片</button>
+      <button id="collection-open"><svg aria-hidden="true"><use href="#i-book"/></svg>我的收藏<span class="count" id="mine-count">0</span></button>
+    </nav>
+  </div></header>
+  <main class="wrap">
+    <div class="hero">
+      <section class="intro" aria-labelledby="cover-title">
+        <div class="project-label"><i aria-hidden="true"></i>互動攝影計畫</div>
+        <h1 id="cover-title" lang="en" aria-label="Adopt a Pixel."><span>Adopt a</span><em>Pixel.</em><i class="liquid-tiles" aria-hidden="true"></i></h1>
+        <p>一張肖像，<strong>411</strong> 片可以收藏的原照。<br>隨機領取一片，找到它在照片裡的位置。</p>
+        <a class="cover-action" href="#inspector">領取我的碎片<span aria-hidden="true">↘</span></a>
+      </section>
+      <section class="viewer" id="viewer-panel" aria-labelledby="viewer-title">
+        <header class="viewer-head">
+          <h2 id="viewer-title"><svg aria-hidden="true"><use href="#i-target"/></svg><span lang="en">PORTRAIT.JPG</span></h2>
+          <div class="file-label">
+            <button id="viewer-enter" class="viewer-button" aria-haspopup="dialog">開啟檢視器<svg aria-hidden="true"><use href="#i-full"/></svg></button>
+            <button id="viewer-search" class="viewer-button explorer-only" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-search"/></svg>尋找碎片</button>
+            <button id="viewer-exit" class="viewer-button explorer-only" title="離開檢視器"><svg aria-hidden="true"><use href="#i-close"/></svg>返回</button>
+          </div>
+        </header>
+        <div class="screen">
+          <div id="stage" tabindex="0" role="group" aria-label="Sean 的原始肖像與照片碎片位置" aria-describedby="stage-help">
+            <div id="image-frame"><img id="portrait" src="portrait.jpg" width="591" height="1280" alt="Sean 戴白色棒球帽與透明鏡框、穿深色外套的肖像。" draggable="false"><div id="marker" hidden aria-hidden="true"><span id="marker-label"></span></div></div>
+          </div>
+          <aside class="sample-strip" aria-label="可定位的原照碎片樣本">
+            <h3>碎片樣本</h3>
+            <div class="samples">
+              <button type="button" data-sample="cap" aria-label="檢視帽子刺繡的碎片"><canvas aria-hidden="true"></canvas></button>
+              <button type="button" data-sample="glasses" aria-label="檢視眼鏡的碎片"><canvas aria-hidden="true"></canvas></button>
+              <button type="button" data-sample="strap" aria-label="檢視橘色掛帶的碎片"><canvas aria-hidden="true"></canvas></button>
+            </div>
+            <span class="sample-size">點選定位</span>
+          </aside>
+          <span class="reg r1"></span><span class="reg r2"></span><span class="reg r3"></span><span class="reg r4"></span>
+          <div class="zoom-tools explorer-only" role="group" aria-label="影像檢視工具">
+            <button id="fit" aria-label="顯示全圖" title="顯示全圖"><svg><use href="#i-fit"/></svg></button>
+            <button id="focus" aria-label="回到這片照片" title="回到這片照片" disabled><svg><use href="#i-target"/></svg></button>
+            <button id="zoom-out" aria-label="縮小" title="縮小"><svg><use href="#i-minus"/></svg></button>
+            <output id="zoom-value" aria-label="縮放比例">100%</output>
+            <button id="zoom-in" aria-label="放大" title="放大"><svg><use href="#i-plus"/></svg></button>
+            <button id="full" aria-label="切換全螢幕" title="切換全螢幕"><svg><use href="#i-full"/></svg></button>
+          </div>
+        </div>
+        <footer class="viewer-foot">
+          <span id="stage-help"><svg aria-hidden="true"><use href="#i-grid"/></svg>全圖 411 片</span>
+          <span class="viewer-readout" id="viewer-readout" aria-live="polite" hidden><strong id="pixel-id"></strong><span id="hex"></span></span>
+          <span class="mono file-size">591 × 1280 PX</span>
+          <button id="card-open" class="viewer-button explorer-only" disabled><svg aria-hidden="true"><use href="#i-book"/></svg>收藏卡</button>
+        </footer>
+      </section>
+    </div>
+    <section class="inspector" id="inspector" aria-label="照片碎片領取與證書" tabindex="-1">
+      <div id="claim-pane">
+        <div class="claim-copy">
+          <header class="inspector-head"><h2 id="claim-title">領取一片原照</h2><svg aria-hidden="true"><use href="#i-grid"/></svg></header>
+          <p class="claim-description">填寫姓名與信箱，隨機領取一小片原照，連同具名證書一起收藏。</p>
+          <button id="recover-open" class="text-action">找回我的證書<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </div>
+        <form id="adopt-form">
+          <div class="name-fields">
+            <label>姓氏或完整姓名<input name="name" autocomplete="family-name" maxlength="60" placeholder="姓氏或暱稱"></label>
+            <label>名字（選填）<input name="given" autocomplete="given-name" maxlength="40" placeholder="名字"></label>
+          </div>
+          <label>電子郵件<input name="email" autocomplete="email" type="email" maxlength="254" placeholder="you@example.com" required></label>
+          <p class="form-hint">每個信箱可領取一片，請記下認養時的姓名與信箱，以便找回證書。</p>
+          <p class="mode-hint" role="status"></p><button type="button" class="text-action registry-retry" hidden>重新連線</button>
+          <p class="form-status" role="status"></p>
+          <button class="primary" id="claim-button" type="submit" disabled>領取照片碎片<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </form>
+      </div>
+      <div id="claim-result" hidden>
+        <header class="inspector-head"><h2 id="issue-title" tabindex="-1">已領取照片碎片</h2><svg aria-hidden="true"><use href="#i-book"/></svg></header>
+        <div class="fragment-summary">
+          <canvas id="issue-fragment" aria-label="領到的原照碎片放大預覽"></canvas>
+          <div><p id="issue-id" class="issue-id"></p><span id="fragment-size" class="mono"></span></div>
+        </div>
+        <div class="art-preview" aria-label="認養證書預覽"></div><p class="form-status" role="status"></p>
+        <div class="result-tools">
+          <button type="button" class="primary download-fragment"><svg aria-hidden="true"><use href="#i-download"/></svg>下載原尺寸碎片 PNG</button>
+          <button type="button" class="secondary download">下載證書</button>
+        </div>
+        <button class="secondary locate"><svg aria-hidden="true"><use href="#i-target"/></svg>在照片中尋找</button>
+        <div class="issue-links"><button class="text-action print">列印證書</button><button class="text-action again">返回領取表單<svg aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+      </div>
+    </section>
+    <footer class="archive-foot">
+      <span><svg aria-hidden="true"><use href="#i-grid"/></svg><b id="claimed-count">—</b> 片已領取<span id="mode-note"></span></span>
+      <button id="help-open"><svg><use href="#i-info"/></svg>使用說明</button>
+    </footer>
+    <div id="page-status" role="status" class="status-line"></div>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="modal-head"><h2 id="modal-title"></h2><button class="icon-btn close" id="close" aria-label="關閉"><svg><use href="#i-close"/></svg></button></div>
+    <div id="modal-body"></div>
+  </dialog>
+  <template id="search-template">
+    <div class="tabs" role="group" aria-label="查詢方式"><button data-tab="id" aria-pressed="true">用碎片編號定位</button><button data-tab="recover" aria-pressed="false">找回認養證書</button></div>
+    <form id="find-form">
+      <label>碎片編號<input name="pixel" inputmode="numeric" maxlength="12" placeholder="輸入證書上的碎片編號" required></label>
+      <p class="form-hint">鏡頭會從完整肖像放大，標出這個編號對應的照片範圍。</p>
+      <p class="form-status" role="status"></p><button class="primary">定位碎片<svg aria-hidden="true"><use href="#i-target"/></svg></button>
+    </form>
+    <button type="button" class="text-action" id="to-claim">還沒有編號？領取一片照片 →</button>
+    <form id="recover-form" hidden>
+      <div class="name-fields"><label>認養時的姓氏或完整姓名<input name="name" maxlength="60" autocomplete="family-name"></label><label>名字（選填）<input name="given" maxlength="40" autocomplete="given-name"></label></div>
+      <label>認養時的電子郵件<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+      <p class="mode-hint" role="status"></p><button type="button" class="text-action registry-retry" hidden>重新連線</button>
+      <p class="form-status" role="status"></p><button class="primary">找回證書<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    </form>
+    <p class="search-credit">影像為 Sean 的肖像。互動靈感來自 <a href="https://science.nasa.gov/mission/roman-space-telescope/adopt-a-pixel/" target="_blank" rel="noopener noreferrer" lang="en">NASA Adopt a Pixel</a>。</p>
+  </template>
+  <template id="result-template">
+    <div class="tabs" role="group" aria-label="下載內容"><button data-view="certificate" aria-pressed="true">認養證書</button><button data-view="card" aria-pressed="false">碎片收藏卡</button></div>
+    <div class="art-preview"></div><p class="form-status" role="status"></p><div class="result-tools"><button class="primary download"><svg><use href="#i-download"/></svg>下載 PNG</button><button class="secondary print">列印</button></div>
+    <button type="button" class="text-action download-fragment"><svg aria-hidden="true"><use href="#i-download"/></svg>下載原尺寸碎片 PNG</button>
+    <button class="text-action locate">回到照片定位<svg><use href="#i-target"/></svg></button>
+  </template>
+</body>
+</html>

@@ -2,6 +2,22 @@
 
 七件可獨立探索的網頁作品，以 Three.js、Canvas 與流體模擬呈現。首頁提供作品預覽；每件作品都有「ART」返回首頁、「作品」切換與「暫停／繼續」。
 
+## 在 GitHub 上發佈與更新
+
+1. 用有管理權限的帳號開啟儲存庫的 **Settings → Pages → Build and deployment**，將 **Source** 選為 **GitHub Actions**。公開儲存庫可使用 GitHub Free，私人儲存庫需要 GitHub Pro、Team 或 Enterprise 等支援方案。[ART 的 Pages 設定](https://github.com/ABOAO/Art/settings/pages) · [GitHub 官方說明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+2. 第一次發佈時，把作品原始碼、素材、`tools/`、`tests/` 與 `.github/workflows/pages.yml` 一起提交並推送至 `main`。GitHub 會從原始碼編譯 Work01 靜態測驗、執行測試、建置並檢查 `dist/`，最後只上傳 `dist/` 的網站內容。[部署流程](.github/workflows/pages.yml)
+3. 到 **Actions → Deploy ART to GitHub Pages** 查看進度。等 `deploy` 顯示綠色勾號後，從該次部署開啟網站。此儲存庫的預設首頁為 [ART 作品集](https://aboao.github.io/Art/)。若先推送才啟用 Pages，可回到此流程按 **Run workflow**，選 `main` 重新部署。
+
+日後可直接在 GitHub 開啟作品檔案，例如 `SeanPixel/index.html`，按鉛筆編輯，再按 **Commit changes**。變更進入 `main` 就會自動發佈。透過 pull request 修改時，可先查看建置與測試結果再合併。[在 GitHub 編輯檔案](https://docs.github.com/en/repositories/working-with-files/managing-files/editing-files)
+
+若想在瀏覽器裡邊改邊看，可從 **Code → Codespaces** 開啟開發環境，在根目錄執行 `npm start`，然後從 **Ports** 開啟 `8765` 的預覽網址。[Codespaces 連接埠說明](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+
+| 作品或功能 | 發佈後的運作方式 |
+| --- | --- |
+| 七件主作品、Gym 三款遊戲 | 訪客從 Pages 直接操作。Gym 體感模式需在 HTTPS 頁面允許相機。 |
+| SeanPixel 照片與領取證書 | 頁面由 Pages 提供。領取與找回會連到 `SeanPixel/sheets-config.js` 指定的 Google Apps Script，共用名冊存放在 Google 試算表。 |
+| Work01 旅行人格測驗 | Pages 提供十題測驗與結果。若要啟用 LINE、好友推薦、抽獎和管理後台，可在 Vercel 匯入同一個儲存庫，將 **Root Directory** 設為 `Work01`，並依活動說明設定 Supabase 與 LINE。[Work01 上線設定](Work01/README.md#上線設定) |
+
 ## 開啟作品
 
 在專案根目錄執行，不需安裝 npm 套件：
@@ -10,7 +26,9 @@
 npm start
 ```
 
-或直接執行 `python3 -m http.server 8765 --bind 127.0.0.1`，再開啟 **http://127.0.0.1:8765/**。請透過 HTTP 開啟，避免 `file://` 阻擋模組與貼圖。
+開啟 **http://127.0.0.1:8765/**。請透過 HTTP 開啟，避免 `file://` 阻擋模組與貼圖。
+
+[SeanPixel 照片碎片](SeanPixel/index.html) 將整張肖像切成 411 片。照片分成 30 橫列，每列 13 或 14 片，每片保留原照上寬 42 至 46 像素、高 42 或 43 像素的範圍。每個信箱可隨機領取一片，下載原尺寸 PNG 與具名證書，再用碎片編號找到它在原照上的位置。名冊設定請參閱下方的「SeanPixel 領取名冊」。
 
 首頁也可進入獨立的 [Work01 旅行人格測驗](Work01/index.html)。靜態版可完成十題與查看旅行結果，題目和計分取自同一套 Next.js 原始碼。LINE、推薦與抽獎活動的啟動方式見 [Work01 說明](Work01/README.md)。
 
@@ -23,6 +41,25 @@ npm start
 [飛越水管 Flappy Bird](Gym/flappy.html) 可選深蹲或伏地挺身。完成一次動作，小鳥就拍翅上升一次。穿過一對水管得一分，碰到水管、地面或畫面頂端就結束本局。也可以按空白鍵或點遊戲畫面拍翅。
 
 執行 `npm run build` 會將七件作品、遊戲、測驗和共用素材整理到根目錄的 `dist/`。執行 `npm run preview`，即可在 **http://127.0.0.1:4173/** 查看這份可發佈的靜態網站。
+
+## SeanPixel 領取名冊
+
+網站已連上 Google 試算表的 `Adoptions` 工作表。每列記錄信箱的 SHA-256 雜湊、證書姓名、碎片編號及領取時間。系統會先去除信箱前後空白並統一大小寫，所以同一信箱換瀏覽器或再次送出時，仍會對應到原來那一片。輸入原姓名和信箱即可找回證書。
+
+日常使用可直接開啟網站。需要重新建立部署或更換名冊時，依下列步驟設定。
+
+1. 用擁有者帳號開啟名冊，從「擴充功能 → Apps Script」進入繫結此試算表的專案。[SeanPixel Google 試算表](https://docs.google.com/spreadsheets/d/1sVeEMZhy05CQfCBnUmywgjC4jnGb3QEGE4ufaNVctnQ/edit)
+2. 將專案內的程式碼貼入 Apps Script 編輯器中的 `Code.gs` 並儲存。在函式選單選取 `setupSeanPixel`，執行一次並完成 Google 授權。它會設定名冊的試算表 ID 並檢查 `Adoptions` 欄位。[Apps Script 程式碼](tools/seanpixel_sheets/Code.gs)
+3. 選「部署 → 新增部署作業」，類型選「網頁應用程式」，「執行身分」選「我」，「誰可以存取」選「所有人（Anyone）」。部署後複製以 `/exec` 結尾的網頁應用程式網址。試算表本身的共用權限可維持私人。
+4. 把下方雙引號中的範例網址換成剛複製的網址，儲存至設定檔。[SeanPixel 連線設定](SeanPixel/sheets-config.js)
+
+```js
+window.SEANPIXEL_SHEETS_URL = "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec";
+```
+
+執行 `npm start` 會從原始檔啟動 Python 代理，預設使用上述設定檔。也可以在啟動前設定同名環境變數 `SEANPIXEL_SHEETS_URL`，代理會優先使用它。更新設定後請重新啟動代理。要預覽發佈版，先執行 `npm run build` 再執行 `npm run preview`，即可在瀏覽器開啟作品。[SeanPixel 本機預覽](http://127.0.0.1:4173/SeanPixel/)
+
+純靜態主機可直接部署 `dist/`。發佈檔會帶入建置時設定檔中的 Apps Script 網址。網站暫時無法連上名冊時，可繼續看照片及此瀏覽器已快取的證書，恢復連線後按「重新連線」即可領取或找回。
 
 ## 七件作品
 

@@ -7,6 +7,16 @@
     ["Onepiece", "世界航行", "海洋與草帽一伙"], ["SplashInk", "墨流", "水面上的色彩"],
     ["SadWheels", "Sad Wheels", "股票走勢的騎乘旅程"]
   ];
+  const selectorEntries = [
+    ...artworks.map(([id, name, description]) => [
+      id + "/", name, description, "shared/previews/thumb/" + id + ".webp"
+    ]),
+    ["SeanPixel/", "SeanPixel 照片碎片", "領取肖像的一片與具名證書", "SeanPixel/portrait.jpg"],
+    ["Work01/", "旅行人格測驗", "找出你的旅行風格", "Work01/public/art/coastal-railway.webp"],
+    ["Gym/runner.html", "體感跑酷", "用運動跳過障礙、收集金幣", "Gym/assets/runner-cover.png"],
+    ["Gym/fishing.html", "平板撐釣魚", "等魚上鉤，起身收竿", "Gym/assets/fishing-cover.png"],
+    ["Gym/flappy.html", "飛越水管", "深蹲或伏地挺身讓小鳥拍翅", "Gym/assets/flappy-cover.png"]
+  ];
   const assetBase = new URL("../", document.currentScript.src);
   let manualPause = false, dialogOpen = false, contextLost = false, pageHidden = false;
   const paused = () => manualPause || dialogOpen || contextLost || pageHidden || document.hidden;
@@ -132,22 +142,24 @@
     close.className = "art-close"; close.onclick = () => dialog.close();
     const list = document.createElement("div"); list.className = "art-links";
     function populateSelector() {
-      for (const [id, name, description] of artworks) {
-        const link = document.createElement("a"); link.href = new URL(id + "/", assetBase).href;
+      for (const [path, name, description, image] of selectorEntries) {
+        const link = document.createElement("a"); link.href = new URL(path, assetBase).href;
         const preview = document.createElement("img");
-        preview.src = new URL("shared/previews/thumb/" + id + ".webp", assetBase).href;
+        preview.src = new URL(image, assetBase).href;
         preview.alt = ""; preview.width = 52; preview.height = 52; preview.decoding = "async";
         const copy = document.createElement("div");
         const label = document.createElement("strong"); label.textContent = name;
         const sub = document.createElement("span"); sub.textContent = description;
-        if (current === id) {
+        if (path === current + "/") {
           link.setAttribute("aria-current", "page");
           sub.textContent = "目前作品";
         }
         copy.append(label, sub); link.append(preview, copy); list.append(link);
       }
     }
-    header.append(title, close); dialog.append(header, list); document.body.append(dialog);
+    const lobby = document.createElement("a");
+    lobby.className = "art-lobby"; lobby.href = new URL("Gym/", assetBase).href; lobby.textContent = "進入體感遊戲室";
+    header.append(title, close); dialog.append(header, list, lobby); document.body.append(dialog);
     selector.onclick = () => {
       if (!list.childElementCount) populateSelector();
       dialog.showModal();

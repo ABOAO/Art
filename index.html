@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="七件可以親手探索的網頁互動藝術。走進莫內的花園、跟著魚群穿越信義區，或為枯山水耙出新的沙紋。">
+  <meta name="description" content="探索 12 件互動作品。走進莫內的花園、收藏一片肖像、測出你的旅行人格，或用身體操作三款像素遊戲。">
   <meta name="theme-color" content="#f6f4ee">
   <title>ART · 互動藝術作品集</title>
   <link rel="icon" href="shared/favicon.svg" type="image/svg+xml">
@@ -14,14 +14,14 @@
   <header class="masthead">
     <a class="wordmark" href="./" aria-label="ART 首頁">ART<span>.</span></a>
     <span class="site-name">互動藝術作品集</span>
-    <a class="index-link" href="#collection">瀏覽作品 <span aria-hidden="true">↓</span></a>
+    <a class="index-link" href="#collection">全部作品 <span aria-hidden="true">↓</span></a>
   </header>
 
   <main id="main">
     <section class="feature" aria-labelledby="title">
       <div class="feature-copy">
         <h1 id="title">把世界，<br><em>留在指尖。</em></h1>
-        <p>走進一幅畫，讓一座城市游動。<br>用滑鼠或指尖，探索七件作品。</p>
+        <p>走進一幅畫，讓一座城市游動。<br>用指尖與身體，探索 12 件互動作品。</p>
         <a class="feature-action" href="Paintings/">走進名畫 <span aria-hidden="true">↗</span></a>
       </div>
       <a class="feature-image" href="Paintings/" aria-label="進入走進名畫，探索莫內的花園">
@@ -32,14 +32,22 @@
 
     <section id="collection" aria-labelledby="collection-title">
       <div class="collection-head">
-        <h2 id="collection-title">探索更多作品</h2>
-        <nav class="collection-links" aria-label="更多互動體驗">
-          <a href="SeanPixel/">領取照片碎片 <span aria-hidden="true">↗</span></a>
-          <a href="Gym/">體感遊戲室 <span aria-hidden="true">↗</span></a>
-          <a href="Work01/">旅行人格測驗 <span aria-hidden="true">↗</span></a>
-        </nav>
+        <h2 id="collection-title">全部作品</h2>
+        <a href="Gym/">體感遊戲室 <span lang="en">Pulse Arcade</span> <span aria-hidden="true">↗</span></a>
       </div>
       <div class="collection-grid">
+        <a class="art-card" href="SeanPixel/">
+          <img class="portrait-preview" src="SeanPixel/portrait.jpg" width="591" height="1280" alt="Sean 戴著白色棒球帽與透明鏡框的肖像。" loading="lazy" decoding="async">
+          <h3>照片碎片 <i lang="en">SeanPixel</i></h3><p>從一張肖像領取一片碎片，找到它在原照裡的位置。</p>
+        </a>
+        <a class="art-card" href="Work01/">
+          <img src="Work01/public/art/coastal-railway.webp" width="1200" height="600" alt="一列紅色火車行駛在山海之間。" loading="lazy" decoding="async">
+          <h3>旅行人格測驗 <i lang="en">Work01</i></h3><p>回答十個日常選擇，看看哪個國家最合你的旅行步調。</p>
+        </a>
+        <a class="art-card" href="Paintings/">
+          <img src="shared/previews/compact/Paintings.webp" width="480" height="299" alt="莫內花園的拱橋橫跨睡蓮池。" loading="lazy" decoding="async">
+          <h3>走進名畫 <i lang="en">Paintings</i></h3><p>環視莫內的花園，或走進梵谷的星夜。</p>
+        </a>
         <a class="art-card" href="Fish/">
           <img src="shared/previews/Fish.jpg" srcset="shared/previews/compact/Fish.webp 480w, shared/previews/Fish.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="一尾紅色大魚在台北 101 塔下，穿過沿街游動的發光魚群。" width="1125" height="700" loading="lazy" decoding="async">
           <h3>魚群 <i lang="en">Fish</i></h3><p>跟著魚群穿過信義區，從高空俯瞰街道。</p>
@@ -63,6 +71,18 @@
         <a class="art-card" href="SadWheels/">
           <img src="shared/previews/SadWheels.jpg" srcset="shared/previews/compact/SadWheels.webp 480w, shared/previews/SadWheels.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="騎士沿著股票走勢構成的賽道前進。" width="1125" height="700" loading="lazy" decoding="async">
           <h3 lang="en">Sad Wheels</h3><p>騎上股票走勢，在起伏之間找到平衡。</p>
+        </a>
+        <a class="art-card" href="Gym/runner.html">
+          <img class="game-preview" src="Gym/assets/runner-cover.png" width="360" height="168" alt="草原上的像素跑者、浮空磚塊與金幣。" loading="lazy" decoding="async">
+          <h3>體感跑酷 <i lang="en">Motion Runner</i></h3><p>每完成一次動作就跳一下，收集金幣奔向終點旗。</p>
+        </a>
+        <a class="art-card" href="Gym/fishing.html">
+          <img class="game-preview" src="Gym/assets/fishing-cover.png" width="360" height="168" alt="湖畔木棧橋上的釣客與浮標。" loading="lazy" decoding="async">
+          <h3>平板撐釣魚 <i lang="en">Plank Fishing</i></h3><p>用平板撐等魚咬餌，抓準上鉤的時機起身收竿。</p>
+        </a>
+        <a class="art-card" href="Gym/flappy.html">
+          <img class="game-preview" src="Gym/assets/flappy-cover.png" width="360" height="168" alt="金黃色的小鳥飛往兩根水管之間的缺口。" loading="lazy" decoding="async">
+          <h3>飛越水管 <i lang="en">Flappy Bird</i></h3><p>深蹲或做伏地挺身，讓小鳥拍翅穿過水管。</p>
         </a>
       </div>
     </section>

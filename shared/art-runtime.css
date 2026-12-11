@@ -76,7 +76,7 @@ body[data-artwork=Fish] .attribution { bottom: 66px; }
   font: inherit;
   cursor: pointer;
 }
-.art-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 18px 18px; }
+.art-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 18px; }
 .art-links a {
   display: flex;
   align-items: center;
@@ -93,6 +93,14 @@ body[data-artwork=Fish] .attribution { bottom: 66px; }
 .art-links strong, .art-links span { display: block; }
 .art-links strong { font-size: 16px; font-weight: 550; }
 .art-links span { color: #bdcabe; font-size: 12px; margin-top: 3px; }
+#art-selector .art-lobby {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 18px 8px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
 #art-recovery {
   position: fixed;
   inset: 0;

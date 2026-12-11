@@ -1,6 +1,6 @@
 # ART · 互動藝術作品集
 
-七件可獨立探索的網頁作品，以 Three.js、Canvas 與流體模擬呈現。首頁提供作品預覽；每件作品都有「ART」返回首頁、「作品」切換與「暫停／繼續」。
+首頁列出 12 件可直接開啟的作品，包括七件互動藝術、SeanPixel 照片碎片、旅行人格測驗與三款體感遊戲。七件互動藝術共用「ART」返回首頁、「作品」切換與「暫停／繼續」。[瀏覽全部作品](https://aboao.github.io/Art/#collection)
 
 ## 在 GitHub 上發佈與更新
 
@@ -61,7 +61,7 @@ window.SEANPIXEL_SHEETS_URL = "https://script.google.com/macros/s/YOUR_DEPLOYMEN
 
 純靜態主機可直接部署 `dist/`。發佈檔會帶入建置時設定檔中的 Apps Script 網址。網站暫時無法連上名冊時，可繼續看照片及此瀏覽器已快取的證書，恢復連線後按「重新連線」即可領取或找回。
 
-## 七件作品
+## 互動藝術
 
 | 作品 | 入口 | 操作 |
 | --- | --- | --- |

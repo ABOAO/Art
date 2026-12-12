@@ -3,90 +3,184 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="探索 12 件互動作品。走進莫內的花園、收藏一片肖像、測出你的旅行人格，或用身體操作三款像素遊戲。">
-  <meta name="theme-color" content="#f6f4ee">
-  <title>ART · 互動藝術作品集</title>
+  <meta name="description" content="夢境畫廊收藏 12 件互動作品。走進莫內的花園，耙出庭園的沙紋，或跟著魚群穿過城市。">
+  <meta name="theme-color" content="#15151f">
+  <title>夢境畫廊 · ART. 互動藝術作品集</title>
   <link rel="icon" href="shared/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="shared/gallery.css">
+  <link rel="stylesheet" href="shared/gallery-collection.css">
+  <script src="shared/gallery.js" defer></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳到主要內容</a>
   <header class="masthead">
-    <a class="wordmark" href="./" aria-label="ART 首頁">ART<span>.</span></a>
-    <span class="site-name">互動藝術作品集</span>
-    <a class="index-link" href="#collection">全部作品 <span aria-hidden="true">↓</span></a>
+    <div class="masthead-inner">
+      <a class="brand" href="./" aria-label="ART. 互動美術館首頁">
+        <span class="arch-mark" aria-hidden="true"><i></i></span>
+        <span class="wordmark" lang="en">ART.</span>
+        <span class="brand-name">互動美術館</span>
+      </a>
+      <nav class="site-nav" aria-label="主要導覽">
+        <a href="#exhibition">精選展覽</a>
+        <a href="#collection">館藏作品</a>
+        <a class="arcade-link" href="Gym/">體感遊戲室 <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
   </header>
 
   <main id="main">
-    <section class="feature" aria-labelledby="title">
-      <div class="feature-copy">
-        <h1 id="title">把世界，<br><em>留在指尖。</em></h1>
-        <p>走進一幅畫，讓一座城市游動。<br>用指尖與身體，探索 12 件互動作品。</p>
-        <a class="feature-action" href="Paintings/">走進名畫 <span aria-hidden="true">↗</span></a>
+    <section id="exhibition" class="exhibition" aria-labelledby="title">
+      <div class="sky" aria-hidden="true">
+        <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
+        <div class="stardust"></div>
+        <i class="glint glint-one"></i><i class="glint glint-two"></i><i class="glint glint-three"></i>
       </div>
-      <a class="feature-image" href="Paintings/" aria-label="進入走進名畫，探索莫內的花園">
-        <img src="shared/previews/Paintings.jpg" srcset="shared/previews/compact/Paintings.webp 480w, shared/previews/compact/Paintings-960.webp 960w, shared/previews/Paintings.jpg 1575w" sizes="(max-width: 700px) 90vw, min(55vw, 900px)" width="1575" height="980" fetchpriority="high" alt="綠色拱橋橫跨睡蓮池，粉紫花叢與柳枝倒映在水面。">
-        <span class="feature-label">莫內的花園 <i lang="en">Paintings</i></span>
-      </a>
+      <div class="feature">
+        <div class="feature-copy">
+          <div class="exhibit-label"><span class="small-star" aria-hidden="true"></span><span>線上特展</span><span class="label-line" aria-hidden="true"></span><span lang="en">Featured Exhibition</span></div>
+          <h1 id="title">夢境畫廊</h1>
+          <p class="feature-subtitle" lang="en">The Dream Gallery</p>
+          <p class="feature-description">走進畫裡，讓指尖成為風景的一部分。<br>在光影之間，探索十二件互動作品。</p>
+          <div class="feature-actions">
+            <a id="featured-action" class="feature-action" href="Paintings/" aria-label="進入作品《莫內的花園》">進入作品 <span aria-hidden="true">↗</span></a>
+            <a class="browse-action" href="#collection">瀏覽館藏 <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+        <figure class="featured-piece">
+          <div class="picture-frame">
+            <a class="framed-picture" id="featured-work" href="Paintings/" aria-label="進入作品《莫內的花園》">
+              <img src="shared/previews/Paintings.jpg" srcset="shared/previews/compact/Paintings.webp 480w, shared/previews/compact/Paintings-960.webp 960w, shared/previews/Paintings.jpg 1575w" sizes="(max-width: 760px) 87vw, min(49vw, 700px)" width="1575" height="980" fetchpriority="high" alt="莫內的花園，綠色拱橋橫跨睡蓮池，粉紫花叢與柳枝倒映在水面。">
+            </a>
+          </div>
+          <figcaption class="piece-caption">
+            <span class="piece-name" aria-live="polite" aria-atomic="true"><span class="caption-rule" aria-hidden="true"></span><span id="featured-name">莫內的花園</span><i id="featured-english" lang="en">Monet’s Garden</i></span>
+            <span class="feature-controls" data-feature-controls hidden>
+              <button type="button" data-feature-step="-1" aria-label="上一件精選作品"><span class="chevron previous" aria-hidden="true"></span></button>
+              <span class="position"><span id="featured-position">01</span><span class="position-slash"> / </span><span id="featured-total">03</span></span>
+              <button type="button" data-feature-step="1" aria-label="下一件精選作品"><span class="chevron next" aria-hidden="true"></span></button>
+            </span>
+          </figcaption>
+        </figure>
+      </div>
     </section>
 
     <section id="collection" aria-labelledby="collection-title">
       <div class="collection-head">
-        <h2 id="collection-title">全部作品</h2>
-        <a href="Gym/">體感遊戲室 <span lang="en">Pulse Arcade</span> <span aria-hidden="true">↗</span></a>
+        <div class="collection-heading">
+          <h2 id="collection-title">館藏作品</h2>
+          <i lang="en">The Collection</i>
+        </div>
+        <div class="collection-nav">
+          <div class="collection-filters" data-filters role="group" aria-label="篩選作品分類" hidden>
+            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-filter="art" aria-pressed="false">互動藝術</button>
+            <button type="button" data-filter="exploration" aria-pressed="false">探索體驗</button>
+            <button type="button" data-filter="arcade" aria-pressed="false">體感遊戲</button>
+          </div>
+          <span id="collection-count" role="status">12 件作品</span>
+        </div>
       </div>
       <div class="collection-grid">
-        <a class="art-card" href="SeanPixel/">
-          <img class="portrait-preview" src="SeanPixel/portrait.jpg" width="591" height="1280" alt="Sean 戴著白色棒球帽與透明鏡框的肖像。" loading="lazy" decoding="async">
-          <h3>照片碎片 <i lang="en">SeanPixel</i></h3><p>從一張肖像領取一片碎片，找到它在原照裡的位置。</p>
+        <a class="art-card" href="SplashInk/" data-category="art">
+          <span class="art-frame"><img src="shared/previews/SplashInk.jpg" srcset="shared/previews/compact/SplashInk.webp 480w, shared/previews/SplashInk.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="靛青與墨黑在紙色水面捲成渦紋，另一端暈開一抹朱紅。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>墨流 <i lang="en">SplashInk</i></h3>
+            <p>把墨滴進水裡，指尖滑過便留下色彩。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Work01/">
-          <img src="Work01/public/art/coastal-railway.webp" width="1200" height="600" alt="一列紅色火車行駛在山海之間。" loading="lazy" decoding="async">
-          <h3>旅行人格測驗 <i lang="en">Work01</i></h3><p>回答十個日常選擇，看看哪個國家最合你的旅行步調。</p>
+        <a class="art-card" href="Karesansui/" data-category="art">
+          <span class="art-frame"><img src="shared/previews/Karesansui.jpg" srcset="shared/previews/compact/Karesansui.webp 480w, shared/previews/Karesansui.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="秋日庭園裡，砂紋繞過苔島和景石，紅楓在牆邊轉色。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>枯山水 <i lang="en">Karesansui</i></h3>
+            <p>耙出一道沙紋，看看同一座庭園的四季。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Paintings/">
-          <img src="shared/previews/compact/Paintings.webp" width="480" height="299" alt="莫內花園的拱橋橫跨睡蓮池。" loading="lazy" decoding="async">
-          <h3>走進名畫 <i lang="en">Paintings</i></h3><p>環視莫內的花園，或走進梵谷的星夜。</p>
+        <a class="art-card" href="Fish/" data-category="exploration">
+          <span class="art-frame"><img src="shared/previews/Fish.jpg" srcset="shared/previews/compact/Fish.webp 480w, shared/previews/Fish.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="一尾紅色大魚在台北 101 塔下，穿過沿街游動的發光魚群。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>魚群 <i lang="en">Fish</i></h3>
+            <p>跟著魚群穿過信義區，從高空俯瞰街道。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Fish/">
-          <img src="shared/previews/Fish.jpg" srcset="shared/previews/compact/Fish.webp 480w, shared/previews/Fish.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="一尾紅色大魚在台北 101 塔下，穿過沿街游動的發光魚群。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3>魚群 <i lang="en">Fish</i></h3><p>跟著魚群穿過信義區，從高空俯瞰街道。</p>
+        <a class="art-card" href="Paintings/" data-category="art">
+          <span class="art-frame"><img src="shared/previews/compact/Paintings.webp" srcset="shared/previews/compact/Paintings.webp 480w, shared/previews/compact/Paintings-960.webp 960w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" width="480" height="299" alt="莫內花園的拱橋橫跨睡蓮池。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>走進名畫 <i lang="en">Paintings</i></h3>
+            <p>環視莫內的花園，或走進梵谷的星夜。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Universe/">
-          <img src="shared/previews/Universe.jpg" srcset="shared/previews/compact/Universe.webp 480w, shared/previews/Universe.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="太空中的地球、雲層與大氣光暈。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3>宇宙 <i lang="en">Universe</i></h3><p>環繞星球，從遙遠的世界回望地球。</p>
+        <a class="art-card" href="Universe/" data-category="exploration">
+          <span class="art-frame"><img src="shared/previews/Universe.jpg" srcset="shared/previews/compact/Universe.webp 480w, shared/previews/Universe.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="太空中的地球、雲層與大氣光暈。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>宇宙 <i lang="en">Universe</i></h3>
+            <p>環繞星球，從遙遠的世界回望地球。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Karesansui/">
-          <img src="shared/previews/Karesansui.jpg" srcset="shared/previews/compact/Karesansui.webp 480w, shared/previews/Karesansui.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="秋日庭園裡，砂紋繞過苔島和景石，紅楓在牆邊轉色。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3>枯山水 <i lang="en">Karesansui</i></h3><p>耙出一道沙紋，看看同一座庭園的四季。</p>
+        <a class="art-card" href="Onepiece/" data-category="exploration">
+          <span class="art-frame"><img src="shared/previews/Onepiece.jpg" srcset="shared/previews/compact/Onepiece.webp 480w, shared/previews/Onepiece.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="千陽號迎著波浪航行。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>世界航行 <i lang="en">One Piece</i></h3>
+            <p>在地球儀上選一片海，掌舵迎浪出航。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Onepiece/">
-          <img src="shared/previews/Onepiece.jpg" srcset="shared/previews/compact/Onepiece.webp 480w, shared/previews/Onepiece.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="千陽號迎著波浪航行。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3>世界航行 <i lang="en">One Piece</i></h3><p>在地球儀上選一片海，掌舵迎浪出航。</p>
+        <a class="art-card" href="SeanPixel/" data-category="art">
+          <span class="art-frame"><img class="portrait-preview" src="SeanPixel/portrait.jpg" width="591" height="1280" alt="Sean 戴著白色棒球帽與透明鏡框的肖像。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>照片碎片 <i lang="en">SeanPixel</i></h3>
+            <p>從一張肖像領取一片碎片，找到它在原照裡的位置。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="SplashInk/">
-          <img src="shared/previews/SplashInk.jpg" srcset="shared/previews/compact/SplashInk.webp 480w, shared/previews/SplashInk.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="靛青與墨黑在紙色水面捲成渦紋，另一端暈開一抹朱紅。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3>墨流 <i lang="en">SplashInk</i></h3><p>把墨滴進水裡，指尖滑過便留下色彩。</p>
+        <a class="art-card" href="Work01/" data-category="exploration">
+          <span class="art-frame"><img src="Work01/public/art/coastal-railway.webp" width="1200" height="600" alt="一列紅色火車行駛在山海之間。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>旅行人格測驗 <i lang="en">Work01</i></h3>
+            <p>回答十個日常選擇，看看哪個國家最合你的旅行步調。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="SadWheels/">
-          <img src="shared/previews/SadWheels.jpg" srcset="shared/previews/compact/SadWheels.webp 480w, shared/previews/SadWheels.jpg 1125w" sizes="(max-width: 525px) 90vw, (max-width: 1000px) 44vw, min(29vw, 455px)" alt="騎士沿著股票走勢構成的賽道前進。" width="1125" height="700" loading="lazy" decoding="async">
-          <h3 lang="en">Sad Wheels</h3><p>騎上股票走勢，在起伏之間找到平衡。</p>
+        <a class="art-card" href="SadWheels/" data-category="exploration">
+          <span class="art-frame"><img src="shared/previews/SadWheels.jpg" srcset="shared/previews/compact/SadWheels.webp 480w, shared/previews/SadWheels.jpg 1125w" sizes="(max-width: 570px) 88vw, (max-width: 900px) 43vw, min(28vw, 405px)" alt="騎士沿著股票走勢構成的賽道前進。" width="1125" height="700" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3 lang="en">Sad Wheels</h3>
+            <p>騎上股票走勢，在起伏之間找到平衡。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Gym/runner.html">
-          <img class="game-preview" src="Gym/assets/runner-cover.png" width="360" height="168" alt="草原上的像素跑者、浮空磚塊與金幣。" loading="lazy" decoding="async">
-          <h3>體感跑酷 <i lang="en">Motion Runner</i></h3><p>每完成一次動作就跳一下，收集金幣奔向終點旗。</p>
+        <a class="art-card" href="Gym/runner.html" data-category="arcade">
+          <span class="art-frame"><img class="game-preview" src="Gym/assets/runner-cover.png" width="360" height="168" alt="草原上的像素跑者、浮空磚塊與金幣。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>體感跑酷 <i lang="en">Motion Runner</i></h3>
+            <p>每完成一次動作就跳一下，收集金幣奔向終點旗。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Gym/fishing.html">
-          <img class="game-preview" src="Gym/assets/fishing-cover.png" width="360" height="168" alt="湖畔木棧橋上的釣客與浮標。" loading="lazy" decoding="async">
-          <h3>平板撐釣魚 <i lang="en">Plank Fishing</i></h3><p>用平板撐等魚咬餌，抓準上鉤的時機起身收竿。</p>
+        <a class="art-card" href="Gym/fishing.html" data-category="arcade">
+          <span class="art-frame"><img class="game-preview" src="Gym/assets/fishing-cover.png" width="360" height="168" alt="湖畔木棧橋上的釣客與浮標。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>平板撐釣魚 <i lang="en">Plank Fishing</i></h3>
+            <p>用平板撐等魚咬餌，抓準上鉤的時機起身收竿。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
-        <a class="art-card" href="Gym/flappy.html">
-          <img class="game-preview" src="Gym/assets/flappy-cover.png" width="360" height="168" alt="金黃色的小鳥飛往兩根水管之間的缺口。" loading="lazy" decoding="async">
-          <h3>飛越水管 <i lang="en">Flappy Bird</i></h3><p>深蹲或做伏地挺身，讓小鳥拍翅穿過水管。</p>
+        <a class="art-card" href="Gym/flappy.html" data-category="arcade">
+          <span class="art-frame"><img class="game-preview" src="Gym/assets/flappy-cover.png" width="360" height="168" alt="金黃色的小鳥飛往兩根水管之間的缺口。" loading="lazy" decoding="async"></span>
+          <div class="art-label">
+            <h3>飛越水管 <i lang="en">Flappy Bird</i></h3>
+            <p>深蹲或做伏地挺身，讓小鳥拍翅穿過水管。</p>
+            <span class="art-link-arrow" aria-hidden="true">↗</span>
+          </div>
         </a>
       </div>
+      <div class="collection-end"><a href="Gym/">前往體感遊戲室 <span aria-hidden="true">↗</span></a></div>
     </section>
   </main>
-  <footer><span class="footer-name">ART. 互動藝術作品集</span><a href="#top">回到上方 ↑</a></footer>
+  <footer class="site-footer"><span><b lang="en">ART.</b> 互動美術館</span><a href="#top">回到上方 <span aria-hidden="true">↑</span></a></footer>
 </body>
 </html>

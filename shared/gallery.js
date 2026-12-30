@@ -40,8 +40,8 @@
   ];
   let current = 0;
 
-  function stepFeaturedWork(step) {
-    current = (current + step + slides.length) % slides.length;
+  function renderFeatured(index) {
+    current = index;
     const slide = slides[current];
     workLink.href = slide.href;
     actionLink.href = slide.href;
@@ -59,7 +59,7 @@
   }
 
   for (const button of controls.querySelectorAll('[data-feature-step]')) {
-    button.addEventListener('click', () => stepFeaturedWork(Number(button.dataset.featureStep)));
+    button.addEventListener('click', () => {renderFeatured((current + Number(button.dataset.featureStep) + slides.length) % slides.length); saveState();});
   }
   controls.hidden = false;
 
@@ -68,7 +68,9 @@
   const cards = document.querySelectorAll('.art-card[data-category]');
   const count = document.querySelector('#collection-count');
 
+  let activeCategory = 'all';
   function filterCollection(category) {
+    activeCategory = category;
     let matches = 0;
     for (const card of cards) {
       card.hidden = category !== 'all' && category !== card.dataset.category;
@@ -81,8 +83,31 @@
   }
 
   for (const button of buttons) {
-    button.addEventListener('click', () => filterCollection(button.dataset.filter));
+    button.addEventListener('click', () => {filterCollection(button.dataset.filter); saveState();});
   }
-  filterCollection('all');
+  function saveState() {
+    const url = new URL(location.href);
+    if (activeCategory === 'all') url.searchParams.delete('filter');
+    else url.searchParams.set('filter',activeCategory);
+    if (current === 0) url.searchParams.delete('featured');
+    else url.searchParams.set('featured', slides[current].href.replace(/\/$/,''));
+    if (url.href !== location.href) history.pushState(null,'',url);
+  }
+  function restoreState() {
+    const params = new URL(location.href).searchParams;
+    const filter = params.get('filter');
+    filterCollection([...buttons].some(b=>b.dataset.filter===filter) ? filter : 'all');
+    const index = slides.findIndex(s=>s.href.replace(/\/$/,'')===params.get('featured'));
+    renderFeatured(index < 0 ? 0 : index);
+  }
+  controls.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    renderFeatured((current + (event.key==='ArrowRight'?1:-1) + slides.length)%slides.length);
+    saveState();
+  });
+  window.addEventListener('popstate', restoreState);
+  window.addEventListener('pageshow', restoreState);
+  restoreState();
   filters.hidden = false;
 })();
